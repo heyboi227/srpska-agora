@@ -27,6 +27,16 @@ describe("runPublicationGate", () => {
     expect(report.validator?.verdict).toBe("pass");
   });
 
+  it("quarantines a thread that repeats an existing one, without a validator call", async () => {
+    const report = await runPublicationGate(
+      { ...serbianThread, similarThreads: [{ id: "t1", title: "Ajvar preko zime" }] },
+      deps,
+    );
+    expect(report.outcome).toBe("quarantine");
+    expect(report.codes).toEqual(["near_duplicate_thread"]);
+    expect(report.validator).toBeNull();
+  });
+
   it("passes Cyrillic content and records the script", async () => {
     const report = await runPublicationGate(
       {

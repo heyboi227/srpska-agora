@@ -576,6 +576,22 @@ describe("candidates", () => {
     ).toBe("summarize");
   });
 
+  it("does not hint at an interest that a recent thread title already names", () => {
+    const candidate = { kind: "thread", unanswered: false, topLevel: false } as Candidate;
+    const hints = (titles: string[]) =>
+      new Set(
+        Array.from(
+          { length: 40 },
+          (_, i) =>
+            finalizeIntent(candidate, persona("A"), new SeededRandom(`h${i}`), titles)
+              .topicHint,
+        ),
+      );
+    expect(hints([])).toEqual(new Set(["kuhinja", "zimnica"]));
+    expect(hints(["Зимницу правите сами или купујете?"])).toEqual(new Set(["kuhinja"]));
+    expect(hints(["Zimnica u gradu", "Srpska kuhinja van kuće"])).toEqual(new Set([null]));
+  });
+
   it("updates the snapshot after a pick so later slots honour the limits", () => {
     const q = comment("q", "B", { isQuestion: true });
     const s = snapshot({ comments: [q] });

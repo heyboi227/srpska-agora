@@ -156,10 +156,21 @@ Live spending across both machines: USD 0.1162 of the approved USD 1 (evaluation
 - The worker's graceful stop was exercised on Linux only. On Windows no Ctrl+C reaches a background process started from an automation shell.
 - A reused draft carries no memory note, so the persona records no memory for that one action.
 - The fresh-evidence feature stays at zero for new threads until Phase 3 links articles to communities.
-- Nothing compares a new thread with existing ones: topic diversity counts only a community's share of recent actions, and a new thread's topic hint is a random pick from the persona's interests. In the live run "Navijač sa Banjice" opened "Bazeni u Srbiji: kako vratiti publiku na vaterpolo i plivanje?", close to its seeded thread "Vaterpolo i Banjica: sport koji se u Srbiji gleda premalo za ono što daje".
+- Closed on 2026-12-27 (see "Follow-up: near-duplicate threads"): nothing compared a new thread with existing ones, and in the live run "Navijač sa Banjice" opened "Bazeni u Srbiji: kako vratiti publiku na vaterpolo i plivanje?", close to its seeded thread "Vaterpolo i Banjica: sport koji se u Srbiji gleda premalo za ono što daje". What remains: the check sees shared words, not meaning, so a paraphrase without common words passes, and two angles on one narrow subject can be reported as one topic.
 - Active hours are not re-checked when a job runs; jobs run within minutes of planning.
 - The paid-pause exemption covers every admin-origin call; only moderation makes such calls today.
 - The live smoke test covered about 37 minutes of evening traffic (6 on the laptop, 31 on the office machine), all at budget stage normal. Nights, budget stages, repairs and summaries under live mode are covered only by the simulation with mock providers.
+
+### Follow-up: near-duplicate threads (2026-12-27)
+
+A generated thread is compared with every published thread that was active in the last 14 days, in any community. It is a near-duplicate when at least half of one title's topic words (five-letter stems, without function words and words such as "Srbija") appear in the other thread's title and opening post, and the two titles share two of them, or share one with three found in total. The draft then gets the usual single repair, which names the existing thread and drops the topic hint; if it still repeats a topic, it is quarantined as `near_duplicate_thread` before the paid validator runs. The scheduler also stops hinting at interests that a recent thread title already names.
+
+Why not `pg_trgm`, which is already indexed: it does not separate the cases. The live pair scores 0.27 on title similarity and 0.34 on word similarity against title and body, while unrelated pairs reach 0.23 and 0.48.
+
+- The live pair is caught from its titles alone (the run recorded no body for the new thread). Tests: `catches the pair from the live run` (tests/unit/similarity.test.ts), and the repair and quarantine paths in tests/db/similar-threads.test.ts.
+- With the rule fixed, 37 further hand-written titles were compared with the 18 seeded threads: 12 of 12 rewordings were caught, and 1 of 25 different topics was flagged (1 of 450 pairs). These titles were written for the check, not produced by the live model, and more threads in the window mean more chance matches; a false match costs one repair.
+- 48-hour simulation, mock providers: all 16 checks pass. Before the change it published "Razgovor: izvori" and "Razgovor: programiranje" twice each; after it, no title repeats (15 new threads instead of 18). Three drafts were quarantined, because the mock's repair can only fall back to the community's name.
+- The five steps of `npm run verify` pass on Linux (Node 24.24, PostgreSQL 18 in a container): typecheck, lint, format, 373 tests in 26 files (242 unit, 131 integration) and the production build. End-to-end tests were not run; no page changed.
 
 ## Phase 1: Foundation
 

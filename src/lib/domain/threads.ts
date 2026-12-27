@@ -25,6 +25,7 @@ import { getCommunityBySlug } from "./communities";
 import { assertNotPaused, type ServiceContext } from "./context";
 import { DomainError } from "./errors";
 import { rememberParticipation, requireActivePersona } from "./personas";
+import { findSimilarThreads } from "./similar-threads";
 import { excerpt, searchTextFor } from "./text";
 
 export type ThreadRow = typeof threads.$inferSelect;
@@ -44,6 +45,11 @@ export interface CreateThreadParams {
   tags?: string[];
   intent?: Intent;
   citations?: CitationInput[];
+  /**
+   * Quarantine the thread when a recent one already covers its topic. Set for
+   * generated threads; the seed's hand-picked ones are published as written.
+   */
+  rejectNearDuplicates?: boolean;
 }
 
 /** Loads the articles a caller cites so the gate can verify the claimed ids. */
@@ -99,6 +105,9 @@ export async function createThread(
   if (replay) return replay;
 
   const evidence = await loadEvidence(ctx.db, claimedIds);
+  const similarThreads = params.rejectNearDuplicates
+    ? await findSimilarThreads(ctx.db, params, ctx.now())
+    : [];
   const report = await runPublicationGate(
     {
       kind: "thread",
@@ -111,6 +120,7 @@ export async function createThread(
       },
       evidence,
       claimedEvidenceIds: claimedIds,
+      similarThreads,
       seed: params.actionKey,
     },
     {
@@ -135,7 +145,10 @@ export async function createThread(
         {
           status: "quarantined",
           decisionCodes: report.codes,
-          gateReport: gateReportForStorage(report),
+          gateReport: {
+            ...gateReportForStorage(report),
+            ...(similarThreads.length > 0 ? { similarThreads } : {}),
+          },
         },
         now,
       );

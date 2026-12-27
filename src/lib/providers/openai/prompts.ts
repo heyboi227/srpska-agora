@@ -38,6 +38,8 @@ export const REPAIR_CODE_HELP: Record<string, string> = {
   title_too_long: "the title was longer than 160 characters; shorten it",
   no_topical_marker:
     "a new thread must clearly tie to Serbia (a place, institution, custom, dish, person or concept)",
+  near_duplicate_thread:
+    'an existing thread already covers this topic; drop it and write about a clearly different topic, not another angle on the threads listed under "Existing threads on the same topic"',
   invented_citation: "evidenceIds contained an id that was not offered; cite only offered ids",
   empty_body: "the body was empty",
   empty_title: "a thread needs a title",
@@ -130,12 +132,18 @@ function buildGenerationInput(request: GenerationRequest): string {
   if (c.memory?.length) out.push("Your private memory:", ...c.memory.map((m) => `- ${m}`));
   if (request.repair) {
     // Forum text belongs in the fenced data block, never in the instructions channel.
-    const { previousTitle, previousBody } = request.repair;
+    const { previousTitle, previousBody, similarThreadTitles } = request.repair;
     out.push(
       "Previous draft (failed the checks):",
       previousTitle ? `Title: ${previousTitle}` : "Title: (none)",
       previousBody,
     );
+    if (similarThreadTitles?.length) {
+      out.push(
+        "Existing threads on the same topic:",
+        ...similarThreadTitles.map((title) => `- ${title}`),
+      );
+    }
   }
   const block = sanitize(out.join("\n"), GENERATION_FENCE);
   return `<${GENERATION_FENCE}>\n${block}\n</${GENERATION_FENCE}>`;

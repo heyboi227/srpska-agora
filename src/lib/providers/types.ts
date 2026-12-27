@@ -112,7 +112,13 @@ export interface GenerationRequest {
   /** Length limit for the body, so a live model can be told. */
   maxBodyCharacters: number;
   /** Feedback for the one paid repair attempt: the previous draft and the gate codes it failed. */
-  repair?: { previousTitle?: string; previousBody: string; codes: string[] };
+  repair?: {
+    previousTitle?: string;
+    previousBody: string;
+    codes: string[];
+    /** Titles of the existing threads a near-duplicate draft repeated. */
+    similarThreadTitles?: string[];
+  };
 }
 
 export interface GenerationResult {

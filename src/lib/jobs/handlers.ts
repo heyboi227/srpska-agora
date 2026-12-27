@@ -21,6 +21,7 @@ import { DomainError } from "@/lib/domain/errors";
 import { rememberView } from "@/lib/domain/personas";
 import { reviseOwnContent } from "@/lib/domain/revisions";
 import { isSummaryDue, summarizeThread } from "@/lib/domain/summaries";
+import { findSimilarThreads, type SimilarThread } from "@/lib/domain/similar-threads";
 import { createThread, type CitationInput } from "@/lib/domain/threads";
 import { castVote } from "@/lib/domain/votes";
 import { runFreeChecks } from "@/lib/gates/publication-gate";
@@ -348,6 +349,7 @@ function blockingCodes(
   offeredFactIds: string[],
   config: AgoraConfig,
   notes: string[],
+  similarThreads: SimilarThread[],
 ): string[] {
   const free = runFreeChecks(
     {
@@ -362,6 +364,7 @@ function blockingCodes(
         inheritsTopic: payload.kind === "reply" || gateKind === "revision_comment",
         threadTitle: ctx.threadTitle,
       },
+      similarThreads,
       seed: payload.actionKey,
     },
     config,
@@ -469,6 +472,14 @@ async function runContentAction(
     threadTitle: assembled.context.threadTitle,
   };
   const notes = isRevision ? [REVISION_REASON] : [];
+  const similarThreads =
+    payload.kind === "thread"
+      ? await findSimilarThreads(
+          db,
+          { title: draft.title ?? "", body: draft.body },
+          clock.now(),
+        )
+      : [];
   const blocking = blockingCodes(
     draft,
     gateKind,
@@ -477,6 +488,7 @@ async function runContentAction(
     assembled.offeredFactIds,
     config,
     notes,
+    similarThreads,
   );
   if (
     blocking.length > 0 &&
@@ -486,7 +498,19 @@ async function runContentAction(
     try {
       draft = await generation.generate({
         ...request,
-        repair: { previousTitle: draft.title, previousBody: draft.body, codes: blocking },
+        // The hint led to the repeated topic; the repair is free to leave it.
+        context:
+          similarThreads.length > 0
+            ? { ...request.context, topicHint: undefined }
+            : request.context,
+        repair: {
+          previousTitle: draft.title,
+          previousBody: draft.body,
+          codes: blocking,
+          ...(similarThreads.length > 0
+            ? { similarThreadTitles: similarThreads.map((thread) => thread.title) }
+            : {}),
+        },
       });
     } catch {
       // The repair is a courtesy: the service quarantines the original draft honestly.
@@ -569,6 +593,7 @@ async function submitDraft(
         title: draft.title ?? "",
         body: draft.body,
         citations: draft.citations,
+        rejectNearDuplicates: true,
       },
       ctx,
     );
