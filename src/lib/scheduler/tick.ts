@@ -87,7 +87,12 @@ function toPlanned(
   const persona = c.personaId
     ? (snap.personas.find((p) => p.id === c.personaId) ?? null)
     : null;
-  const { intent, topicHint } = finalizeIntent(c, persona, rng);
+  const { intent, topicHint } = finalizeIntent(
+    c,
+    persona,
+    rng,
+    snap.threads.map((thread) => thread.title),
+  );
   const jitter = withJitter ? rng.int(0, config.scheduler.jitterSeconds) : 0;
   return {
     decisionId: null,

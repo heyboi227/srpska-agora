@@ -42,6 +42,8 @@ export interface GateInput {
   };
   evidence?: { id: string; title: string; summary: string }[];
   claimedEvidenceIds?: string[];
+  /** New threads only: existing threads on the same topic, found by the caller. */
+  similarThreads?: { id: string; title: string }[];
   /** Stable key so validator calls are reproducible and retries identical. */
   seed: string;
 }
@@ -112,7 +114,7 @@ export interface FreeChecks {
   limits: { maxTitle: number | null; maxBody: number };
 }
 
-/** Steps 1 to 5: every check that costs nothing and needs no provider. */
+/** Steps 1 to 6: every check that costs nothing and needs no provider. */
 export function runFreeChecks(input: GateInput, config: AgoraConfig): FreeChecks {
   const codes: string[] = [];
   const title = input.title?.trim() ?? "";
@@ -173,6 +175,9 @@ export function runFreeChecks(input: GateInput, config: AgoraConfig): FreeChecks
   const claimed = input.claimedEvidenceIds ?? [];
   if (claimed.some((id) => !offered.has(id))) codes.push("invented_citation");
 
+  // 6. A new thread must not repeat a recent one.
+  if ((input.similarThreads ?? []).length > 0) codes.push("near_duplicate_thread");
+
   const limits = { maxTitle, maxBody };
   // Soft codes are recorded but do not block on their own.
   const blocking = codes.filter((code) => !SOFT_CODES.has(code));
@@ -193,7 +198,7 @@ export async function runPublicationGate(
     return { outcome: "quarantine", codes, script, language, topical, validator: null, limits };
   }
 
-  // 6. Structured validation, bounded and only after the cheap checks pass.
+  // 7. Structured validation, bounded and only after the cheap checks pass.
   let validator: ValidationVerdict | null = null;
   try {
     validator = await deps.validator.validate({

@@ -3,6 +3,7 @@ import type { AgoraConfig } from "@/lib/config/schema";
 import type { ActionKind } from "@/lib/jobs/types";
 import type { Intent } from "@/lib/providers/types";
 import { SeededRandom } from "@/lib/random";
+import { titleMentions } from "@/lib/serbian/similarity";
 import {
   personaReason,
   globalReason,
@@ -365,11 +366,16 @@ function weightedPick<T>(items: readonly (readonly [T, number])[], rng: SeededRa
   return (items[items.length - 1] as readonly [T, number])[0];
 }
 
-/** Intent and topic hint for a chosen candidate; seeded, so the same slot always yields the same text plan. */
+/**
+ * Intent and topic hint for a chosen candidate; seeded, so the same slot always
+ * yields the same text plan. A new thread is never steered to an interest that a
+ * recent thread title already names; with none left, the hint stays empty.
+ */
 export function finalizeIntent(
   c: Candidate,
   persona: PersonaInfo | null,
   rng: SeededRandom,
+  recentTitles: readonly string[] = [],
 ): { intent: Intent | null; topicHint: string | null } {
   switch (c.kind) {
     case "reply":
@@ -380,7 +386,9 @@ export function finalizeIntent(
       return { intent: weightedPick(REPLY_INTENT_WEIGHTS, rng), topicHint: null };
     case "thread": {
       const intent: Intent = rng.chance(0.5) ? "introduce_topic" : "ask_question";
-      const interests = persona?.interests ?? [];
+      const interests = (persona?.interests ?? []).filter(
+        (interest) => !recentTitles.some((title) => titleMentions(title, interest)),
+      );
       return { intent, topicHint: interests.length > 0 ? rng.pick(interests) : null };
     }
     case "revision":
