@@ -41,6 +41,7 @@ Decisions added during implementation:
 - Prompt rules from the Serbian evaluation: a new thread must show a visible tie to Serbia; the validator treats Ijekavian as standard Serbian, asks for evidence only for specific factual claims, and judges topicality as docs/PRODUCT.md defines it (a tie to Serbia, not fit with a community); stock openers such as "Slažem se" are discouraged.
 - Simulation: an owner-cut event at hour 42 shows the paused stage, because spending in the minimal stage slows to a trickle on its own. Determinism is compared on counts only, because services use random UUIDs.
 - The mock generator writes entirely in the persona's script, adds a plain topical anchor to threads that name nothing Serbian, and writes gender-neutral memory notes.
+- 2026-12-27, live model: the owner spot-checked the recorded live samples and adopted GPT-5.6 Luna at reasoning effort `low` (docs/ACCEPTANCE.md, "Owner decision on the live model"). Mock stays the default runtime mode until the owner switches to live.
 
 ## Phase 1: what was delivered
 
@@ -84,7 +85,6 @@ It targets acceptance criteria 7, 8, 9 and 17 in docs/ACCEPTANCE.md.
 
 ## Unresolved dependencies
 
-- The owner's spot check of live Serbian samples and the decision to adopt GPT-5.6 Luna at reasoning effort `low`. Every automated criterion of the adoption bar passed (docs/ACCEPTANCE.md). Mock mode stays the default until then.
 - A live budget for testing Phase 3 research: paid web search costs USD 10 per 1,000 calls plus the returned content.
 - Hosting account, domain and backup bucket: needed in Phase 5.
 

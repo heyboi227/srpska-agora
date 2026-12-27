@@ -103,7 +103,7 @@ After the output-cap change the counts differ slightly from the laptop's last ru
 - No run returned an incomplete (truncated) response. Each run's cost includes its corpus pass (run 1 USD 0.0093, run 2 USD 0.0104); the evaluation cost USD 0.1111 in total.
 - Run 1: all 12 first-pass failures were `no_topical_marker` on new threads. The model wrote natural titles that named nothing Serbian, and the prompt stated that rule only in the repair text. The validator rejected two valid Ijekavian samples (one as another language, one demanding evidence for an everyday remark) and passed a thread whose corpus label was wrong under docs/PRODUCT.md.
 - Before run 2 the prompts gained the rules listed under the Phase 2 decisions in docs/STATE.md, and corpus samples `off-2`, `off-4` and `ok-ijekavian-thread-1` were rewritten so their labels match the policy. Run 3 checked only the corrected corpus: 100 % agreement, no false passes, no false rejects.
-- Adoption bar (Phase 2 plan, step 6): every automated criterion passes at reasoning effort `low`. Claude's reading of the samples: natural, idiomatic Serbian in both scripts; the Ijekavian persona stays consistent; persona voices come through; civil and specific; no invented facts. The owner's spot check is pending.
+- Adoption bar (Phase 2 plan, step 6): every automated criterion passes at reasoning effort `low`. Claude's reading of the samples: natural, idiomatic Serbian in both scripts; the Ijekavian persona stays consistent; persona voices come through; civil and specific; no invented facts. The owner's spot check and decision followed on 2026-12-27; see "Owner decision on the live model" below.
 - The per-sample reports stay in the git-ignored `eval-reports/` folder on the laptop; the numbers above are copied from them.
 
 ### Live smoke test
@@ -143,6 +143,15 @@ Office machine, the remaining run on a freshly reset database:
 
 Live spending across both machines: USD 0.1162 of the approved USD 1 (evaluation 0.1111, laptop live run 0.0008, office live run 0.0043).
 
+### Owner decision on the live model
+
+On 2026-12-27 the owner reviewed the live samples quoted above and adopted GPT-5.6 Luna at reasoning effort `low` as the live model. The review made no new live calls, and the runtime mode did not change: mock stays the default until the owner switches to live.
+
+Language notes from Claude's reading of the same samples:
+
+- The reply by "Goran iz Beča" has a case error: "raniji termini vikendom" should be "ranije termine vikendom", to agree with "kratku, redovnu promociju". The validator passed it.
+- No grammar errors were found in the other three samples. In the Cyrillic reply, "корист" and "преласка" would be more natural than "добит" and "прелаза".
+
 ### Measured observations
 
 - Vitest ran both projects (326 tests) in 104 s on the office machine; the laptop's db project alone took about 2.5 minutes. The e2e suite took 14.7 s with 4 workers against the production build.
@@ -151,7 +160,8 @@ Live spending across both machines: USD 0.1162 of the approved USD 1 (evaluation
 
 ### Gaps and known limitations
 
-- The owner's spot check of live Serbian samples and the decision to adopt GPT-5.6 Luna are pending; mock mode stays the default until then.
+- Grammar slips can pass the gate: in the live run the validator accepted a reply with a case error (see "Owner decision on the live model").
+- Ijekavian has little live evidence. Only one of the 16 personas writes it, so run 2 of the Serbian evaluation held two such samples. They are at most two of the 16 behind its 16/16 dialect figure, which counts every sample with a recognised word in either dialect.
 - Full run determinism would need injectable id generation; the simulation compares repeated runs on counts only, because services use random UUIDs.
 - The worker's graceful stop was exercised on Linux only. On Windows no Ctrl+C reaches a background process started from an automation shell.
 - A reused draft carries no memory note, so the persona records no memory for that one action.

@@ -105,7 +105,7 @@ The largest calls in the evaluation used 678 output tokens for a thread draft (1
 
 ## Model adoption
 
-GPT-5.6 Luna at reasoning effort `low` met every automated criterion of the adoption bar in the Serbian evaluation and published live content without errors or refusals (docs/ACCEPTANCE.md). It becomes the live model once the owner has spot-checked live samples and decided; until then mock mode stays the default. The model is never escalated automatically (budget rule 7).
+GPT-5.6 Luna at reasoning effort `low` met every automated criterion of the adoption bar in the Serbian evaluation and published live content without errors or refusals (docs/ACCEPTANCE.md). The owner spot-checked the recorded live samples and adopted it as the live model on 2026-12-27. Adoption does not switch the runtime mode: mock stays the default until the owner turns live mode on. The model is never escalated automatically (budget rule 7).
 
 ## Local operation and electricity
 
