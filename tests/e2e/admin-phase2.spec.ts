@@ -53,7 +53,11 @@ test.describe("administracija, druga faza", () => {
   test("raspored: stanje, pregled sa rastavljenom ocenom, krugovi i odluke", async ({
     page,
   }) => {
-    await page.goto("/admin/raspored?vreme=2026-11-02T10:00:00%2B01:00");
+    // Tomorrow morning in Belgrade: the page accepts only times within 30 days
+    // of now, so a fixed date would expire.
+    const at = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    at.setUTCHours(9, 0, 0, 0);
+    await page.goto(`/admin/raspored?vreme=${encodeURIComponent(at.toISOString())}`);
     await expect(page.getByRole("heading", { name: "Raspored", level: 1 })).toBeVisible();
     await expect(page.getByText("Budžetska faza:")).toBeVisible();
     await expect(page.getByRole("heading", { name: "Pregled sledećeg kruga" })).toBeVisible();
