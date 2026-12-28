@@ -1,3 +1,4 @@
+import { pluralSr } from "@/lib/utils";
 import type { RejectReason, SkipReason } from "./items";
 import type { ReadingObstacle } from "./registry";
 
@@ -66,4 +67,22 @@ export function describeReasons(reasons: Record<string, number>): string {
       return `${label}: ${count}`;
     })
     .join(", ");
+}
+
+/** Who carries a story: "jedan izvor", "2 nezavisna izvora", "2 izdavača, isto poreklo". */
+export function describeCoverage(story: {
+  publishers: number;
+  independentSources: number;
+}): string {
+  const { publishers, independentSources } = story;
+  if (publishers === 1) return "jedan izvor";
+  const published = pluralSr(publishers, "izdavač", "izdavača", "izdavača");
+  if (independentSources === 1) return `${published}, isto poreklo`;
+  const independent = pluralSr(
+    independentSources,
+    "nezavisan izvor",
+    "nezavisna izvora",
+    "nezavisnih izvora",
+  );
+  return independentSources === publishers ? independent : `${published}, ${independent}`;
 }

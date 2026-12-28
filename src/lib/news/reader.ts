@@ -10,6 +10,7 @@ import { ingestItems } from "./ingest";
 import { prepareItems, type PreparedFeed } from "./items";
 import { readingObstacle, type SourceRow } from "./registry";
 import { checkRobots } from "./robots";
+import { groupArticles } from "./stories";
 import { publisherDomain } from "./url";
 
 /**
@@ -183,12 +184,14 @@ export async function readSource(source: SourceRow, deps: ReaderDeps): Promise<F
       response.status === 200 ? understand(response, source, startedAt).prepared : null;
 
     return await db.transaction(async (tx) => {
+      const maxAgeMs = config.news.candidateFreshnessHours * HOUR;
       const stored = await ingestItems(tx, prepared?.items ?? [], {
         sourceId: source.id,
         language: source.language,
         now: startedAt,
-        maxAgeMs: config.news.candidateFreshnessHours * HOUR,
+        maxAgeMs,
       });
+      await groupArticles(tx, { now: startedAt, maxAgeMs });
       // An item dated in the future becomes usable without the feed changing,
       // so the next read must not be answered with "nothing new".
       const waiting = (prepared?.reasons.future_date ?? 0) > 0;

@@ -11,7 +11,6 @@ import { listFocusThreads, listThreads, type FeedSort } from "@/lib/queries/thre
 export const dynamic = "force-dynamic";
 
 const SORTS = new Set(["fokus", "novo", "aktivno", "najbolje"]);
-const NEWS_ITEMS = 5;
 
 export default async function HomePage(props: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
@@ -30,7 +29,7 @@ export default async function HomePage(props: {
     sortParam === "fokus"
       ? listFocusThreads(db).then((items) => ({ items, nextCursor: null }))
       : listThreads(db, { sort: sortParam as FeedSort, cursor }),
-    getNewsOverview(db, config, { now, limit: NEWS_ITEMS }),
+    getNewsOverview(db, config, { now }),
   ]);
 
   const nextHref = feed.nextCursor

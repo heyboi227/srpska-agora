@@ -167,6 +167,18 @@ export const SOURCE_REGISTRY: readonly RegisteredSource[] = [
   },
 ];
 
+/**
+ * Other outlets of the owners above. The forum does not read them, but publishers
+ * credit them. Checked on 2026-12-28 in the announcement of Adria News Network:
+ * https://n1info.rs/vesti/adria-news-network-n1-nova-radar-danas-vijesti-forbes-srbija/
+ */
+export const OTHER_OUTLETS: readonly { name: string; ownershipGroup: string }[] = [
+  { name: "Nova", ownershipGroup: "Adria News Network" },
+  { name: "Nova.rs", ownershipGroup: "Adria News Network" },
+  { name: "Nova S", ownershipGroup: "Adria News Network" },
+  { name: "Radar", ownershipGroup: "Adria News Network" },
+];
+
 export type ReadingObstacle = "fixture" | "no_feed" | "unavailable" | "permission_needed";
 
 /** Why a source may not be read at all, or null when the administrator may switch it on. */

@@ -252,7 +252,10 @@ export default async function AdminDashboard() {
               Uključenih izvora: {reading.enabledSources}. Poslednje uspešno čitanje:{" "}
               {reading.lastSuccessAt ? formatBelgradeDateTime(reading.lastSuccessAt) : "nikad"}.
             </p>
-            <Link href="/admin/izvori">Izvori</Link>
+            <p className="flex gap-3">
+              <Link href="/admin/vesti">Pregled vesti</Link>
+              <Link href="/admin/izvori">Izvori</Link>
+            </p>
           </CardContent>
         </Card>
 

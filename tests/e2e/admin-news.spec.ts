@@ -4,9 +4,9 @@ const username = process.env.AGORA_ADMIN_USERNAME ?? "admin";
 const password = process.env.AGORA_ADMIN_PASSWORD;
 
 /**
- * The sources page. The tests leave every switch as they found it and never
- * press "Proveri kanal". Tests that change something use another publisher in
- * each browser, because both browsers may run at the same time.
+ * The pages for sources and stories. The tests leave every switch as they found
+ * it and never press "Proveri kanal". Tests that change something use another
+ * publisher in each browser, because both browsers may run at the same time.
  */
 
 async function expectNoHorizontalScroll(page: Page): Promise<void> {
@@ -23,21 +23,60 @@ function publisherCard(page: Page, name: string): Locator {
     .filter({ has: page.getByRole("heading", { name, exact: true }) });
 }
 
-test("izvori: anonimni posetilac ide na prijavu", async ({ page }) => {
-  await page.goto("/admin/izvori");
-  await expect(page).toHaveURL(/\/admin\/login/);
+async function signIn(page: Page): Promise<void> {
+  await page.goto("/admin/login");
+  await page.getByLabel("Korisničko ime").fill(username);
+  await page.getByLabel("Lozinka").fill(password as string);
+  await page.getByRole("button", { name: "Prijavi se" }).click();
+  await expect(page).toHaveURL(/\/admin$/);
+}
+
+for (const path of ["/admin/izvori", "/admin/vesti"]) {
+  test(`${path}: anonimni posetilac ide na prijavu`, async ({ page }) => {
+    await page.goto(path);
+    await expect(page).toHaveURL(/\/admin\/login/);
+  });
+}
+
+test.describe("pregled vesti", () => {
+  test.skip(!password, "AGORA_ADMIN_PASSWORD nije postavljen; preskačem prijavu.");
+  test.beforeEach(async ({ page }) => signIn(page));
+
+  test("vest se sakriva i vraća, a bez stvarnih vesti to i piše", async ({
+    page,
+  }, testInfo) => {
+    await page
+      .getByRole("navigation", { name: "Administracija" })
+      .getByRole("link", { name: "Vesti" })
+      .click();
+    await expect(page).toHaveURL(/\/admin\/vesti$/);
+    await expect(page.getByRole("heading", { name: "Vesti", level: 1 })).toBeVisible();
+    for (const name of ["Na početnoj strani", "Sledeće po redu", "Sakrivene"]) {
+      await expect(page.getByRole("region", { name })).toBeVisible();
+    }
+    await expectNoHorizontalScroll(page);
+
+    const shown = page.getByRole("region", { name: "Na početnoj strani" });
+    if ((await shown.getByRole("listitem").count()) === 0) {
+      await expect(shown.getByText("trenutno nema stvarnih vesti")).toBeVisible();
+      return;
+    }
+    test.skip(testInfo.project.name === "mobile", "Istu vest menja samo jedan pregledač.");
+    const button = shown.getByRole("button", { name: /^Sakrij vest: / }).first();
+    const title = (await button.innerText()).replace(/^Sakrij\s*vest: /, "");
+    await button.click();
+    const restore = page
+      .getByRole("region", { name: "Sakrivene" })
+      .getByRole("button", { name: `Vrati vest: ${title}`, exact: true });
+    await expect(restore).toBeVisible();
+    await restore.click();
+    await expect(shown.getByRole("button", { name: `Sakrij vest: ${title}` })).toBeVisible();
+  });
 });
 
 test.describe("izvori vesti", () => {
   test.skip(!password, "AGORA_ADMIN_PASSWORD nije postavljen; preskačem prijavu.");
-
-  test.beforeEach(async ({ page }) => {
-    await page.goto("/admin/login");
-    await page.getByLabel("Korisničko ime").fill(username);
-    await page.getByLabel("Lozinka").fill(password as string);
-    await page.getByRole("button", { name: "Prijavi se" }).click();
-    await expect(page).toHaveURL(/\/admin$/);
-  });
+  test.beforeEach(async ({ page }) => signIn(page));
 
   test("stranica nudi prekidač, izdavače i poslednja čitanja", async ({ page }) => {
     await expect(page.getByRole("heading", { name: "Vesti", exact: true })).toBeVisible();

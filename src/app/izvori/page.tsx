@@ -29,7 +29,7 @@ export default async function SourcesPage() {
   const config = await getActiveConfig(db);
   const [sources, news] = await Promise.all([
     listSources(db),
-    getNewsOverview(db, config, { now: new Date(), limit: 1 }),
+    getNewsOverview(db, config, { now: new Date() }),
   ]);
   const { state, status } = news;
   const notice = NOTICE_HERE[state] ?? newsNotice(state, config.news.featuredFreshnessHours);
@@ -44,6 +44,12 @@ export default async function SourcesPage() {
           vreme i vezu ka tekstu na sajtu izdavača. Za sopstvenu upotrebu čuva i kratak početak
           teksta, a nikad ceo članak ni fotografije. Starost vesti računa se od prve objave: kad
           izdavač staroj vesti promeni datum, ona ovde ne postaje nova.
+        </p>
+        <p className="mt-2 max-w-3xl text-text-muted">
+          Objave o istom događaju forum spaja u jednu vest i uz nju navodi broj nezavisnih
+          izvora. Izdavači istog vlasnika, ista agencijska vest i skoro isti tekst broje se kao
+          jedan izvor. Spajanje je automatsko, po zajedničkim rečima u naslovu i na početku
+          teksta, pa ponekad može i da pogreši.
         </p>
       </header>
 

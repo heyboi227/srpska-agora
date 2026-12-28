@@ -13,7 +13,7 @@ export interface NewsFacts {
   failingSources: number;
   /** The latest successful read of a source that is on now. */
   lastSuccessAt: Date | null;
-  freshHeadlines: number;
+  freshStories: number;
   pollMinutes: number;
   now: Date;
 }
@@ -28,10 +28,10 @@ export function newsState(facts: NewsFacts): NewsState {
   if (!facts.lastSuccessAt) return facts.failingSources > 0 ? "failing" : "waiting";
   const age = facts.now.getTime() - facts.lastSuccessAt.getTime();
   if (age > STALE_AFTER_POLLS * facts.pollMinutes * MINUTE) return "stale";
-  return facts.freshHeadlines === 0 ? "quiet" : "fresh";
+  return facts.freshStories === 0 ? "quiet" : "fresh";
 }
 
-/** The sentence shown above the headlines, or null when they speak for themselves. */
+/** The sentence shown above the stories, or null when they speak for themselves. */
 export function newsNotice(state: NewsState, freshnessHours: number): string | null {
   switch (state) {
     case "demo":
@@ -45,7 +45,7 @@ export function newsNotice(state: NewsState, freshnessHours: number): string | n
     case "stale":
       return "Izvori već neko vreme nisu uspešno pročitani, pa ovde možda nedostaju novije vesti.";
     case "quiet":
-      return `Uključeni izvori nemaju vesti objavljene u poslednja ${freshnessHours} h.`;
+      return `U poslednja ${freshnessHours} h nema vesti za prikaz.`;
     case "fresh":
       return null;
   }

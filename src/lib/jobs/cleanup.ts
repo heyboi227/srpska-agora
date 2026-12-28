@@ -11,6 +11,7 @@ import {
   feedReads,
   schedulerDecisions,
   schedulerRuns,
+  stories,
   threadSummaries,
 } from "@/lib/db/schema";
 import { pruneExpiredMemories } from "@/lib/domain/personas";
@@ -111,11 +112,17 @@ export async function runCleanup(
           ),
         )
         .returning({ id: articles.id });
+      const emptied = await db
+        .delete(stories)
+        .where(
+          sql`not exists (select 1 from ${articles} where ${articles.storyId} = ${stories.id})`,
+        )
+        .returning({ id: stories.id });
       const reads = await db
         .delete(feedReads)
         .where(lt(feedReads.startedAt, before))
         .returning({ id: feedReads.id });
-      return { articles: removed.length, feedReads: reads.length };
+      return { articles: removed.length, stories: emptied.length, feedReads: reads.length };
     }
     case "reconcile-reservations":
       return { ...(await reconcileReservations(db, clock)) };

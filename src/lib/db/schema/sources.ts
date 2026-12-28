@@ -11,6 +11,7 @@ import {
   uuid,
   varchar,
 } from "drizzle-orm/pg-core";
+import { accounts } from "./accounts";
 import { feedReadOutcomeEnum, sourceAccessEnum, sourceAccessStatusEnum } from "./enums";
 
 export interface FetchPolicy {
@@ -78,6 +79,24 @@ export const sources = pgTable("sources", {
 });
 
 /**
+ * One event and everything the sources published about it within 48 hours. An
+ * article joins a story when it is stored and never moves to another one.
+ */
+export const stories = pgTable(
+  "stories",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    /** The earliest publication among its articles. It only moves back, so old news stays old. */
+    firstPublishedAt: timestamp({ withTimezone: true }).notNull(),
+    /** Set while the administrator keeps the story out of the public pages. */
+    hiddenAt: timestamp({ withTimezone: true }),
+    hiddenByAccountId: uuid().references(() => accounts.id, { onDelete: "set null" }),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("stories_first_published_idx").on(table.firstPublishedAt)],
+);
+
+/**
  * A retrieved item: link, metadata, and a concise Serbian summary. Publication,
  * source update, retrieval, and event times are kept apart so freshness can be
  * judged from publication, never from retrieval.
@@ -89,6 +108,8 @@ export const articles = pgTable(
     sourceId: uuid()
       .notNull()
       .references(() => sources.id, { onDelete: "restrict" }),
+    /** Every real article gets one when it is stored; the labelled examples have none. */
+    storyId: uuid().references(() => stories.id, { onDelete: "set null" }),
     canonicalUrl: text().notNull().unique(),
     /** The feed's own identifier for the item; it survives a changed link. */
     guid: text(),
@@ -118,6 +139,7 @@ export const articles = pgTable(
   (table) => [
     index("articles_source_published_idx").on(table.sourceId, table.publishedAt),
     index("articles_published_idx").on(table.publishedAt),
+    index("articles_story_idx").on(table.storyId),
     uniqueIndex("articles_source_guid_idx").on(table.sourceId, table.guid),
     index("articles_source_hash_idx").on(table.sourceId, table.contentHash),
   ],
