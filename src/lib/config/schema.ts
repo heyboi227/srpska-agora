@@ -45,6 +45,8 @@ export const contentConfigSchema = z.object({
   maxNewCommentsPerDay: int(0, 500),
   maxRevisionsPerDay: int(0, 50),
   maxSummariesPerDay: int(0, 20),
+  /** Notes about news stories. Revisions stored before Phase 3 lack the field. */
+  maxStoryNotesPerDay: int(0, 100).default(24),
   maxVotesPerDay: int(0, 1000),
   maxCommentDepth: int(2, 12),
   maxTitleCharacters: int(20, 200),

@@ -1,6 +1,6 @@
 import type { BudgetStage } from "@/lib/costs";
 import type { ActionKind } from "@/lib/jobs/types";
-import { burstLimit, dailyMaxFor, hourlyExpected } from "@/lib/scheduler/pacing";
+import { burstLimit, dailyMaxFor, hourlyExpected, PACED_KINDS } from "@/lib/scheduler/pacing";
 import {
   belgradeDayKey,
   belgradeHour,
@@ -204,7 +204,7 @@ export function averageCount(bins: readonly HourBin[]): number | null {
 export function burstBound(scenario: Scenario, hour: number): number {
   const { content, scheduler } = scenario.config;
   let total = 1; // one summary
-  for (const kind of ["thread", "reply", "revision", "vote"] as const) {
+  for (const kind of PACED_KINDS) {
     total += burstLimit(hourlyExpected(dailyMaxFor(kind, content), hour, scheduler), 0);
   }
   return total;
@@ -288,10 +288,7 @@ export function evaluateChecks(input: EvalInput): CheckResult[] {
     let worst = 0;
     for (const [key, n] of counts) {
       const [day, kind] = key.split("|") as [string, ActionKind];
-      const max =
-        kind === "summary"
-          ? config.content.maxSummariesPerDay
-          : dailyMaxFor(kind, config.content);
+      const max = dailyMaxFor(kind, config.content);
       worst = Math.max(worst, n / max);
       if (n > max)
         problems.push(`${day} ${kind}: ${n} published or quarantined, maximum ${max}`);

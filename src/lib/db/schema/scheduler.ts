@@ -18,6 +18,7 @@ export const schedulerActionKindEnum = pgEnum("scheduler_action_kind", [
   "revision",
   "summary",
   "vote",
+  "note",
 ]);
 
 export const budgetStageEnum = pgEnum("budget_stage", [

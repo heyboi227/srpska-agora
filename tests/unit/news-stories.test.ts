@@ -280,6 +280,7 @@ describe("the order of stories", () => {
     firstPublishedAt: new Date(START - hoursOld * HOUR),
     independentSources,
     lead: { publisher },
+    note: null as object | null,
   });
   const order = (stories: ReturnType<typeof story>[], limit = 10) =>
     rankStories(stories, { now, limit }).map((ranked) => ranked.name);
@@ -287,6 +288,12 @@ describe("the order of stories", () => {
   it("one more independent source outweighs twelve hours", () => {
     expect(order([story("A", 0), story("B", 11, 2)])).toEqual(["B 11", "A 0"]);
     expect(order([story("A", 0), story("B", 13, 2)])).toEqual(["A 0", "B 13"]);
+  });
+
+  it("a note is worth six hours", () => {
+    const withNote = (hoursOld: number) => ({ ...story("B", hoursOld), note: {} });
+    expect(order([story("A", 0), withNote(5)])).toEqual(["B 5", "A 0"]);
+    expect(order([story("A", 0), withNote(7)])).toEqual(["A 0", "B 7"]);
   });
 
   it("one busy publisher does not fill the panel", () => {

@@ -1,7 +1,8 @@
-import { count, desc, eq, gte, inArray } from "drizzle-orm";
+import { asc, count, desc, eq, gte, inArray } from "drizzle-orm";
 import type { DbOrTx } from "@/lib/db/client";
 import {
   agentActions,
+  articles,
   comments,
   personas,
   schedulerDecisions,
@@ -9,6 +10,7 @@ import {
   threads,
 } from "@/lib/db/schema";
 import type { ScoreBreakdown } from "@/lib/db/schema/scheduler";
+import type { ActionKind } from "@/lib/jobs/types";
 import { belgradeDayStart } from "@/lib/time";
 
 export const INTENT_LABELS: Record<string, string> = {
@@ -28,6 +30,7 @@ export const KIND_LABELS: Record<string, string> = {
   revision: "Izmene",
   summary: "Sažeci",
   vote: "Glasovi",
+  note: "Beleške uz vesti",
 };
 
 export const OUTCOME_LABELS: Record<string, string> = {
@@ -52,20 +55,26 @@ export interface TargetInfo {
   href: string | null;
 }
 
-/** Thread titles and comment excerpts for a set of (thread, target) references. */
+/** Where the administrator finds a story, as long as the page lists it. */
+export const storyHref = (storyId: string) => `/admin/vesti#vest-${storyId}`;
+
+/** Thread titles, comment excerpts and headlines for a set of (thread, target) references. */
 export async function resolveTargets(
   db: DbOrTx,
   refs: { threadId: string | null; targetId: string | null; targetType?: string | null }[],
 ): Promise<{
   threadTitles: Map<string, string>;
   commentExcerpts: Map<string, { excerpt: string; threadId: string }>;
+  headlines: Map<string, string>;
 }> {
   const threadIds = new Set<string>();
   const commentIds = new Set<string>();
+  const storyIds = new Set<string>();
   for (const r of refs) {
     if (r.threadId) threadIds.add(r.threadId);
     if (r.targetType === "thread" && r.targetId) threadIds.add(r.targetId);
     if (r.targetType === "comment" && r.targetId) commentIds.add(r.targetId);
+    if (r.targetType === "story" && r.targetId) storyIds.add(r.targetId);
   }
   const threadTitles = new Map<string, string>();
   const commentExcerpts = new Map<string, { excerpt: string; threadId: string }>();
@@ -89,7 +98,17 @@ export async function resolveTargets(
       });
     }
   }
-  return { threadTitles, commentExcerpts };
+  const headlines = new Map<string, string>();
+  if (storyIds.size > 0) {
+    // The first article's headline stands for the story.
+    const rows = await db
+      .selectDistinctOn([articles.storyId], { id: articles.storyId, title: articles.title })
+      .from(articles)
+      .where(inArray(articles.storyId, [...storyIds]))
+      .orderBy(articles.storyId, asc(articles.publishedAt), articles.id);
+    for (const { id, title } of rows) if (id) headlines.set(id, title);
+  }
+  return { threadTitles, commentExcerpts, headlines };
 }
 
 export function describeTarget(
@@ -100,6 +119,12 @@ export function describeTarget(
     const c = resolved.commentExcerpts.get(ref.targetId);
     if (c)
       return { label: `komentar: ${c.excerpt}`, href: `/t/${c.threadId}/k/${ref.targetId}` };
+  }
+  if (ref.targetType === "story" && ref.targetId) {
+    const headline = resolved.headlines.get(ref.targetId);
+    return headline
+      ? { label: `vest: ${headline}`, href: storyHref(ref.targetId) }
+      : { label: "—", href: null };
   }
   const threadId = ref.targetType === "thread" ? (ref.targetId ?? ref.threadId) : ref.threadId;
   if (threadId) {
@@ -141,6 +166,16 @@ export async function listRecentRuns(db: DbOrTx, limit = 20): Promise<RunRow[]> 
   });
 }
 
+/** What a decision's target is; the row itself holds only the id. */
+export const TARGET_TYPES: Record<ActionKind, "thread" | "comment" | "story" | null> = {
+  thread: null,
+  reply: "comment",
+  revision: "comment",
+  summary: "thread",
+  vote: "comment",
+  note: "story",
+};
+
 export interface DecisionRow {
   id: string;
   createdAt: Date;
@@ -172,7 +207,7 @@ export async function listRecentDecisions(db: DbOrTx, limit = 30): Promise<Decis
   const refs = rows.map(({ d }) => ({
     threadId: d.threadId,
     targetId: d.targetId,
-    targetType: d.kind === "thread" ? null : d.kind === "summary" ? "thread" : "comment",
+    targetType: TARGET_TYPES[d.kind],
   }));
   // A reply's target may be the thread itself, so resolve both readings.
   const resolved = await resolveTargets(db, [
@@ -187,7 +222,7 @@ export async function listRecentDecisions(db: DbOrTx, limit = 30): Promise<Decis
     const ref = refs[i]!;
     let target = describeTarget(resolved, ref);
     if (
-      target.href === null ||
+      (target.href === null && ref.targetType !== "story") ||
       (ref.targetType === "comment" && !resolved.commentExcerpts.has(d.targetId ?? ""))
     ) {
       target = describeTarget(resolved, { ...ref, targetType: "thread" });
@@ -198,6 +233,7 @@ export async function listRecentDecisions(db: DbOrTx, limit = 30): Promise<Decis
       else if ((d.kind === "reply" || d.kind === "revision") && d.threadId)
         resultHref = `/t/${d.threadId}/k/${resultId}`;
       else if (d.kind === "summary" && d.threadId) resultHref = `/t/${d.threadId}`;
+      else if (d.kind === "note" && d.targetId) resultHref = storyHref(d.targetId);
     }
     return {
       id: d.id,

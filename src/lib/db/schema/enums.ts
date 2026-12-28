@@ -51,6 +51,17 @@ export const sourceAccessStatusEnum = pgEnum("source_access_status", [
 /** read: the feed changed and was parsed. unchanged: the publisher said nothing is new. */
 export const feedReadOutcomeEnum = pgEnum("feed_read_outcome", ["read", "unchanged", "failed"]);
 
+/**
+ * published: the note passed every check.
+ * headline_only: the story is not one the forum writes about.
+ * rejected: the checks stopped the note.
+ */
+export const storyNoteStatusEnum = pgEnum("story_note_status", [
+  "published",
+  "headline_only",
+  "rejected",
+]);
+
 export const actionTypeEnum = pgEnum("action_type", [
   "create_thread",
   "reply",
@@ -61,6 +72,7 @@ export const actionTypeEnum = pgEnum("action_type", [
   "moderate",
   "profile_update",
   "community_update",
+  "write_note",
 ]);
 
 export const actionStatusEnum = pgEnum("action_status", [

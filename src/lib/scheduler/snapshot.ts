@@ -12,7 +12,12 @@ import {
 } from "@/lib/db/schema";
 import type { PersonaLimits } from "@/lib/db/schema/personas";
 import type { ActionKind } from "@/lib/jobs/types";
+import { needsNote } from "@/lib/news/note-state";
+import { HEADLINE_ONLY, writesNotes } from "@/lib/news/notes";
+import { rankStories } from "@/lib/news/ranking";
+import { loadStories } from "@/lib/news/story-records";
 import type { Intent } from "@/lib/providers/types";
+import { toNewsStory } from "@/lib/queries/stories";
 import { belgradeDayStart, belgradeHour } from "@/lib/time";
 import { emptyCounts, type SlotCounts } from "./pacing";
 import { SNAPSHOT_LIMITS } from "./weights";
@@ -67,6 +72,14 @@ export interface SnapshotComment {
   intent: Intent | null;
 }
 
+/** A story that waits for a note. */
+export interface SnapshotStory {
+  id: string;
+  firstPublishedAt: Date;
+  independentSources: number;
+  isOnHomePage: boolean;
+}
+
 export interface SnapshotCommunity {
   id: string;
   isActive: boolean;
@@ -84,6 +97,8 @@ export interface SchedulerSnapshot {
   threadsById: Map<string, SnapshotThread>;
   comments: SnapshotComment[];
   commentsById: Map<string, SnapshotComment>;
+  /** In the order of the news panel; empty while the forum writes no notes. */
+  storiesWithoutNote: SnapshotStory[];
   /** Scheduler decisions counted toward the Belgrade day's maxima. */
   usedToday: SlotCounts;
   /** Everything planned in the last 60 minutes, whatever its outcome. */
@@ -103,6 +118,8 @@ export interface SchedulerSnapshot {
   queuedReplyTargets: Set<string>;
   queuedRevisionTargets: Set<string>;
   queuedSummaryThreads: Set<string>;
+  queuedNoteStories: Set<string>;
+  failedNotesToday: Map<string, number>;
   sizes: Record<string, number>;
 }
 
@@ -130,11 +147,36 @@ interface DecisionRow {
   threadId: string | null;
   targetId: string | null;
   outcome: string;
+  outcomeCode: string | null;
   notAfter: Date;
   createdAt: Date;
 }
 
-/** Loads everything one tick needs in a fixed, small number of queries (ten, plus the budget status). */
+/** Stories fresh enough for the news panel that need a note, best first. */
+async function loadStoriesWithoutNote(
+  db: DbOrTx,
+  config: AgoraConfig,
+  now: Date,
+): Promise<SnapshotStory[]> {
+  if (!writesNotes(config)) return [];
+  const { featuredFreshnessHours, maxFeaturedStories } = config.news;
+  const since = new Date(now.getTime() - featuredFreshnessHours * HOUR_MS);
+  const records = await loadStories(db, { since, hidden: false });
+  const waiting = new Set(records.filter(needsNote).map(({ id }) => id));
+  return rankStories(records.map(toNewsStory), { now, limit: records.length })
+    .map(({ id, firstPublishedAt, independentSources }, place) => ({
+      id,
+      firstPublishedAt,
+      independentSources,
+      isOnHomePage: place < maxFeaturedStories,
+    }))
+    .filter(({ id }) => waiting.has(id));
+}
+
+/**
+ * Loads everything one tick needs in a fixed, small number of queries: ten, two
+ * more while the forum writes notes about news, and the budget status.
+ */
 export async function loadSnapshot(
   db: DbOrTx,
   config: AgoraConfig,
@@ -192,6 +234,7 @@ export async function loadSnapshot(
       threadId: schedulerDecisions.threadId,
       targetId: schedulerDecisions.targetId,
       outcome: schedulerDecisions.outcome,
+      outcomeCode: schedulerDecisions.outcomeCode,
       notAfter: schedulerDecisions.notAfter,
       createdAt: schedulerDecisions.createdAt,
     })
@@ -330,6 +373,7 @@ export async function loadSnapshot(
     threadsById: new Map(),
     comments: [],
     commentsById: new Map(),
+    storiesWithoutNote: await loadStoriesWithoutNote(db, config, now),
     usedToday: emptyCounts(),
     plannedLastHour: emptyCounts(),
     usage: new Map(),
@@ -342,6 +386,8 @@ export async function loadSnapshot(
     queuedReplyTargets: new Set(),
     queuedRevisionTargets: new Set(),
     queuedSummaryThreads: new Set(),
+    queuedNoteStories: new Set(),
+    failedNotesToday: new Map(),
     sizes: {},
   };
 
@@ -415,7 +461,8 @@ export async function loadSnapshot(
 
   // Scheduler decisions: daily usage, planned-last-hour, in-flight work, queued contributions.
   for (const d of decisionRows) {
-    const counted = COUNTED_OUTCOMES.has(d.outcome);
+    // A story that stays a headline ends as "skipped", but reading it was paid for.
+    const counted = COUNTED_OUTCOMES.has(d.outcome) || d.outcomeCode === HEADLINE_ONLY;
     if (counted && d.createdAt >= dayStart) {
       snap.usedToday[d.kind] += 1;
       if (d.personaId) {
@@ -450,6 +497,10 @@ export async function loadSnapshot(
       if (d.kind === "revision") snap.queuedRevisionTargets.add(d.targetId);
       if (d.kind === "vote" && d.personaId)
         snap.votedTargets.add(`${d.personaId}:${d.targetId}`);
+      if (d.kind === "note") snap.queuedNoteStories.add(d.targetId);
+    }
+    if (d.kind === "note" && d.outcome === "failed" && d.targetId && d.createdAt >= dayStart) {
+      bump(snap.failedNotesToday, d.targetId);
     }
     if (d.outcome === "queued" && d.notAfter > now && d.kind === "summary" && d.threadId) {
       snap.queuedSummaryThreads.add(d.threadId);
@@ -462,6 +513,7 @@ export async function loadSnapshot(
     comments: snap.comments.length,
     decisions: decisionRows.length,
     votes: voteRows.length,
+    storiesWithoutNote: snap.storiesWithoutNote.length,
   };
   return snap;
 }
@@ -521,6 +573,9 @@ export function applyPick(snap: SchedulerSnapshot, pick: PickEffect): void {
       break;
     case "vote":
       if (personaId && targetId) snap.votedTargets.add(`${personaId}:${targetId}`);
+      break;
+    case "note":
+      if (targetId) snap.queuedNoteStories.add(targetId);
       break;
   }
 }

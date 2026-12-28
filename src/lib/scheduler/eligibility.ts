@@ -8,7 +8,7 @@ import {
   type SnapshotComment,
   type SnapshotThread,
 } from "./snapshot";
-import { MAX_REVISION_NUMBER } from "./weights";
+import { MAX_FAILED_NOTES_PER_DAY, MAX_REVISION_NUMBER } from "./weights";
 
 /** Why a candidate was removed. Tests assert these codes. */
 export type IneligibleReason =
@@ -33,6 +33,8 @@ export type IneligibleReason =
   | "own_content"
   | "already_voted"
   | "summary_in_flight"
+  | "note_in_flight"
+  | "note_failed_today"
   | "stage_zero";
 
 /** True when `hour` lies in [from, to), wrapping past midnight when from > to; from === to means all day. */
@@ -88,15 +90,13 @@ export function personaReason(
   return null;
 }
 
-/** The global daily maximum of a kind (summaries have their own). */
+/** The global daily maximum of a kind. */
 export function globalReason(
   snap: SchedulerSnapshot,
   config: AgoraConfig,
   kind: ActionKind,
 ): IneligibleReason | null {
-  const max =
-    kind === "summary" ? config.content.maxSummariesPerDay : dailyMaxFor(kind, config.content);
-  return snap.usedToday[kind] >= max ? "global_daily_cap" : null;
+  return snap.usedToday[kind] >= dailyMaxFor(kind, config.content) ? "global_daily_cap" : null;
 }
 
 /**
@@ -205,4 +205,10 @@ export function summaryReason(
   thread: SnapshotThread,
 ): IneligibleReason | null {
   return snap.queuedSummaryThreads.has(thread.id) ? "summary_in_flight" : null;
+}
+
+export function noteReason(snap: SchedulerSnapshot, storyId: string): IneligibleReason | null {
+  if (snap.queuedNoteStories.has(storyId)) return "note_in_flight";
+  const failures = snap.failedNotesToday.get(storyId) ?? 0;
+  return failures >= MAX_FAILED_NOTES_PER_DAY ? "note_failed_today" : null;
 }

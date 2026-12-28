@@ -65,6 +65,7 @@ export const STANDARD_PRESET: AgoraConfig = parseConfig({
     maxNewCommentsPerDay: 120,
     maxRevisionsPerDay: 12,
     maxSummariesPerDay: 6,
+    maxStoryNotesPerDay: 24,
     maxVotesPerDay: 300,
   },
   news: {
@@ -95,6 +96,7 @@ export const QUIET_PRESET: AgoraConfig = parseConfig({
     maxNewCommentsPerDay: 48,
     maxRevisionsPerDay: 5,
     maxSummariesPerDay: 2,
+    maxStoryNotesPerDay: 12,
     maxVotesPerDay: 150,
   },
   news: {

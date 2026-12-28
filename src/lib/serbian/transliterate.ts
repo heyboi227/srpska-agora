@@ -58,6 +58,7 @@ function isLowerCaseLetter(char: string | undefined): boolean {
  */
 export function cyrillicToLatin(input: string): string {
   const text = input.normalize("NFC");
+  if (!/\p{Script=Cyrillic}/u.test(text)) return text;
   const chars = Array.from(text);
   let out = "";
   for (let i = 0; i < chars.length; i += 1) {

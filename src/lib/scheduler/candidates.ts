@@ -7,6 +7,7 @@ import { titleMentions } from "@/lib/serbian/similarity";
 import {
   personaReason,
   globalReason,
+  noteReason,
   replyReason,
   revisionReason,
   summaryReason,
@@ -18,6 +19,7 @@ import type {
   PersonaInfo,
   SchedulerSnapshot,
   SnapshotComment,
+  SnapshotStory,
   SnapshotThread,
 } from "./snapshot";
 import { NEGATIVE_VOTE_CHANCE, NEGATIVE_VOTE_MIN_SCORE, REPLY_INTENT_WEIGHTS } from "./weights";
@@ -337,6 +339,39 @@ export function summaryCandidates(snap: SchedulerSnapshot, config: AgoraConfig):
   }));
 }
 
+/** Stories that wait for a note and may have one planned now, best first. */
+export function dueNoteStories(snap: SchedulerSnapshot): SnapshotStory[] {
+  return snap.storiesWithoutNote.filter((story) => !noteReason(snap, story.id));
+}
+
+/** Only the next story in line: a note is not a matter of taste, so nothing is drawn. */
+export function noteCandidates(snap: SchedulerSnapshot, config: AgoraConfig): Candidate[] {
+  if (globalReason(snap, config, "note")) return [];
+  return dueNoteStories(snap)
+    .slice(0, 1)
+    .map((story) => ({
+      kind: "note" as const,
+      personaId: null,
+      communityId: null,
+      threadId: null,
+      targetId: story.id,
+      targetType: null,
+      values: {
+        onHomePage: story.isOnHomePage ? 1 : 0,
+        independentSources: Math.min(1, (story.independentSources - 1) / 2),
+        storyRecency: Math.exp(-hoursSince(snap.now, story.firstPublishedAt) / 12),
+      },
+      flags: { affinity: 0, freshEvidence: true, answersOpenQuestion: false },
+      voteValue: null,
+      relatedCommentId: null,
+      unanswered: false,
+      topLevel: false,
+      challengeIntent: null,
+      contentVersion: {},
+      sortKey: story.id,
+    }));
+}
+
 export function buildCandidates(
   kind: ActionKind,
   snap: SchedulerSnapshot,
@@ -353,6 +388,8 @@ export function buildCandidates(
       return voteCandidates(snap, config);
     case "summary":
       return summaryCandidates(snap, config);
+    case "note":
+      return noteCandidates(snap, config);
   }
 }
 
@@ -396,6 +433,7 @@ export function finalizeIntent(
     case "summary":
       return { intent: "summarize", topicHint: null };
     case "vote":
+    case "note":
       return { intent: null, topicHint: null };
   }
 }

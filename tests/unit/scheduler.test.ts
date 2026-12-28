@@ -5,6 +5,7 @@ import { belgradeHour } from "@/lib/time";
 import { SeededRandom } from "@/lib/random";
 import {
   finalizeIntent,
+  noteCandidates,
   replyCandidates,
   voteValueFor,
   type Candidate,
@@ -38,6 +39,7 @@ import {
   type PersonaInfo,
   type SchedulerSnapshot,
   type SnapshotComment,
+  type SnapshotStory,
   type SnapshotThread,
 } from "@/lib/scheduler/snapshot";
 import { IDLE_SCORE, WEIGHTS } from "@/lib/scheduler/weights";
@@ -117,6 +119,7 @@ function snapshot(over: Partial<SchedulerSnapshot> = {}): SchedulerSnapshot {
     threadsById: new Map(threads.map((t) => [t.id, t])),
     comments,
     commentsById: new Map(comments.map((c) => [c.id, c])),
+    storiesWithoutNote: [],
     usedToday: emptyCounts(),
     plannedLastHour: emptyCounts(),
     usage: new Map(),
@@ -129,6 +132,8 @@ function snapshot(over: Partial<SchedulerSnapshot> = {}): SchedulerSnapshot {
     queuedReplyTargets: new Set(),
     queuedRevisionTargets: new Set(),
     queuedSummaryThreads: new Set(),
+    queuedNoteStories: new Set(),
+    failedNotesToday: new Map(),
     sizes: {},
     ...over,
   };
@@ -180,6 +185,7 @@ describe("pacing", () => {
     usedToday: emptyCounts(),
     plannedLastHour: emptyCounts(),
     dueSummaries: 0,
+    dueNotes: 0,
     maxActionsPerTick: 10,
     seed: "x",
   });
@@ -204,29 +210,13 @@ describe("pacing", () => {
     expect(planSlots(input).reply.drawn).toBe(0);
   });
 
-  it("drops votes first, then revisions, threads, replies and summaries last", () => {
-    const all = { thread: 1, reply: 2, revision: 1, summary: 1, vote: 3 };
-    expect(applyTickCap(all, 3)).toEqual({
-      thread: 0,
-      reply: 2,
-      revision: 0,
-      summary: 1,
-      vote: 0,
-    });
-    expect(applyTickCap(all, 5)).toEqual({
-      thread: 1,
-      reply: 2,
-      revision: 1,
-      summary: 1,
-      vote: 0,
-    });
-    expect(applyTickCap(all, 1)).toEqual({
-      thread: 0,
-      reply: 0,
-      revision: 0,
-      summary: 1,
-      vote: 0,
-    });
+  it("drops votes first, then revisions, threads, replies, notes and summaries last", () => {
+    const all = { thread: 1, reply: 2, revision: 1, summary: 1, vote: 3, note: 1 };
+    const none = emptyCounts();
+    expect(applyTickCap(all, 1)).toEqual({ ...none, summary: 1 });
+    expect(applyTickCap(all, 2)).toEqual({ ...none, summary: 1, note: 1 });
+    expect(applyTickCap(all, 4)).toEqual({ ...none, summary: 1, note: 1, reply: 2 });
+    expect(applyTickCap(all, 6)).toEqual({ ...all, vote: 0 });
     expect(applyTickCap(all, 20)).toEqual(all);
   });
 
@@ -236,6 +226,34 @@ describe("pacing", () => {
     expect(planSlots(input).summary.drawn).toBe(1);
     input.usedToday.summary = cfg.content.maxSummariesPerDay;
     expect(planSlots(input).summary.drawn).toBe(0);
+  });
+
+  it("spreads notes over the day, but only while a story waits for one", () => {
+    const input = baseInput();
+    const drawn = (dueNotes: number, usedToday = 0) => {
+      const used = { ...emptyCounts(), note: usedToday };
+      const seeds = Array.from({ length: 60 * 24 }, (_, minute) => `minute${minute}`);
+      return seeds
+        .map((seed) => planSlots({ ...input, dueNotes, usedToday: used, seed }).note.drawn)
+        .reduce((sum, slots) => sum + slots, 0);
+    };
+    const { maxStoryNotesPerDay } = cfg.content;
+    // A whole day at the pace of noon, which is a little faster than the day as a whole.
+    expect(drawn(5)).toBeGreaterThan(maxStoryNotesPerDay * 0.7);
+    expect(drawn(5)).toBeLessThan(maxStoryNotesPerDay * 2);
+    expect(drawn(0)).toBe(0);
+    expect(drawn(5, maxStoryNotesPerDay)).toBe(0);
+    expect(planSlots(input).note.expected).toBe(0);
+  });
+
+  it("a waiting story does not change the draws of the other kinds", () => {
+    // Room for everything, so the cap per tick does not trim a vote in exchange.
+    const input = { ...baseInput(), maxActionsPerTick: 100 };
+    for (let i = 0; i < 50; i += 1) {
+      const { note: _without, ...others } = planSlots({ ...input, seed: `seed${i}` });
+      const { note: _with, ...same } = planSlots({ ...input, seed: `seed${i}`, dueNotes: 3 });
+      expect(same).toEqual(others);
+    }
   });
 
   it("is identical for identical inputs and ignores any notion of missed time", () => {
@@ -622,5 +640,70 @@ describe("candidates", () => {
     expect(
       replyReason(s, cfg, persona("C"), { type: "comment", thread: s.threads[0]!, comment: q }),
     ).toBe("reply_in_flight");
+  });
+});
+
+describe("notes about news stories", () => {
+  const cfg = config();
+  const story = (id: string, over: Partial<SnapshotStory> = {}): SnapshotStory => ({
+    id,
+    firstPublishedAt: new Date(NOW.getTime() - 3_600_000),
+    independentSources: 1,
+    isOnHomePage: false,
+    ...over,
+  });
+  const next = (snap: SchedulerSnapshot) =>
+    noteCandidates(snap, cfg).map(({ targetId }) => targetId);
+
+  it("offers only the next story in line, without a persona", () => {
+    const snap = snapshot({ storiesWithoutNote: [story("first"), story("second")] });
+    expect(noteCandidates(snap, cfg)).toMatchObject([
+      { kind: "note", targetId: "first", targetType: null, personaId: null, communityId: null },
+    ]);
+    expect(noteCandidates(snapshot(), cfg)).toEqual([]);
+  });
+
+  it("passes over a story whose note is being written or has failed twice today", () => {
+    const snap = snapshot({
+      storiesWithoutNote: [story("first"), story("second"), story("third")],
+      failedNotesToday: new Map([
+        ["first", 2],
+        ["second", 1],
+      ]),
+    });
+    expect(next(snap)).toEqual(["second"]);
+    applyPick(snap, {
+      kind: "note",
+      personaId: null,
+      communityId: null,
+      threadId: null,
+      targetId: "second",
+      targetType: null,
+    });
+    expect(snap.usedToday.note).toBe(1);
+    expect(next(snap)).toEqual(["third"]);
+  });
+
+  it("stops at the daily maximum", () => {
+    const usedToday = { ...emptyCounts(), note: cfg.content.maxStoryNotesPerDay };
+    expect(next(snapshot({ storiesWithoutNote: [story("first")], usedToday }))).toEqual([]);
+  });
+
+  it("a story on the home page is written about more surely than another", () => {
+    const score = (one: SnapshotStory, stage: "normal" | "reduced" | "minimal" | "paused") => {
+      const snap = snapshot({ storiesWithoutNote: [one] });
+      return scoreCandidates(noteCandidates(snap, cfg), stage)[0]?.score ?? 0;
+    };
+    const plain = score(story("plain"), "normal");
+    expect(score(story("shown", { isOnHomePage: true }), "normal")).toBeCloseTo(
+      plain + WEIGHTS.note.onHomePage,
+    );
+    expect(score(story("carried by three", { independentSources: 3 }), "normal")).toBeCloseTo(
+      plain + WEIGHTS.note.independentSources,
+    );
+    // Less money means fewer posts first; notes stop only when nearly nothing is left.
+    expect(score(story("plain"), "reduced")).toBeCloseTo(plain);
+    expect(score(story("plain"), "minimal")).toBe(0);
+    expect(score(story("plain"), "paused")).toBe(0);
   });
 });

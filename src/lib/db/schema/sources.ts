@@ -11,8 +11,15 @@ import {
   uuid,
   varchar,
 } from "drizzle-orm/pg-core";
+import type { Sensitivity } from "@/lib/news/sensitivity";
 import { accounts } from "./accounts";
-import { feedReadOutcomeEnum, sourceAccessEnum, sourceAccessStatusEnum } from "./enums";
+import { communities } from "./communities";
+import {
+  feedReadOutcomeEnum,
+  sourceAccessEnum,
+  sourceAccessStatusEnum,
+  storyNoteStatusEnum,
+} from "./enums";
 
 export interface FetchPolicy {
   /** The shortest time between two reads; `news.rssPollMinutes` can only lengthen it. */
@@ -91,6 +98,9 @@ export const stories = pgTable(
     /** Set while the administrator keeps the story out of the public pages. */
     hiddenAt: timestamp({ withTimezone: true }),
     hiddenByAccountId: uuid().references(() => accounts.id, { onDelete: "set null" }),
+    /** Set while the administrator wants no note under it: none is shown and none is written. */
+    noteRemovedAt: timestamp({ withTimezone: true }),
+    noteRemovedByAccountId: uuid().references(() => accounts.id, { onDelete: "set null" }),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [index("stories_first_published_idx").on(table.firstPublishedAt)],
@@ -114,7 +124,7 @@ export const articles = pgTable(
     /** The feed's own identifier for the item; it survives a changed link. */
     guid: text(),
     title: text().notNull(),
-    /** The forum's own Serbian note. Empty until one is written; never a publisher's text. */
+    /** The forum's own words, on the labelled examples only; a real story has notes instead. */
     summary: text().notNull().default(""),
     /** The start of the publisher's text, for internal use only; never shown. */
     excerpt: text().notNull().default(""),
@@ -143,6 +153,48 @@ export const articles = pgTable(
     uniqueIndex("articles_source_guid_idx").on(table.sourceId, table.guid),
     index("articles_source_hash_idx").on(table.sourceId, table.contentHash),
   ],
+);
+
+/** A sentence of a note and the articles that say it. */
+export interface StoryNotePoint {
+  text: string;
+  articleIds: string[];
+}
+
+/** An article as it was when the note was written; another hash means another text. */
+export interface ReadArticle {
+  id: string;
+  contentHash: string;
+}
+
+/**
+ * One row per attempt at the forum's own note about a story, whatever came of
+ * it. Only what the forum wrote is here, never a publisher's words.
+ */
+export const storyNotes = pgTable(
+  "story_notes",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    storyId: uuid()
+      .notNull()
+      .references(() => stories.id, { onDelete: "cascade" }),
+    status: storyNoteStatusEnum().notNull(),
+    points: jsonb().$type<StoryNotePoint[]>().notNull().default([]),
+    /** One sentence on what the sources leave open. */
+    unclear: text(),
+    /** The community the story suits; null when nothing ties it to Serbia. */
+    communityId: uuid().references(() => communities.id, { onDelete: "set null" }),
+    isPartyPolitical: boolean().notNull().default(false),
+    /** What the story touches that needs care; most of these keep it a headline. */
+    sensitivity: text().array().$type<Sensitivity[]>().notNull().default([]),
+    /** Why the checks stopped the note. */
+    codes: text().array().notNull().default([]),
+    /** Every article the writer read, cited or not. */
+    readArticles: jsonb().$type<ReadArticle[]>().notNull(),
+    actionId: uuid(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("story_notes_story_idx").on(table.storyId, table.createdAt)],
 );
 
 /** One row per read of a feed, successful or not. */

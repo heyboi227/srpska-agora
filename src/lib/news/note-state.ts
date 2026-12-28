@@ -1,0 +1,134 @@
+import type { storyNotes } from "@/lib/db/schema";
+import { lacksVerdict } from "@/lib/gates/publication-gate";
+import { publicationTime } from "./dates";
+import { findUnknownFacts, type SourceText } from "./note-checks";
+import { staysHeadline } from "./notes";
+import { countIndependentSources, type ArticleOrigin } from "./origins";
+import { sensitiveWords, type Sensitivity } from "./sensitivity";
+
+/**
+ * What the notes of a story are worth now. Publishers change their texts,
+ * further articles join and sources are switched off, so a stored note is
+ * judged again whenever it is read: by the same rules for the readers' page,
+ * for the administrator and for the scheduler.
+ */
+
+export type NoteRow = typeof storyNotes.$inferSelect;
+
+/** An article with the publisher's text, which stays inside the server. */
+export interface ArticleRecord extends ArticleOrigin {
+  id: string;
+  canonicalUrl: string;
+  publishedAt: Date;
+  publishedDateOnly: boolean;
+  contentHash: string;
+}
+
+export interface StoryRecord {
+  id: string;
+  firstPublishedAt: Date;
+  hiddenAt: Date | null;
+  noteRemovedAt: Date | null;
+  /** From sources that are on, oldest first. */
+  articles: [ArticleRecord, ...ArticleRecord[]];
+  /** Every attempt at a note, newest first. */
+  notes: NoteRow[];
+}
+
+export type NoteState =
+  | { kind: "missing" }
+  /** The forum does not write about such stories. */
+  | { kind: "headline"; reasons: Sensitivity[] }
+  /** The checks stopped the last attempt, and there is no earlier note. */
+  | { kind: "rejected"; codes: string[] }
+  /** The administrator wants no note here. */
+  | { kind: "removed" }
+  /** The sources no longer say what the note says. */
+  | { kind: "outdated" }
+  | {
+      kind: "shown";
+      note: NoteRow;
+      /** A publisher changed a text since, but every name and number still stands. */
+      textsChanged: boolean;
+    };
+
+/** One lively story must not use up the notes of a whole day. */
+const MAX_ATTEMPTS = 3;
+
+export const sourceTextOf = (article: ArticleRecord): SourceText => ({
+  publisher: article.publisher,
+  credit: article.originCredit,
+  title: article.title,
+  excerpt: article.excerpt,
+  publishedAt: publicationTime(article),
+});
+
+export function noteState(story: StoryRecord): NoteState {
+  const [latest] = story.notes;
+  // A failed attempt says nothing against the note before it.
+  const note = story.notes.find(({ status }) => status !== "rejected");
+  const reasons = [
+    ...new Set([
+      ...sensitiveWords(story.articles.flatMap(({ title, excerpt }) => [title, excerpt])),
+      ...(note?.sensitivity ?? []),
+    ]),
+  ];
+  if (staysHeadline(reasons, countIndependentSources(story.articles))) {
+    return { kind: "headline", reasons };
+  }
+  if (story.noteRemovedAt) return { kind: "removed" };
+  // "Headline only" ends when a second source confirms an accusation.
+  if (!note || note.status === "headline_only") {
+    return latest?.status === "rejected"
+      ? { kind: "rejected", codes: latest.codes }
+      : { kind: "missing" };
+  }
+
+  const current = new Map(story.articles.map((article) => [article.id, article]));
+  const textsChanged = note.readArticles.some(
+    ({ id, contentHash }) => current.get(id)?.contentHash !== contentHash,
+  );
+  if (textsChanged && (note !== latest || !stillStands(note, current))) {
+    return { kind: "outdated" };
+  }
+  return { kind: "shown", note, textsChanged };
+}
+
+/** Whether every sentence still finds its names and numbers in the sources it was written from. */
+function stillStands(note: NoteRow, current: ReadonlyMap<string, ArticleRecord>): boolean {
+  const passages = note.points.map(({ text, articleIds }) => ({ text, articleIds }));
+  const all = note.readArticles.map(({ id }) => id);
+  if (note.unclear) passages.push({ text: note.unclear, articleIds: all });
+  return (
+    all.every((id) => current.has(id)) &&
+    passages.every(({ text, articleIds }) => {
+      const sources = articleIds.flatMap((id) => current.get(id) ?? []).map(sourceTextOf);
+      const { numbers, names } = findUnknownFacts(text, sources);
+      return numbers.length === 0 && names.length === 0;
+    })
+  );
+}
+
+/**
+ * Whether the story is waiting for a note: it has none, a publisher joined
+ * after the last attempt, or a text behind the present note has changed. A
+ * draft that failed the checks is not tried again on the same texts.
+ */
+export function needsNote(story: StoryRecord): boolean {
+  const state = noteState(story);
+  if (state.kind === "headline" || state.kind === "removed") return false;
+  const [latest] = story.notes;
+  if (!latest) return true;
+  if (story.notes.length >= MAX_ATTEMPTS) return false;
+  if (latest.status === "headline_only" || lacksVerdict(latest.codes)) return true;
+
+  const read = new Set(latest.readArticles.map(({ id }) => id));
+  const publishersRead = new Set(
+    story.articles.filter(({ id }) => read.has(id)).map(({ publisher }) => publisher),
+  );
+  if (story.articles.some(({ publisher }) => !publishersRead.has(publisher))) return true;
+  return (
+    latest.status === "published" &&
+    (state.kind === "outdated" || (state.kind === "shown" && state.textsChanged))
+  );
+}

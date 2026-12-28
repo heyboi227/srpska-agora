@@ -1,3 +1,4 @@
+import type { AgoraConfig } from "@/lib/config/schema";
 import { cyrillicToLatin } from "@/lib/serbian/transliterate";
 import type { Sensitivity } from "./sensitivity";
 
@@ -15,6 +16,14 @@ export const NOTE_LIMITS = {
   pointChars: 280,
   unclearChars: 220,
 } as const;
+
+/** The first outcome code when a story turns out to be one the forum does not write about. */
+export const HEADLINE_ONLY = "headline_only";
+
+/** Only while real feeds are read, and only by a real model: a mock knows nothing about the news. */
+export function writesNotes({ runtime, news }: AgoraConfig): boolean {
+  return runtime.mode === "live" && news.readFeeds;
+}
 
 /** What the writer returns. The code decides what becomes of it. */
 export interface StoryNoteDraft {

@@ -228,10 +228,10 @@ export async function runPublicationGate(
       throw error;
     codes.push(
       error instanceof BudgetRefusedError
-        ? "validator_budget_refused"
+        ? NO_VERDICT.budget
         : error instanceof ProviderNotConfiguredError
-          ? "validator_not_configured"
-          : "validator_unavailable",
+          ? NO_VERDICT.notConfigured
+          : NO_VERDICT.unavailable,
     );
     return { outcome: "quarantine", codes, script, language, topical, validator: null, limits };
   }
@@ -243,6 +243,18 @@ export async function runPublicationGate(
   }
 
   return { outcome: "pass", codes, script, language, topical, validator, limits };
+}
+
+/** The validator could not be asked, so the text was neither accepted nor refused. */
+const NO_VERDICT = {
+  budget: "validator_budget_refused",
+  notConfigured: "validator_not_configured",
+  unavailable: "validator_unavailable",
+};
+
+/** True when these are the codes of a draft that nobody has judged. */
+export function lacksVerdict(codes: readonly string[]): boolean {
+  return Object.values(NO_VERDICT).some((code) => codes.includes(code));
 }
 
 /** Recorded for transparency but not sufficient to block publication alone. */

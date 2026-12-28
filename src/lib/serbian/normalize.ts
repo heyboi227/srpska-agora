@@ -16,9 +16,7 @@ const FOLD: Record<string, string> = {
 };
 
 export function foldSerbianDiacritics(latinLower: string): string {
-  let out = "";
-  for (const char of latinLower) out += FOLD[char] ?? char;
-  return out;
+  return latinLower.replace(/[čćžšđ]/g, (char) => FOLD[char] ?? char);
 }
 
 /** Removes combining marks from letters of any language (é -> e, ł stays ł). */

@@ -87,6 +87,8 @@ function isSameText(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
 }
 
 export function countIndependentSources(articles: readonly ArticleOrigin[]): number {
+  // Most stories have one article, and every page counts all of them.
+  if (articles.length <= 1) return articles.length;
   let groups: { origins: Set<string>; phrases: Set<string> }[][] = [];
   for (const article of articles) {
     const entry = { origins: originsOf(article), phrases: phrasesOf(article) };

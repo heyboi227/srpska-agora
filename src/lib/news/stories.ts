@@ -176,3 +176,23 @@ export async function setStoryHidden(
       ),
     );
 }
+
+/** Takes the forum's note off a story, or lets it have one again. */
+export async function setNoteRemoved(
+  db: DbOrTx,
+  input: { storyId: string; removed: boolean; accountId: string; now: Date },
+): Promise<void> {
+  await db
+    .update(stories)
+    .set(
+      input.removed
+        ? { noteRemovedAt: input.now, noteRemovedByAccountId: input.accountId }
+        : { noteRemovedAt: null, noteRemovedByAccountId: null },
+    )
+    .where(
+      and(
+        eq(stories.id, input.storyId),
+        input.removed ? isNull(stories.noteRemovedAt) : isNotNull(stories.noteRemovedAt),
+      ),
+    );
+}

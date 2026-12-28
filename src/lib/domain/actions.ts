@@ -1,6 +1,6 @@
-import { eq, sql } from "drizzle-orm";
+import { and, count, eq, sql } from "drizzle-orm";
 import type { DbOrTx } from "@/lib/db/client";
-import { agentActions } from "@/lib/db/schema";
+import { agentActions, providerRequests } from "@/lib/db/schema";
 import type { GateReport } from "@/lib/gates/publication-gate";
 
 /**
@@ -145,6 +145,17 @@ export function replayResult(row: ActionRow): ActionResult | null {
     };
   }
   return null;
+}
+
+/** At most one paid repair per action, across retries. */
+export async function hasRepairRequest(db: DbOrTx, actionKey: string): Promise<boolean> {
+  const [row] = await db
+    .select({ n: count() })
+    .from(providerRequests)
+    .where(
+      and(eq(providerRequests.actionKey, actionKey), eq(providerRequests.purpose, "repair")),
+    );
+  return (row?.n ?? 0) > 0;
 }
 
 /** Serialisable subset of a gate report for the action row. */

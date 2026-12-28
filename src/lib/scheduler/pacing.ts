@@ -13,11 +13,11 @@ import { SLOT_DROP_ORDER } from "./weights";
 
 export type SlotCounts = Record<ActionKind, number>;
 
-export const PACED_KINDS = ["thread", "reply", "revision", "vote"] as const;
-export type PacedKind = (typeof PACED_KINDS)[number];
+/** Spread over the day by the clock. The random draws are taken in this order. */
+export const PACED_KINDS = ["thread", "reply", "revision", "vote", "note"] as const;
 
 export function emptyCounts(): SlotCounts {
-  return { thread: 0, reply: 0, revision: 0, summary: 0, vote: 0 };
+  return { thread: 0, reply: 0, revision: 0, summary: 0, vote: 0, note: 0 };
 }
 
 /** pg-boss schedules by the minute, so a configured period below 60 seconds behaves as 60. */
@@ -25,7 +25,7 @@ export function periodSeconds(config: AgoraConfig): number {
   return Math.max(60, config.runtime.schedulerTickSeconds);
 }
 
-export function dailyMaxFor(kind: PacedKind, content: AgoraConfig["content"]): number {
+export function dailyMaxFor(kind: ActionKind, content: AgoraConfig["content"]): number {
   switch (kind) {
     case "thread":
       return content.maxNewThreadsPerDay;
@@ -33,8 +33,12 @@ export function dailyMaxFor(kind: PacedKind, content: AgoraConfig["content"]): n
       return content.maxNewCommentsPerDay;
     case "revision":
       return content.maxRevisionsPerDay;
+    case "summary":
+      return content.maxSummariesPerDay;
     case "vote":
       return content.maxVotesPerDay;
+    case "note":
+      return content.maxStoryNotesPerDay;
   }
 }
 
@@ -94,6 +98,8 @@ export interface SlotPlanInput {
   plannedLastHour: SlotCounts;
   /** Threads that need a summary right now. */
   dueSummaries: number;
+  /** Stories that wait for a note right now. */
+  dueNotes: number;
   maxActionsPerTick: number;
   seed: string;
 }
@@ -103,7 +109,9 @@ export function planSlots(input: SlotPlanInput): Record<ActionKind, SlotPlan> {
   const rng = new SeededRandom(input.seed);
   const plans = {} as Record<ActionKind, SlotPlan>;
   for (const kind of PACED_KINDS) {
-    const dailyMax = dailyMaxFor(kind, input.content);
+    // A note needs a story to stand under; everything else finds its own work.
+    const dailyMax =
+      kind === "note" && input.dueNotes === 0 ? 0 : dailyMaxFor(kind, input.content);
     const expected = expectedSlots(dailyMax, input.hour, input.scheduler, input.periodSec);
     const raw = drawSlots(expected, rng);
     const remainingToday = Math.max(0, dailyMax - input.usedToday[kind]);
@@ -117,7 +125,7 @@ export function planSlots(input: SlotPlanInput): Record<ActionKind, SlotPlan> {
   // Summaries are driven by backlog, not by the clock: at most one per tick.
   const remainingSummaries = Math.max(
     0,
-    input.content.maxSummariesPerDay - input.usedToday.summary,
+    dailyMaxFor("summary", input.content) - input.usedToday.summary,
   );
   const summaryCapped = Math.min(input.dueSummaries > 0 ? 1 : 0, remainingSummaries);
   plans.summary = {
@@ -133,6 +141,7 @@ export function planSlots(input: SlotPlanInput): Record<ActionKind, SlotPlan> {
       revision: plans.revision.capped,
       summary: plans.summary.capped,
       vote: plans.vote.capped,
+      note: plans.note.capped,
     },
     input.maxActionsPerTick,
   );
@@ -140,7 +149,7 @@ export function planSlots(input: SlotPlanInput): Record<ActionKind, SlotPlan> {
   return plans;
 }
 
-/** Keeps the total at or under `max`, dropping votes first, then revisions, threads, replies, summaries. */
+/** Keeps the total at or under `max`, dropping votes first and summaries last. */
 export function applyTickCap(slots: SlotCounts, max: number): SlotCounts {
   const result = { ...slots };
   let excess = Object.values(result).reduce((a, b) => a + b, 0) - max;
