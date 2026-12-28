@@ -40,7 +40,7 @@ export const MAX_NOTE_WAIT_HOURS = 1;
 /** One note in so many is kept for such reports, so that those of the evening are read too. */
 export const ONE_NOTE_KEPT_IN = 6;
 
-/** So many replies may be planned to bring one piece of news into a thread. */
+/** So many replies may fail to bring the latest news into a thread before the forum gives up. */
 export const MAX_REPLIES_WITH_NEWS = 2;
 
 /** Slot kinds are filled in this order... */

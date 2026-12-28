@@ -399,16 +399,16 @@ export async function loadSnapshot(
   const storyStateOf = (threadId: string): SnapshotThread["story"] => {
     const discussion = openDiscussions.get(threadId);
     if (!discussion) return "closed";
-    const { newsSince } = discussion;
-    if (!newsSince) return "open";
+    const { news } = discussion;
+    if (!news) return "open";
     const attempts = decisionRows.filter(
       (d) =>
         d.kind === "reply" &&
         d.targetId === threadId &&
         d.outcome !== "skipped" &&
-        d.createdAt >= newsSince,
+        d.createdAt >= news.since,
     );
-    return attempts.length < MAX_REPLIES_WITH_NEWS ? "moved_on" : "open";
+    return attempts.length < MAX_REPLIES_WITH_NEWS + news.told ? "moved_on" : "open";
   };
   for (const t of threadRows) {
     const thread: SnapshotThread = {

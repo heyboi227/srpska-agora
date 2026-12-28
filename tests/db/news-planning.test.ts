@@ -501,6 +501,51 @@ describe("a thread behind its story", () => {
     expect(await attempt("published")).toBe("open");
   });
 
+  it("whoever tells one piece of news leaves two attempts for the next", async () => {
+    const first = await tellMore();
+    const detour = "Autobusi za Suboticu idu preko Novog Kneževca.";
+    const second = await addArticle(db, {
+      source: "dnevnik",
+      title: "Autobusi za Suboticu preko Novog Kneževca",
+      at: h.clock.now(),
+      storyId,
+    });
+    await addNote(db, {
+      storyId,
+      communityId: h.communityId,
+      points: [
+        { text: LONGER, articleIds: [first] },
+        { text: detour, articleIds: [second] },
+      ],
+      createdAt: h.clock.now(),
+    });
+    h.clock.advance(MINUTE);
+    const attempt = async (outcome: "published" | "quarantined") => {
+      const target = { threadId, targetType: "thread" as const, targetId: threadId };
+      const { decisionId } = await h.plan("reply", target);
+      await db
+        .update(schedulerDecisions)
+        .set({ outcome })
+        .where(eq(schedulerDecisions.id, decisionId));
+    };
+    await attempt("published");
+    const reply = await addComment(
+      {
+        actor: h.people.personaB,
+        actionKey: "fx:first-news",
+        threadId,
+        body: `${LONGER} Ko je planirao put, neka računa na to.`,
+        citations: [{ source: first, sentence: LONGER }],
+      },
+      services(),
+    );
+    expect(reply.status).toBe("published");
+    await attempt("quarantined");
+    expect(await stateOf()).toBe("moved_on");
+    await attempt("quarantined");
+    expect(await stateOf()).toBe("open");
+  });
+
   it("after a day the news is no news", async () => {
     await tellMore();
     h.clock.advance(23 * HOUR);

@@ -79,6 +79,40 @@ describe("what is new since a discussion began", () => {
     expect(news(before, {}, [{ articleId: S1, citedAt: hoursLater(4) }])).toEqual([S2]);
   });
 
+  it("not again when the next report repeats it", () => {
+    const later = (points: NoteRow["points"]) => ({
+      ...bridge,
+      notes: [
+        { ...present, id: "latest", points, createdAt: hoursLater(5) },
+        { ...present, id: "later", createdAt: hoursLater(3) },
+        { ...present, points: [first] },
+      ],
+    });
+    const newAfter = (points: NoteRow["points"]) => {
+      const story = later(points);
+      const cited = [{ articleId: S2, citedAt: hoursLater(4) }];
+      return newFacts(story, briefOf(story), { openedAt, cited }).map(({ id }) => id);
+    };
+    expect(newAfter([first, second])).toEqual([]);
+    expect(newAfter([first, { ...second, text: "Autobusi idu preko Ade." }])).toEqual([]);
+    expect(
+      newAfter([first, { ...second, text: `${second.text} Važi do 17. januara.` }]),
+    ).toEqual([S2]);
+  });
+
+  it("not when another publisher brings what the thread has heard", () => {
+    const bothSay = (point: typeof first) => ({ ...point, articleIds: [S1, S2] });
+    // It began with this sentence.
+    expect(news({ points: [first] }, { points: [bothSay(first)] })).toEqual([]);
+    // Somebody has told it from the other article.
+    const twoNew = { points: [first, bothSay(second)] };
+    const early = { points: [{ ...first, articleIds: ["elsewhere"] }] };
+    expect(news(early, twoNew)).toEqual([S1, S2]);
+    const told = (articleId: string) => [{ articleId, citedAt: hoursLater(4) }];
+    expect(news(early, twoNew, told(S1))).toEqual([]);
+    expect(news(early, twoNew, told(S2))).toEqual([]);
+  });
+
   it("a draft that was refused was never the report", () => {
     const refused = { ...present, id: "refused", status: "rejected" as const };
     const story = { ...bridge, notes: [{ ...present, createdAt: hoursLater(3) }, refused] };

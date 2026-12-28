@@ -14,7 +14,7 @@ import { writesNotes } from "@/lib/news/notes";
 import { countIndependentSources } from "@/lib/news/origins";
 import type { RecentThreads } from "@/lib/news/party-politics";
 import { rankStories } from "@/lib/news/ranking";
-import { newFacts, storyBrief } from "@/lib/news/story-brief";
+import { newFacts, storyBrief, type CitedArticle } from "@/lib/news/story-brief";
 import { loadStories } from "@/lib/news/story-records";
 import { toNewsStory } from "@/lib/queries/stories";
 import type { TopicText } from "@/lib/serbian/similarity";
@@ -66,10 +66,10 @@ interface LoadedThread {
 }
 
 /**
- * The threads whose story the forum may go on discussing. A date says since when
- * something is known that nobody in the thread has mentioned.
+ * The threads whose story the forum may go on discussing. Some have not heard of
+ * everything in the latest note: since when, and how much of it was told already.
  */
-type OpenDiscussions = Map<string, { newsSince: Date | null }>;
+type OpenDiscussions = Map<string, { news: { since: Date; told: number } | null }>;
 
 /** Everything is empty while the forum does not write about news, so nothing of it is planned. */
 export async function loadNews(
@@ -234,10 +234,16 @@ async function findOpenDiscussions(
     db,
     renewed.map(({ id }) => id),
   );
-  const withNews = renewed.filter(({ id, story, brief, openedAt }) => {
-    const news = newFacts(story, brief, { openedAt, cited: cited.get(id) ?? [] });
-    return news.length > 0;
-  });
-  const newsSince = new Map(withNews.map(({ id, brief }) => [id, brief.writtenAt]));
-  return new Map(open.map(({ id }) => [id, { newsSince: newsSince.get(id) ?? null }]));
+  const news = new Map(
+    renewed.flatMap(({ id, story, brief, openedAt }) => {
+      const since = brief.writtenAt;
+      const countNew = (citations: readonly CitedArticle[]) =>
+        newFacts(story, brief, { openedAt, cited: citations }).length;
+      const all = cited.get(id) ?? [];
+      const untold = countNew(all);
+      const told = countNew(all.filter(({ citedAt }) => citedAt < since)) - untold;
+      return untold > 0 ? [[id, { since, told }] as const] : [];
+    }),
+  );
+  return new Map(open.map(({ id }) => [id, { news: news.get(id) ?? null }]));
 }
