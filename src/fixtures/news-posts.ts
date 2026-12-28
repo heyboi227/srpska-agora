@@ -1,7 +1,7 @@
-import type { StoryRecord } from "@/lib/news/note-state";
+import type { ArticleRecord, StoryRecord } from "@/lib/news/note-state";
 import type { NewsThread } from "@/lib/news/post-checks";
 import { PERSONA_FIXTURES } from "./personas";
-import { NOTE_CASES_NOW, noteCase } from "./story-notes";
+import { NOTE_CASES_NOW, noteCase, type NoteCase } from "./story-notes";
 
 /**
  * Posts about the invented stories in `story-notes.ts`, written by hand in the
@@ -818,36 +818,45 @@ export const BAD_POSTS: readonly BadPost[] = [
 /** An article's id in these samples: "most-S1". */
 export const articleIdOf = (story: string, source: string) => `${story}-${source}`;
 
+/** The nth article of a story, as the database would hold it. */
+export function articleRecordOf(
+  story: string,
+  number: number,
+  { publisher, title, excerpt, publishedAt }: NoteCase["sources"][number],
+): ArticleRecord {
+  const name = `S${number}`;
+  return {
+    id: articleIdOf(story, name),
+    title,
+    excerpt,
+    publisher,
+    sourceId: publisher,
+    ownershipGroup: null,
+    originCredit: null,
+    canonicalUrl: `https://${name.toLowerCase()}.example/${story}`,
+    publishedAt: new Date(publishedAt),
+    publishedDateOnly: false,
+    retrievedAt: new Date(publishedAt),
+    contentHash: name,
+  };
+}
+
 /** One of the invented stories with its hand-written note, as the database would hold it. */
 export function storyRecordOf(id: string, communityId = "community"): StoryRecord {
   const { sources, note, expected } = noteCase(id);
   if (!note) throw new Error(`The forum writes nothing about the story "${id}".`);
-  const articles = sources.map(({ publisher, title, excerpt, publishedAt }, index) => {
-    const name = `S${index + 1}`;
-    return {
-      id: articleIdOf(id, name),
-      title,
-      excerpt,
-      publisher,
-      sourceId: publisher,
-      ownershipGroup: null,
-      originCredit: null,
-      canonicalUrl: `https://${name.toLowerCase()}.example/${id}`,
-      publishedAt: new Date(publishedAt),
-      publishedDateOnly: false,
-      retrievedAt: new Date(publishedAt),
-      contentHash: name,
-    };
-  });
-  const [first, ...others] = articles;
+  const [first, ...others] = sources.map((source, index) =>
+    articleRecordOf(id, index + 1, source),
+  );
   if (!first) throw new Error(`The story "${id}" has no sources.`);
+  const articles: StoryRecord["articles"] = [first, ...others];
   return {
     id,
     firstPublishedAt: first.publishedAt,
     hiddenAt: null,
     noteRemovedAt: null,
     thread: null,
-    articles: [first, ...others],
+    articles,
     notes: [
       {
         id: `${id}-note`,
@@ -879,8 +888,11 @@ export const personaNameOf = (slug: string): string => {
   return persona.displayName;
 };
 
+/** Where a post stands and who writes it; its words do not matter here. */
+export type PostPlace = Pick<PostCase, "id" | "of" | "in" | "persona">;
+
 /** The thread a post stands in, as its author finds it; empty when the post opens one. */
-export function threadBefore(post: PostCase): {
+export function threadBefore(post: PostPlace): {
   opening: PostCase | null;
   replies: PostCase[];
 } {
@@ -891,7 +903,7 @@ export function threadBefore(post: PostCase): {
 }
 
 /** What the checks may take as known besides the story. */
-export function newsThreadOf(post: PostCase): NewsThread {
+export function newsThreadOf(post: PostPlace): NewsThread {
   const { opening, replies } = threadBefore(post);
   const earlier = [...(opening ? [opening] : []), ...replies];
   return {

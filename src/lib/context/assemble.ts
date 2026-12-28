@@ -10,7 +10,7 @@ import type {
   GenerationRequest,
   PersonaBrief,
 } from "@/lib/providers/types";
-import { clip, fitContextSections, sectionSizes, type ContextSections } from "./budget";
+import { fitContextSections, oneLine, sectionSizes, type ContextSections } from "./budget";
 import { loadThreadFacts, presentFacts, type FactNames } from "./facts";
 import { CONTEXT_LIMITS, type ContextLimits } from "./limits";
 import { selectPersonaMemories } from "./memory";
@@ -40,10 +40,6 @@ export interface AssembledContext {
   context: GenerationRequest["context"];
   factNames: FactNames;
   stats: { sections: Record<string, number>; totalChars: number; trimmed: string[] };
-}
-
-function oneLine(text: string, max: number): string {
-  return clip(text.replace(/\s+/g, " ").trim(), max);
 }
 
 /**

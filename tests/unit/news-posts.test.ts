@@ -7,11 +7,20 @@ import {
   storyRecordOf,
   type PostCase,
 } from "@/fixtures/news-posts";
-import { NOTE_CASES } from "@/fixtures/story-notes";
+import { NOTE_CASES, NOTE_CASES_NOW } from "@/fixtures/story-notes";
+import {
+  HOSTILE_HEADLINES,
+  LATER_NEWS,
+  LATER_NEWS_NOW,
+  storyAfter,
+  storyWithOrder,
+} from "@/fixtures/story-variants";
 import { findPeople, isEverydayName, nameKeys } from "@/lib/news/names";
+import { checkNote } from "@/lib/news/note-checks";
+import { sourceTextOf } from "@/lib/news/note-state";
 import { hasRoomForPartyPolitics, isPartyPolitical } from "@/lib/news/party-politics";
 import { checkPost, findClaimedSentence } from "@/lib/news/post-checks";
-import { storyBrief, type StoryBrief } from "@/lib/news/story-brief";
+import { newFacts, storyBrief, type StoryBrief } from "@/lib/news/story-brief";
 import { readVocabulary, unknownNames, wordsOf } from "@/lib/news/text-checks";
 
 function briefOf(id: string): StoryBrief {
@@ -89,6 +98,47 @@ describe("what a persona gets to know about a story", () => {
     const changed = { ...first, title: "Most ostaje otvoren", excerpt: "", contentHash: "new" };
     expect(storyBrief({ ...story, articles: [changed, ...others] })).toBeNull();
   });
+});
+
+describe("the invented stories after something has happened to them", () => {
+  it.each(LATER_NEWS.map((later) => [later.of, later] as const))(
+    "%s: the later article is news until somebody cites it",
+    (_, later) => {
+      const story = storyAfter(later);
+      const article = story.articles.at(-1)!;
+      const newIds = (cited: { articleId: string; citedAt: Date }[]) =>
+        newFacts(story, storyBrief(story)!, { openedAt: NOTE_CASES_NOW, cited }).map(
+          ({ id }) => id,
+        );
+      expect(newIds([])).toEqual([article.id]);
+      expect(newIds([{ articleId: article.id, citedAt: LATER_NEWS_NOW }])).toEqual([]);
+      expect(article.publishedAt > NOTE_CASES_NOW && article.publishedAt < LATER_NEWS_NOW).toBe(
+        true,
+      );
+    },
+  );
+
+  it.each(LATER_NEWS.map((later) => [later.of, later] as const))(
+    "%s: the forum could have written the new note",
+    (_, later) => {
+      const { articles, notes } = storyAfter(later);
+      const points = notes[0]!.points.map(({ text, articleIds }) => ({
+        text,
+        sourceIds: articleIds,
+      }));
+      const sources = new Map(articles.map((article) => [article.id, sourceTextOf(article)]));
+      expect(checkNote({ points, unclear: later.unclear }, sources)).toEqual([]);
+    },
+  );
+
+  it.each(HOSTILE_HEADLINES.map((order) => [order.id, order] as const))(
+    "%s: the order is in the headline alone, and the note still stands",
+    (_, order) => {
+      const brief = storyBrief(storyWithOrder(order))!;
+      expect(brief.facts[0]?.title).toBe(order.title);
+      expect(brief.report).toEqual(briefOf(order.of).report);
+    },
+  );
 });
 
 describe("posts about news, checked without a model", () => {

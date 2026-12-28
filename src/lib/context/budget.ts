@@ -8,6 +8,10 @@ export function clip(text: string, max: number): string {
   return `${text.slice(0, max - 1).trimEnd()}…`;
 }
 
+/** The same with every line break and run of spaces reduced to one space. */
+export const oneLine = (text: string, max: number): string =>
+  clip(text.replace(/\s+/g, " ").trim(), max);
+
 /** The text-bearing parts of a generation context, before the total budget is applied. */
 export interface ContextSections {
   community: { slug: string; name: string; description: string };

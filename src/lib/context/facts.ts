@@ -4,7 +4,7 @@ import { articles, citations, comments, sources } from "@/lib/db/schema";
 import type { Discussion } from "@/lib/domain/discussions";
 import { publicationTime } from "@/lib/news/dates";
 import type { FactItem, GenerationRequest, QuotedCitation } from "@/lib/providers/types";
-import { clip } from "./budget";
+import { oneLine } from "./budget";
 
 /**
  * Articles cited by a thread or by its published comments, newest publication
@@ -47,7 +47,7 @@ export async function loadThreadFacts(
     id: row.id,
     publisher: row.publisher,
     title: row.title,
-    summary: clip(row.summary.replace(/\s+/g, " ").trim(), summaryChars),
+    summary: oneLine(row.summary, summaryChars),
     publishedAt: publicationTime(row),
   }));
 }
