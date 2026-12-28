@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { getDb } from "@/lib/db/client";
 import { listQuarantinedActions } from "@/lib/queries/admin";
 import { storyHref } from "@/lib/queries/stories";
+import type { DraftProblem } from "@/lib/providers/types";
 import { formatBelgradeDateTime } from "@/lib/time";
 import { requireAdmin } from "@/server/auth";
 import { discardDraftAction } from "../actions";
@@ -18,10 +19,11 @@ interface DraftPayload {
   reason?: string;
 }
 
-interface StoredValidator {
-  verdict?: string;
-  explanation?: string;
-  reasons?: string[];
+/** As much of the stored gate report as this page shows; older ones have less. */
+interface StoredReport {
+  problems?: DraftProblem[];
+  language?: { outcome?: string; confidence?: number };
+  validator?: { verdict?: string; explanation?: string; reasons?: string[] } | null;
 }
 
 export default async function QuarantinePage() {
@@ -47,13 +49,9 @@ export default async function QuarantinePage() {
         <ul className="flex flex-col gap-3">
           {actions.map((action) => {
             const payload = action.payload as DraftPayload;
-            const validator =
-              (action.gateReport as { validator?: StoredValidator } | null)?.validator ?? null;
-            const language = (
-              action.gateReport as {
-                language?: { outcome?: string; confidence?: number };
-              } | null
-            )?.language;
+            const report = (action.gateReport ?? {}) as StoredReport;
+            const { problems = [], validator, language } = report;
+            const wordsAtFault = problems.filter(({ detail }) => detail);
             return (
               <li
                 key={action.id}
@@ -65,9 +63,7 @@ export default async function QuarantinePage() {
                     <Link href={`/a/${action.personaSlug}`}>{action.personaName}</Link>
                   )}
                   {action.communitySlug && <span>· /c/{action.communitySlug}</span>}
-                  {action.actionType === "write_note" && action.targetId && (
-                    <Link href={storyHref(action.targetId)}>vest</Link>
-                  )}
+                  {action.storyId && <Link href={storyHref(action.storyId)}>vest</Link>}
                   <span>· {formatBelgradeDateTime(action.createdAt)}</span>
                   <span>· pokušaj {action.attempt}</span>
                   <span className="font-mono">· {action.actionKey}</span>
@@ -86,6 +82,15 @@ export default async function QuarantinePage() {
                     </Badge>
                   ))}
                 </div>
+                {wordsAtFault.length > 0 && (
+                  <ul className="mt-2 text-xs" aria-label="Sporne reči">
+                    {wordsAtFault.map(({ code, detail }) => (
+                      <li key={`${code}-${detail}`}>
+                        <span className="text-text-muted">{code}:</span> {detail}
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 {language?.outcome && (
                   <p className="mt-2 text-xs text-text-muted">
                     Jezička procena: {language.outcome} (pouzdanost{" "}

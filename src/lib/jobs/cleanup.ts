@@ -12,6 +12,7 @@ import {
   schedulerDecisions,
   schedulerRuns,
   stories,
+  threads,
   threadSummaries,
 } from "@/lib/db/schema";
 import { pruneExpiredMemories } from "@/lib/domain/personas";
@@ -99,7 +100,8 @@ export async function runCleanup(
       };
     }
     case "cleanup-news": {
-      // Articles the forum cites stay for good; the rest only matter while they are news.
+      // Articles the forum cites stay for good, and so does all that a discussion is
+      // about; the rest only matter while they are news.
       const before = new Date(now.getTime() - config.news.retentionDays * DAY_MS);
       const removed = await db
         .delete(articles)
@@ -109,6 +111,7 @@ export async function runCleanup(
             lt(articles.publishedAt, before),
             sql`not exists (select 1 from ${citations} where ${citations.articleId} = ${articles.id})`,
             sql`not exists (select 1 from ${threadSummaries} where ${articles.id} = any(${threadSummaries.sourceArticleIds}))`,
+            sql`not exists (select 1 from ${threads} where ${threads.storyId} = ${articles.storyId})`,
           ),
         )
         .returning({ id: articles.id });

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { StoryModeration } from "@/components/admin/story-moderation";
 import { PublishedTime } from "@/components/published-time";
 import { StoryNote } from "@/components/story-note";
 import { Button } from "@/components/ui/button";
@@ -12,14 +13,16 @@ import { newsNotice } from "@/lib/news/panel";
 import { listActiveCommunities } from "@/lib/queries/communities";
 import { getNewsOverview } from "@/lib/queries/sources";
 import {
+  hasSensitiveThread,
   listStories,
   storyAnchor,
   type NewsStory,
   type StoryArticle,
 } from "@/lib/queries/stories";
 import { formatBelgradeDateTime } from "@/lib/time";
+import { cn, pluralSr } from "@/lib/utils";
 import { requireAdmin } from "@/server/auth";
-import { setNoteRemovedAction, setStoryHiddenAction } from "./actions";
+import { setNoteRemovedAction } from "./actions";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Vesti", robots: { index: false } };
@@ -34,17 +37,26 @@ export default async function AdminStoriesPage() {
   const config = await getActiveConfig(db);
   const now = new Date();
   const { maxFeaturedStories, featuredFreshnessHours, candidateFreshnessHours } = config.news;
-  const [news, hidden, communities] = await Promise.all([
+  const hoursAgo = (hours: number) => new Date(now.getTime() - hours * HOUR_MS);
+  const recently = hoursAgo(candidateFreshnessHours);
+  const [news, discussed, hidden, communities] = await Promise.all([
     getNewsOverview(db, config, { now, limit: maxFeaturedStories + NEXT_STORIES }),
     listStories(db, {
-      since: new Date(now.getTime() - candidateFreshnessHours * HOUR_MS),
-      hidden: true,
+      since: hoursAgo(config.news.retentionDays * 24),
+      hidden: false,
+      discussed: true,
     }),
+    listStories(db, { since: recently, hidden: true }),
     listActiveCommunities(db),
   ]);
   const communityNames = new Map(communities.map(({ id, name }) => [id, name]));
   const shown = news.stories.slice(0, maxFeaturedStories);
   const next = news.stories.slice(maxFeaturedStories);
+  const listed = new Set(news.stories.map(({ id }) => id));
+  const otherDiscussed = discussed.filter(
+    (story) =>
+      !listed.has(story.id) && (story.firstPublishedAt > recently || hasSensitiveThread(story)),
+  );
   const notice = newsNotice(news.state, featuredFreshnessHours);
 
   return (
@@ -54,13 +66,14 @@ export default async function AdminStoriesPage() {
         <p className="mt-1 max-w-3xl text-sm text-text-muted">
           Objave o istom događaju forum sam spaja u jednu vest, po rečima koje su im zajedničke.
           Vest koja je pogrešno spojena ili ne treba da bude na početnoj strani ovde možete da
-          sakrijete. Sa njom ostaju sakrivene i objave koje joj se kasnije pridruže. Šta se
-          čita, određuje se na stranici <Link href="/admin/izvori">Izvori</Link>.
+          sakrijete. Sa njom ostaju sakrivene i objave koje joj se kasnije pridruže. Ako vest
+          ima temu na forumu, sakriva se i tema, a čitaoci umesto nje vide vaše obrazloženje.
+          Šta se čita, određuje se na stranici <Link href="/admin/izvori">Izvori</Link>.
         </p>
         <p className="mt-2 max-w-3xl text-sm text-text-muted">
           {writesNotes(config)
-            ? `Uz vesti forum piše kratke AI beleške, najviše ${config.content.maxStoryNotesPerDay} dnevno, a ostale vesti čekaju na red. Belešku koja ne valja ovde možete da uklonite; za tu vest se nova onda ne piše.`
-            : "Beleške uz vesti se trenutno ne pišu: za njih forum mora da radi uživo i da čita vesti."}
+            ? `Uz vesti forum piše kratke AI beleške, najviše ${config.content.maxStoryNotesPerDay} dnevno, a ostale vesti čekaju na red. Belešku koja ne valja ovde možete da uklonite; za tu vest se nova onda ne piše, a u njenoj temi nema novih komentara.`
+            : "Beleške uz vesti i razgovori o njima se trenutno ne pišu: za njih forum mora da radi uživo i da čita vesti."}
         </p>
         {notice && (
           <p
@@ -91,6 +104,15 @@ export default async function AdminStoriesPage() {
         }
         empty="Nema drugih vesti iz ovog perioda."
         stories={next}
+        communityNames={communityNames}
+        now={now}
+      />
+      <Section
+        id="ostale-sa-temom"
+        title="Ostale vesti sa temom"
+        note={`Vesti iz poslednja ${candidateFreshnessHours} h o kojima na forumu postoji tema, i starije ako su u međuvremenu postale osetljive.`}
+        empty="Nema drugih vesti sa temom."
+        stories={otherDiscussed}
         communityNames={communityNames}
         now={now}
       />
@@ -159,13 +181,17 @@ function StoryEntry({
   communityNames: ReadonlyMap<string, string>;
   now: Date;
 }) {
-  const isHidden = story.hiddenAt !== null;
+  const hasThread = story.thread?.status === "published";
   return (
     <li
       id={storyAnchor(story.id)}
-      className="flex scroll-mt-4 flex-col gap-2 rounded-lg border border-border bg-surface p-4 text-sm sm:flex-row sm:items-start sm:justify-between"
+      className={cn(
+        "flex scroll-mt-4 flex-col gap-3 rounded-lg border border-border bg-surface p-4 text-sm",
+        // An explanation needs the whole width, a button alone does not.
+        !hasThread && "sm:flex-row sm:items-start sm:justify-between",
+      )}
     >
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0">
         <p className="font-medium">
           <ArticleLink article={story.lead} />
         </p>
@@ -185,16 +211,40 @@ function StoryEntry({
           </ul>
         )}
         <NoteEntry story={story} communityNames={communityNames} now={now} />
+        <ThreadEntry story={story} />
       </div>
-      <form action={setStoryHiddenAction} className="shrink-0">
-        <input type="hidden" name="storyId" value={story.id} />
-        <input type="hidden" name="hidden" value={String(!isHidden)} />
-        <Button type="submit" size="sm" variant={isHidden ? "secondary" : "danger"}>
-          {isHidden ? "Vrati" : "Sakrij"}
-          <span className="sr-only"> vest: {story.lead.title}</span>
-        </Button>
-      </form>
+      <StoryModeration
+        storyId={story.id}
+        headline={story.lead.title}
+        isHidden={story.hiddenAt !== null}
+        hasThread={hasThread}
+      />
     </li>
+  );
+}
+
+/** The discussion about the story, and whether it goes on. */
+function ThreadEntry({ story }: { story: NewsStory }) {
+  const { thread, noteState: state } = story;
+  if (!thread) return null;
+  const isPublished = thread.status === "published";
+  const isOpen = state.kind === "shown" && state.note.communityId !== null;
+  return (
+    <div className="mt-3 text-xs text-text-muted">
+      <p>
+        Tema na forumu: <Link href={`/t/${thread.id}`}>{thread.title}</Link> ·{" "}
+        {pluralSr(thread.commentCount, "komentar", "komentara", "komentara")}
+        {!isPublished && " · sakrivena"}
+      </p>
+      {hasSensitiveThread(story) ? (
+        <p className="mt-1 text-warn">
+          Tema je napisana pre toga. Novih komentara više nema, ali ona ostaje vidljiva dok je
+          ne sakrijete.
+        </p>
+      ) : (
+        isPublished && !isOpen && <p className="mt-1">Novih komentara u njoj za sada nema.</p>
+      )}
+    </div>
   );
 }
 

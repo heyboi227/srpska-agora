@@ -4,10 +4,12 @@ import {
   agentActions,
   comments,
   moderationDecisions,
+  stories,
   threads,
   threadSummaries,
 } from "@/lib/db/schema";
 import { isSoftCode, runPublicationGate } from "@/lib/gates/publication-gate";
+import { setStoryHidden } from "@/lib/news/stories";
 import { actorAccountId, requireAdminOrSystem, type Actor } from "./actors";
 import type { ServiceContext } from "./context";
 import { DomainError } from "./errors";
@@ -28,6 +30,9 @@ export interface ModerateContentParams {
  */
 export async function moderateContent(params: ModerateContentParams, ctx: ServiceContext) {
   requireAdminOrSystem(params.actor, "moderate content");
+  const restoresThread = params.targetType === "thread" && params.action === "restore";
+  // Now, before the check of the explanation costs anything, and again below.
+  if (restoresThread) await assertStoryIsVisible(ctx.db, params.targetId);
   const report = await runPublicationGate(
     {
       kind: "moderation_note",
@@ -80,6 +85,7 @@ export async function moderateContent(params: ModerateContentParams, ctx: Servic
     if (current.status === nextStatus) {
       throw new DomainError("conflict", `Content is already ${nextStatus}.`);
     }
+    if (restoresThread) await assertStoryIsVisible(tx, params.targetId);
     if (params.targetType === "thread") {
       await tx
         .update(threads)
@@ -134,6 +140,83 @@ export async function moderateContent(params: ModerateContentParams, ctx: Servic
       .returning();
     return decision;
   });
+}
+
+/** Nobody may read what was said about a hidden story, so its thread has to wait for it. */
+async function assertStoryIsVisible(tx: DbOrTx, threadId: string): Promise<void> {
+  const [story] = await tx
+    .select({ hiddenAt: stories.hiddenAt })
+    .from(threads)
+    .innerJoin(stories, eq(stories.id, threads.storyId))
+    .where(eq(threads.id, threadId))
+    .for("update", { of: stories });
+  if (story?.hiddenAt) {
+    throw new DomainError("forbidden", "The story behind this thread is hidden.", {
+      code: "story_hidden",
+    });
+  }
+}
+
+/** Less than this explains nothing. */
+const MIN_EXPLANATION_CHARACTERS = 10;
+
+export interface ModerateStoryParams {
+  actor: Actor;
+  storyId: string;
+  action: "hide" | "restore";
+  /** Serbian, public. Needed only when a discussion disappears with the story. */
+  explanation: string;
+}
+
+/**
+ * Hides a news story together with its discussion, or brings the story back. A
+ * headline is not the forum's own text and goes without a word; where personas
+ * have written about it, readers are told why that is gone. The discussion does
+ * not come back with the story: whether its texts may be read again is a
+ * decision of its own. Returns the thread that was hidden.
+ */
+export async function moderateStory(
+  { actor, storyId, action, explanation }: ModerateStoryParams,
+  ctx: ServiceContext,
+): Promise<string | null> {
+  requireAdminOrSystem(actor, "moderate news");
+  const change = { storyId, accountId: actorAccountId(actor), now: ctx.now() };
+  if (action === "restore") {
+    await setStoryHidden(ctx.db, { ...change, hidden: false });
+    return null;
+  }
+
+  const threadId = await findPublishedThread(ctx.db, storyId);
+  if (threadId) {
+    if (explanation.trim().length < MIN_EXPLANATION_CHARACTERS) {
+      throw new DomainError("invalid", "Hiding a discussion needs a public explanation.", {
+        code: "explanation_needed",
+      });
+    }
+    await moderateContent(
+      { actor, targetType: "thread", targetId: threadId, action, explanation },
+      ctx,
+    );
+  }
+  await ctx.db.transaction(async (tx) => {
+    // A thread that is being opened takes the same lock, so one of the two comes second.
+    await tx.select().from(stories).where(eq(stories.id, storyId)).for("update");
+    if (await findPublishedThread(tx, storyId)) {
+      throw new DomainError("conflict", "The story has just got a discussion.", {
+        code: "story_has_thread",
+      });
+    }
+    await setStoryHidden(tx, { ...change, hidden: true });
+  });
+  return threadId;
+}
+
+async function findPublishedThread(db: DbOrTx, storyId: string): Promise<string | null> {
+  const [thread] = await db
+    .select({ id: threads.id })
+    .from(threads)
+    .where(and(eq(threads.storyId, storyId), eq(threads.status, "published")));
+  return thread?.id ?? null;
 }
 
 /** The latest moderation decision for a piece of content, for public display. */

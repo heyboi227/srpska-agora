@@ -12,6 +12,7 @@ import { createServiceContext } from "@/lib/domain/context";
 import { isDomainError } from "@/lib/domain/errors";
 import { discardQuarantinedAction, moderateContent } from "@/lib/domain/moderation";
 import { clientAddress, requireAdmin, sessionCookieOptions, userAgent } from "@/server/auth";
+import { explainRefusal } from "./refusals";
 
 /**
  * Administrator server actions. Every action re-checks the session on the
@@ -130,6 +131,8 @@ export async function discardDraftAction(formData: FormData): Promise<void> {
 export interface ModerationState {
   error?: string;
   ok?: boolean;
+  /** Echoed back so that a refused text is not lost. */
+  explanation?: string;
 }
 
 export async function moderateAction(
@@ -149,7 +152,10 @@ export async function moderateAction(
     return { error: "Nepoznata moderatorska akcija." };
   }
   if (explanation.length < 10) {
-    return { error: "Obrazloženje na srpskom je obavezno (najmanje 10 znakova)." };
+    return {
+      error: "Obrazloženje na srpskom je obavezno (najmanje 10 znakova).",
+      explanation,
+    };
   }
   const ctx = await createServiceContext({ origin: "admin" });
   try {
@@ -164,12 +170,7 @@ export async function moderateAction(
       ctx,
     );
   } catch (error) {
-    if (isDomainError(error)) {
-      const codes = Array.isArray(error.details.codes)
-        ? ` (${(error.details.codes as string[]).join(", ")})`
-        : "";
-      return { error: `${error.message}${codes}` };
-    }
+    if (isDomainError(error)) return { error: explainRefusal(error), explanation };
     throw error;
   }
   if (/^[0-9a-f-]{36}$/i.test(threadId)) revalidatePath(`/t/${threadId}`);

@@ -835,6 +835,7 @@ export function storyRecordOf(id: string, communityId = "community"): StoryRecor
       canonicalUrl: `https://${name.toLowerCase()}.example/${id}`,
       publishedAt: new Date(publishedAt),
       publishedDateOnly: false,
+      retrievedAt: new Date(publishedAt),
       contentHash: name,
     };
   });

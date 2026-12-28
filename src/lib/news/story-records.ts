@@ -24,6 +24,7 @@ export async function loadStories(
       },
       thread: {
         id: threads.id,
+        title: threads.title,
         status: threads.status,
         commentCount: threads.commentCount,
       },
@@ -34,6 +35,7 @@ export async function loadStories(
         canonicalUrl: articles.canonicalUrl,
         publishedAt: articles.publishedAt,
         publishedDateOnly: articles.publishedDateOnly,
+        retrievedAt: articles.retrievedAt,
         contentHash: articles.contentHash,
         sourceId: articles.sourceId,
         publisher: sources.publisherName,

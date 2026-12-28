@@ -1,23 +1,7 @@
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import type { DbOrTx } from "@/lib/db/client";
-import {
-  articles,
-  citations,
-  comments,
-  communities,
-  moderationDecisions,
-  personas,
-  sources,
-  threads,
-} from "@/lib/db/schema";
-
-export interface CommentCitation {
-  claimExcerpt: string;
-  title: string;
-  canonicalUrl: string;
-  publisher: string;
-  isFixture: boolean;
-}
+import { comments, communities, moderationDecisions, personas, threads } from "@/lib/db/schema";
+import { listCitedSources, type CitedSource } from "./citations";
 
 export interface CommentNode {
   id: string;
@@ -35,7 +19,7 @@ export interface CommentNode {
   updatedAt: Date;
   author: { slug: string; displayName: string; avatarSeed: string };
   hiddenExplanation: string | null;
-  citations: CommentCitation[];
+  sources: CitedSource[];
   children: CommentNode[];
   /** True when descendants exist that were not loaded inline (depth or size bound). */
   hasMoreBelow: boolean;
@@ -93,7 +77,7 @@ function toNode(row: NodeRow): CommentNode {
     updatedAt: row.updatedAt,
     author: { slug: row.authorSlug, displayName: row.authorName, avatarSeed: row.authorSeed },
     hiddenExplanation: null,
-    citations: [],
+    sources: [],
     children: [],
     hasMoreBelow: false,
   };
@@ -124,28 +108,9 @@ async function decorate(db: DbOrTx, nodes: Map<string, CommentNode>): Promise<vo
         node.hiddenExplanation = decision.explanation;
     }
   }
-  const cites = await db
-    .select({
-      targetId: citations.targetId,
-      claimExcerpt: citations.claimExcerpt,
-      title: articles.title,
-      canonicalUrl: articles.canonicalUrl,
-      publisher: sources.publisherName,
-      isFixture: articles.isFixture,
-    })
-    .from(citations)
-    .innerJoin(articles, eq(articles.id, citations.articleId))
-    .innerJoin(sources, eq(sources.id, articles.sourceId))
-    .where(and(eq(citations.targetType, "comment"), inArray(citations.targetId, ids)));
-  for (const cite of cites) {
-    nodes.get(cite.targetId)?.citations.push({
-      claimExcerpt: cite.claimExcerpt,
-      title: cite.title,
-      canonicalUrl: cite.canonicalUrl,
-      publisher: cite.publisher,
-      isFixture: cite.isFixture,
-    });
-  }
+  const published = [...nodes.values()].filter(({ status }) => status === "published");
+  const cited = await listCitedSources(db, "comment", published);
+  for (const node of published) node.sources = cited.get(node.id) ?? [];
 }
 
 function assemble(

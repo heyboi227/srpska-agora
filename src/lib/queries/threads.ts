@@ -1,14 +1,15 @@
 import { and, desc, eq, gt, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { DbOrTx } from "@/lib/db/client";
 import {
-  citations,
   articles,
-  sources,
   communities,
   personas,
+  sources,
+  storyNotes,
   threads,
   threadSummaries,
 } from "@/lib/db/schema";
+import { listCitedSources, type CitedSource } from "./citations";
 import { decodeCursor, encodeCursor } from "./cursor";
 
 export type FeedSort = "novo" | "aktivno" | "najbolje";
@@ -35,7 +36,17 @@ export interface ThreadListItem {
   featuredRank: number | null;
   tags: string[];
   revision: number;
+  /** An article or a note about its story has appeared since the thread began. */
+  hasLaterNews: boolean;
 }
+
+const hasLaterNews = sql<boolean>`${threads.storyId} is not null and (
+  exists (select 1 from ${articles} join ${sources} on ${sources.id} = ${articles.sourceId}
+    where ${articles.storyId} = ${threads.storyId} and ${sources.isEnabled}
+      and ${articles.retrievedAt} > ${threads.createdAt})
+  or exists (select 1 from ${storyNotes}
+    where ${storyNotes.storyId} = ${threads.storyId} and ${storyNotes.status} = 'published'
+      and ${storyNotes.createdAt} > ${threads.createdAt}))`;
 
 const listColumns = {
   id: threads.id,
@@ -55,6 +66,7 @@ const listColumns = {
   featuredRank: threads.featuredRank,
   tags: threads.tags,
   revision: threads.revision,
+  hasLaterNews,
 };
 
 function baseQuery(db: DbOrTx) {
@@ -83,6 +95,7 @@ function toItem(row: Row): ThreadListItem {
     featuredRank: row.featuredRank,
     tags: row.tags,
     revision: row.revision,
+    hasLaterNews: row.hasLaterNews,
   };
 }
 
@@ -194,20 +207,12 @@ export interface ThreadDetail extends ThreadListItem {
   status: "published" | "hidden" | "quarantined";
   updatedAt: Date;
   communityDescription: string;
-  citations: {
-    id: string;
-    claimExcerpt: string;
-    article: {
-      id: string;
-      title: string;
-      canonicalUrl: string;
-      publishedAt: Date;
-      isFixture: boolean;
-      publisher: string;
-    };
-  }[];
+  /** The news story it is about. */
+  storyId: string | null;
+  sources: CitedSource[];
 }
 
+/** A thread that is not published comes without its words: no title, text, tags or sources. */
 export async function getThreadDetail(db: DbOrTx, id: string): Promise<ThreadDetail | null> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
   const rows = await db
@@ -217,6 +222,7 @@ export async function getThreadDetail(db: DbOrTx, id: string): Promise<ThreadDet
       status: threads.status,
       updatedAt: threads.updatedAt,
       communityDescription: communities.description,
+      storyId: threads.storyId,
     })
     .from(threads)
     .innerJoin(communities, eq(communities.id, threads.communityId))
@@ -225,41 +231,13 @@ export async function getThreadDetail(db: DbOrTx, id: string): Promise<ThreadDet
     .limit(1);
   const row = rows[0];
   if (!row) return null;
-  const cites = await db
-    .select({
-      id: citations.id,
-      claimExcerpt: citations.claimExcerpt,
-      articleId: articles.id,
-      title: articles.title,
-      canonicalUrl: articles.canonicalUrl,
-      publishedAt: articles.publishedAt,
-      isFixture: articles.isFixture,
-      publisher: sources.publisherName,
-    })
-    .from(citations)
-    .innerJoin(articles, eq(articles.id, citations.articleId))
-    .innerJoin(sources, eq(sources.id, articles.sourceId))
-    .where(and(eq(citations.targetType, "thread"), eq(citations.targetId, id)))
-    .orderBy(citations.createdAt);
-  return {
-    ...toItem(row as Row),
-    body: row.body,
-    status: row.status,
-    updatedAt: row.updatedAt,
-    communityDescription: row.communityDescription,
-    citations: cites.map((cite) => ({
-      id: cite.id,
-      claimExcerpt: cite.claimExcerpt,
-      article: {
-        id: cite.articleId,
-        title: cite.title,
-        canonicalUrl: cite.canonicalUrl,
-        publishedAt: cite.publishedAt,
-        isFixture: cite.isFixture,
-        publisher: cite.publisher,
-      },
-    })),
-  };
+  const { status, updatedAt, communityDescription, storyId } = row;
+  const thread = { ...toItem(row as Row), status, updatedAt, communityDescription, storyId };
+  if (status !== "published") {
+    return { ...thread, title: "", excerpt: "", tags: [], body: "", sources: [] };
+  }
+  const cited = await listCitedSources(db, "thread", [row]);
+  return { ...thread, body: row.body, sources: cited.get(id) ?? [] };
 }
 
 export async function listThreadsByAuthor(
@@ -280,15 +258,8 @@ export interface ThreadSummaryView {
   coversCommentCount: number;
   revision: number;
   createdAt: Date;
-  /** Articles the summary relies on, shaped for the citation list (no claim text). */
-  sources: {
-    claimExcerpt: string;
-    title: string;
-    canonicalUrl: string;
-    publisher: string;
-    isFixture: boolean;
-    publishedAt: Date;
-  }[];
+  /** The articles it relies on as a whole. */
+  sources: CitedSource[];
 }
 
 /** The newest rolling summary of a thread with its sources, or null when none exists. */
@@ -326,13 +297,6 @@ export async function getLatestThreadSummary(
     coversCommentCount: summary.coversCommentCount,
     revision: summary.revision,
     createdAt: summary.createdAt,
-    sources: sourceRows.map((row) => ({
-      claimExcerpt: "",
-      title: row.title,
-      canonicalUrl: row.canonicalUrl,
-      publisher: row.publisher,
-      isFixture: row.isFixture,
-      publishedAt: row.publishedAt,
-    })),
+    sources: sourceRows.map((source) => ({ ...source, sentences: [] })),
   };
 }

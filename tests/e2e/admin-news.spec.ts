@@ -51,11 +51,16 @@ test.describe("pregled vesti", () => {
       .click();
     await expect(page).toHaveURL(/\/admin\/vesti$/);
     await expect(page.getByRole("heading", { name: "Vesti", level: 1 })).toBeVisible();
-    for (const name of ["Na početnoj strani", "Sledeće po redu", "Sakrivene"]) {
+    for (const name of [
+      "Na početnoj strani",
+      "Sledeće po redu",
+      "Ostale vesti sa temom",
+      "Sakrivene",
+    ]) {
       await expect(page.getByRole("region", { name })).toBeVisible();
     }
     await expect(
-      page.getByText(/^(Uz vesti forum piše kratke AI beleške|Beleške uz vesti se trenutno)/),
+      page.getByText(/^(Uz vesti forum piše kratke AI beleške|Beleške uz vesti i razgovori)/),
     ).toBeVisible();
     await expectNoHorizontalScroll(page);
 
@@ -65,15 +70,37 @@ test.describe("pregled vesti", () => {
       return;
     }
     test.skip(testInfo.project.name === "mobile", "Istu vest menja samo jedan pregledač.");
-    const button = shown.getByRole("button", { name: /^Sakrij vest: / }).first();
-    const title = (await button.innerText()).replace(/^Sakrij\s*vest: /, "");
+    const button = shown.getByRole("button", { name: /^Sakrij vest „/ }).first();
+    test.skip((await button.count()) === 0, "Sve prikazane vesti već imaju temu.");
+    const title = (await button.innerText()).replace(/^Sakrij vest\s*/, "");
     await button.click();
     const restore = page
       .getByRole("region", { name: "Sakrivene" })
-      .getByRole("button", { name: `Vrati vest: ${title}`, exact: true });
+      .getByRole("button", { name: `Vrati vest ${title}`, exact: true });
     await expect(restore).toBeVisible();
     await restore.click();
-    await expect(shown.getByRole("button", { name: `Sakrij vest: ${title}` })).toBeVisible();
+    await expect(shown.getByRole("button", { name: `Sakrij vest ${title}` })).toBeVisible();
+  });
+
+  test("vest sa temom se ne sakriva bez obrazloženja na srpskom", async ({ page }) => {
+    await page.goto("/admin/vesti");
+    const story = page
+      .getByRole("listitem")
+      .filter({ has: page.getByRole("button", { name: /^Sakrij vest i temu „/ }) })
+      .first();
+    test.skip((await story.count()) === 0, "Nijedna vest još nema temu.");
+    const explanation = story.getByLabel("Obrazloženje skrivanja");
+    const refused = "This story should not be on the front page.";
+    await explanation.fill(refused);
+    await story.getByRole("button", { name: /^Sakrij vest i temu/ }).click();
+    await expect(story.getByText("Obrazloženje nije prošlo proveru")).toBeVisible();
+    await expect(explanation).toHaveValue(refused);
+    await expectNoHorizontalScroll(page);
+
+    await story.getByText("Tema na forumu:").getByRole("link").click();
+    await expect(page).toHaveURL(/\/t\/[^/]+$/);
+    await expect(page.getByText("Sakrivena tema")).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Vest o kojoj je reč" })).toBeVisible();
   });
 
   test("beleška uz vest se uklanja i vraća", async ({ page }, testInfo) => {

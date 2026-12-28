@@ -21,12 +21,15 @@ export interface ArticleRecord extends ArticleOrigin {
   canonicalUrl: string;
   publishedAt: Date;
   publishedDateOnly: boolean;
+  /** When the forum first saw it, which can be long after its publication. */
+  retrievedAt: Date;
   contentHash: string;
 }
 
 /** The discussion that a story has for good, even when it is hidden. */
 export interface StoryThread {
   id: string;
+  title: string;
   status: (typeof threads.$inferSelect)["status"];
   commentCount: number;
 }

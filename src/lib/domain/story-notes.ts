@@ -90,7 +90,7 @@ export async function writeStoryNote(
 
   // The writer knows the articles as S1, S2...; it could garble a longer id.
   const byName = new Map(articles.map((article, index) => [`S${index + 1}`, article]));
-  const { draft, outcome, codes, report } = await composeNote(
+  const { draft, outcome, codes, problems, report } = await composeNote(
     {
       sources: [...byName].map(([id, article]) => ({ id, ...sourceTextOf(article) })),
       communities: active.map(({ slug, name, description }) => ({ slug, name, description })),
@@ -149,7 +149,7 @@ export async function writeStoryNote(
       {
         status: ACTION_STATUS[outcome],
         decisionCodes: codes,
-        gateReport: report ? gateReportForStorage(report) : null,
+        gateReport: report ? gateReportForStorage(report) : { problems },
         resultId: passed ? id : null,
       },
       now,

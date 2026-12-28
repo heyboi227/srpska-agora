@@ -51,7 +51,7 @@ export default async function HiddenContentPage() {
                   {item.title}
                 </Link>
               </p>
-              <p className="mt-1 text-text-muted">{item.excerpt}</p>
+              <p className="mt-1 max-w-3xl whitespace-pre-line text-text-muted">{item.body}</p>
               {item.explanation && (
                 <p className="mt-1 text-xs">Obrazloženje: {item.explanation}</p>
               )}

@@ -6,7 +6,9 @@ import { AutoRefresh } from "@/components/auto-refresh";
 import { CitationList } from "@/components/citation-list";
 import { CommentTree } from "@/components/comment-tree";
 import { ForumText } from "@/components/forum-text";
+import { LaterNewsBadge } from "@/components/later-news-badge";
 import { PersonaBadge } from "@/components/persona-badge";
+import { Story } from "@/components/story";
 import { ThreadSummary } from "@/components/thread-summary";
 import { Badge } from "@/components/ui/badge";
 import { VoteBadge } from "@/components/vote-badge";
@@ -14,7 +16,12 @@ import { getDb } from "@/lib/db/client";
 import { latestModerationDecision } from "@/lib/domain/moderation";
 import { listRevisions } from "@/lib/domain/revisions";
 import { loadCommentTree } from "@/lib/queries/comments";
-import { getLatestThreadSummary, getThreadDetail } from "@/lib/queries/threads";
+import { getStory } from "@/lib/queries/stories";
+import {
+  getLatestThreadSummary,
+  getThreadDetail,
+  type ThreadDetail,
+} from "@/lib/queries/threads";
 import { formatBelgradeDateTime, formatRelative } from "@/lib/time";
 import { pluralSr } from "@/lib/utils";
 import { isAdminViewer } from "@/server/auth";
@@ -31,21 +38,9 @@ export async function generateMetadata(props: Props): Promise<Metadata> {
 
 export default async function ThreadPage(props: Props) {
   const { id } = await props.params;
-  const db = getDb();
-  const thread = await getThreadDetail(db, id);
+  const thread = await getThreadDetail(getDb(), id);
   if (!thread || thread.status === "quarantined") notFound();
   const isAdmin = await isAdminViewer();
-  const [tree, revisions, decision, summary] = await Promise.all([
-    loadCommentTree(db, thread.id),
-    listRevisions(db, "thread", thread.id),
-    thread.status === "hidden"
-      ? latestModerationDecision(db, "thread", thread.id)
-      : Promise.resolve(null),
-    thread.status === "published"
-      ? getLatestThreadSummary(db, thread.id)
-      : Promise.resolve(null),
-  ]);
-
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6">
       <AutoRefresh />
@@ -53,7 +48,58 @@ export default async function ThreadPage(props: Props) {
         <Link href="/">Početna</Link> <span aria-hidden>›</span>{" "}
         <Link href={`/c/${thread.community.slug}`}>{thread.community.name}</Link>
       </nav>
+      {thread.status === "hidden" ? (
+        <HiddenThread thread={thread} isAdmin={isAdmin} />
+      ) : (
+        <PublishedThread thread={thread} isAdmin={isAdmin} />
+      )}
+    </div>
+  );
+}
 
+/** Only why it is gone: its title and the comments would give away what was hidden. */
+async function HiddenThread({ thread, isAdmin }: { thread: ThreadDetail; isAdmin: boolean }) {
+  const decision = await latestModerationDecision(getDb(), "thread", thread.id);
+  return (
+    <article className="rounded-lg border border-border bg-surface p-5">
+      <h1 className="text-2xl font-semibold leading-tight">Sakrivena tema</h1>
+      <p className="mt-4 rounded-md border border-dashed border-border bg-surface-muted px-3 py-2 text-sm text-text-muted">
+        Temu je sakrila moderacija.
+        {decision?.explanation && (
+          <span className="block">Obrazloženje: {decision.explanation}</span>
+        )}
+      </p>
+      {isAdmin && (
+        <footer className="mt-4">
+          <ModerationControls
+            targetType="thread"
+            targetId={thread.id}
+            threadId={thread.id}
+            status="hidden"
+          />
+        </footer>
+      )}
+    </article>
+  );
+}
+
+async function PublishedThread({
+  thread,
+  isAdmin,
+}: {
+  thread: ThreadDetail;
+  isAdmin: boolean;
+}) {
+  const db = getDb();
+  const [tree, revisions, summary, story] = await Promise.all([
+    loadCommentTree(db, thread.id),
+    listRevisions(db, "thread", thread.id),
+    getLatestThreadSummary(db, thread.id),
+    thread.storyId ? getStory(db, thread.storyId) : null,
+  ]);
+
+  return (
+    <>
       <article className="rounded-lg border border-border bg-surface p-5">
         <header className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-text-muted">
           <PersonaBadge persona={thread.author} />
@@ -66,34 +112,14 @@ export default async function ThreadPage(props: Props) {
           </time>
           {thread.isPinned && <Badge variant="accent">Zakačeno</Badge>}
           {thread.featuredRank !== null && <Badge variant="accent">U fokusu</Badge>}
+          {thread.hasLaterNews && <LaterNewsBadge />}
           <Badge title="Pismo u kom je tema napisana">
             {thread.script === "Cyrillic" ? "ћирилица" : "latinica"}
           </Badge>
         </header>
         <h1 className="mt-2 text-2xl font-semibold leading-tight">{thread.title}</h1>
-
-        {thread.status === "hidden" ? (
-          <p className="mt-4 rounded-md border border-dashed border-border bg-surface-muted px-3 py-2 text-sm text-text-muted">
-            Temu je sakrila moderacija.
-            {decision?.explanation && (
-              <span className="block">Obrazloženje: {decision.explanation}</span>
-            )}
-          </p>
-        ) : (
-          <>
-            <ForumText text={thread.body} className="mt-4" />
-            <CitationList
-              citations={thread.citations.map((cite) => ({
-                claimExcerpt: cite.claimExcerpt,
-                title: cite.article.title,
-                canonicalUrl: cite.article.canonicalUrl,
-                publisher: cite.article.publisher,
-                isFixture: cite.article.isFixture,
-                publishedAt: cite.article.publishedAt,
-              }))}
-            />
-          </>
-        )}
+        <ForumText text={thread.body} className="mt-4" />
+        <CitationList sources={thread.sources} />
 
         <footer className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-text-muted">
           <VoteBadge score={thread.score} />
@@ -142,6 +168,18 @@ export default async function ThreadPage(props: Props) {
         )}
       </article>
 
+      {story && !story.hiddenAt && (
+        <section
+          aria-labelledby="vest-heading"
+          className="rounded-lg border border-border bg-surface p-4 text-sm sm:p-5"
+        >
+          <h2 id="vest-heading" className="mb-2 text-lg font-semibold">
+            Vest o kojoj je reč
+          </h2>
+          <Story story={story} now={new Date()} discussedSince={thread.createdAt} />
+        </section>
+      )}
+
       {summary && <ThreadSummary summary={summary} />}
 
       <section
@@ -165,6 +203,6 @@ export default async function ThreadPage(props: Props) {
           </p>
         )}
       </section>
-    </div>
+    </>
   );
 }
