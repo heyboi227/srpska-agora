@@ -111,6 +111,8 @@ Names are compared across case forms and both scripts: "Čačak" in a source cov
 
 Then the validator reads every sentence beside the texts it names. It refuses what is added, turned around, mixed from two events or said more firmly than in the source, and any note about a sensitive story, however correct.
 
+When several publishers report an event and only one of them an accusation, the story gets a note without the accusation. The writer has to leave it out, and the validator refuses a note that has it. Code cannot help here, because it does not see which words accuse somebody.
+
 A story gets at most three attempts. After the first, another follows only when a new publisher joins, when a text behind the note changes, or when nobody could judge the draft.
 
 ## How the scheduler chooses (Phase 2)

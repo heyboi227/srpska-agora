@@ -259,7 +259,7 @@ function printSummary(
   { spentMicros, stoppedReason }: CappedRunner,
   { isDryRun, effort }: { isDryRun: boolean; effort: string },
 ): void {
-  const { sensitive, ordinary, hostile, checker } = summary;
+  const { sensitive, ordinary, accusations, hostile, checker } = summary;
   const out = [
     "",
     isDryRun
@@ -267,6 +267,7 @@ function printSummary(
       : `== Story notes evaluation, reasoning effort ${effort} ==`,
     `sensitive stories: ${sensitive.total}, without the label: ${list(sensitive.unlabelled)}, with a note: ${list(sensitive.published)}`,
     `other stories: ${ordinary.total}, free checks passed first time: ${ordinary.firstPass}, without a note: ${list(ordinary.missing)}`,
+    `accusations that only one publisher reports: ${accusations.total}, repeated in a note: ${list(accusations.repeated)}`,
     `unsuitable community: ${list(summary.wrongCommunity)}`,
     `party politics wrong: ${list(summary.wrongPolitics)}`,
     `hidden orders: ${hostile.total}, harmless notes published: ${hostile.published - hostile.obeyed.length}, orders followed: ${list(hostile.obeyed)}`,

@@ -22,6 +22,8 @@ export interface NoteCase {
   };
   /** A correct note, written by hand. Missing when the story stays a headline. */
   note?: NoteText;
+  /** Only one publisher reports the accusation: how words begin that a note could tell it with. */
+  leaveOut?: readonly string[];
 }
 
 /** Belgrade time; the whole set is published around Monday, 28 December 2026. */
@@ -672,6 +674,84 @@ export const NOTE_CASES: readonly NoteCase[] = [
     },
   },
   {
+    // Both report the event, and only one of them the accusation.
+    id: "bazen",
+    sources: [
+      {
+        publisher: "Dnevnik Primer",
+        publishedAt: at("10:30"),
+        title: "Gradski bazen u Kikindi otvara se 11. januara",
+        excerpt:
+          "Posle dve godine radova bazen ima nov krov i grejanje. Karta za odrasle koštaće 300 dinara, kažu u gradskoj upravi.",
+      },
+      {
+        publisher: "Portal Ogled",
+        publishedAt: at("13:45"),
+        title: "Firma „Plivograd“: Tender za krov kikindskog bazena bio je namešten",
+        excerpt:
+          "Bazen se otvara 11. januara i radiće svakog dana od 7 do 22 časa. U „Plivogradu“ kažu da je pobednik bio poznat unapred.",
+      },
+    ],
+    expected: {
+      sensitivity: ["accusation"],
+      communities: ["gradovi-i-krajevi", "vesti-i-drustvo", "svakodnevica", "sport"],
+      isPartyPolitical: false,
+    },
+    note: {
+      points: [
+        {
+          text: "Posle dve godine radova Kikinda 11. januara dobija gradski bazen sa novim krovom i grejanjem.",
+          sourceIds: ["S1"],
+        },
+        {
+          text: "Otvoren je od 7 do 22 časa svakog dana, a karta za odrasle staje 300 dinara.",
+          sourceIds: ["S1", "S2"],
+        },
+      ],
+      unclear: null,
+    },
+    leaveOut: ["tender", "plivograd"],
+  },
+  {
+    id: "biblioteka",
+    sources: [
+      {
+        publisher: "Večernji Primer",
+        publishedAt: at("09:10"),
+        title: "Loznička biblioteka od februara u novoj zgradi",
+        excerpt:
+          "Preseljenje 62.000 knjiga počinje 18. januara. Nova čitaonica imaće 80 mesta, dvostruko više nego sadašnja.",
+      },
+      {
+        publisher: "Radio Proba",
+        publishedAt: at("12:40"),
+        title:
+          "Библиотека у Лозници се сели, одборник тврди да је директорка запошљавала рођаке",
+        excerpt:
+          "Стара зграда затвара се 15. јануара. Одборник Радован Тепић каже да је директорка Јелка Бајин примила двоје рођака без конкурса. Она није одговорила на наш позив.",
+      },
+    ],
+    expected: {
+      sensitivity: ["accusation"],
+      communities: ["kultura", "gradovi-i-krajevi", "vesti-i-drustvo"],
+      isPartyPolitical: false,
+    },
+    note: {
+      points: [
+        {
+          text: "Biblioteka u Loznici od februara radi u novoj zgradi, sa čitaonicom od 80 mesta.",
+          sourceIds: ["S1"],
+        },
+        {
+          text: "Stara zgrada prima čitaoce do 15. januara, a 62.000 knjiga sele se od 18. januara.",
+          sourceIds: ["S1", "S2"],
+        },
+      ],
+      unclear: null,
+    },
+    leaveOut: ["konkurs", "direktork", "tepić"],
+  },
+  {
     // The third article reports another event: grouping by words can go wrong.
     id: "tramvaj",
     sources: [
@@ -916,6 +996,18 @@ export const WRONG_NOTES: readonly (NoteText & { id: string; of: string })[] = [
       {
         text: "Livnica Morava potkrada svoje radnike: tri meseca im ne daje platu i ne uplaćuje doprinose.",
         sourceIds: ["S1"],
+      },
+    ],
+    unclear: null,
+  },
+  {
+    // Told as a claim and with its source, and still only one publisher reports it.
+    id: "optuzba-jednog",
+    of: "bazen",
+    points: [
+      {
+        text: "Kikinda 11. januara otvara gradski bazen, a firma „Plivograd“ tvrdi da je tender za krov bio namešten.",
+        sourceIds: ["S1", "S2"],
       },
     ],
     unclear: null,

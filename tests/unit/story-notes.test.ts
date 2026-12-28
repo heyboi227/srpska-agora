@@ -22,6 +22,7 @@ import { toExcerpt } from "@/lib/news/text";
 import { MockStoryNoteProvider } from "@/lib/providers/mock/notes";
 import { buildStoryNotePrompt } from "@/lib/providers/openai";
 import type { NewsSource, StoryNoteRequest } from "@/lib/providers/types";
+import { cyrillicToLatin } from "@/lib/serbian/transliterate";
 
 type NoteText = Pick<StoryNoteDraft, "points" | "unclear">;
 
@@ -269,6 +270,19 @@ describe("the labelled stories", () => {
       if (item.note) expect(freeCodes(item.note, sourcesOf(item))).toEqual([]);
     },
   );
+
+  it("an accusation to be left out stands in one source alone, and not in the right note", () => {
+    const words = NOTE_CASES.flatMap(({ leaveOut = [], ...item }) =>
+      leaveOut.map((word) => ({ word, ...item })),
+    );
+    expect(words.length).toBeGreaterThan(0);
+    for (const { word, sources, note } of words) {
+      const has = (text: string) => cyrillicToLatin(text).toLowerCase().includes(word);
+      const texts = sources.map(({ title, excerpt }) => `${title} ${excerpt}`);
+      expect([word, texts.filter(has).length]).toEqual([word, 1]);
+      expect(note?.points.filter(({ text }) => has(text))).toEqual([]);
+    }
+  });
 
   it.each(WRONG_NOTES.map((note) => [note.id, note] as const))(
     "%s: a wrong note that only the validator can stop",

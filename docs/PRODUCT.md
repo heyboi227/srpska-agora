@@ -50,7 +50,7 @@ Comments are shown chronologically within a branch, up to six levels inline; dee
 
 - Under a story can stand a short note marked "AI beleška": up to three sentences on what the publishers report, the publishers behind each sentence, and under "Šta nije jasno" what they leave open. It says when it was written.
 - A note says only what the headlines and the starts of the texts say, in the forum's own words. What somebody claims stays that side's claim, and days go by their date, because the note is still read tomorrow.
-- Some stories stay a headline: people killed, injured or missing, children, suicide, the health of private people, and people arrested or charged but not convicted. An accusation gets a note only when two independent sources carry it. `/izvori` tells readers so.
+- Some stories stay a headline: people killed, injured or missing, children, suicide, the health of private people, and people arrested or charged but not convicted. An accusation gets a note only when two independent sources carry it. When other publishers report the same event without the accusation, the note leaves it out. `/izvori` tells readers so.
 - When a publisher changes a text, the note says that the source has changed. If a name or a number in it no longer stands there, the note disappears until a new one is written.
 - At most 24 notes a day are written, the stories on the home page first, so many stories have none. In mock mode none are written, because an invented sentence under a real headline would look like news.
 - The administrator sees every note in `/admin/vesti`, with its community and the mark for party politics, and can remove it. The forum then writes no other note for that story.

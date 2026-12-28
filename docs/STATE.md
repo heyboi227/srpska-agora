@@ -59,11 +59,11 @@ Step 3, fact notes (2026-12-28):
 - A story can carry one short note in Serbian: up to three sentences in the forum's own words, each with the publishers that say it, and one more on what is still unclear. The writer also names the community the story suits and tells whether it is party politics; step 4 uses both. The rules are in docs/AGENT_POLICY.md, "Notes about news".
 - Notes are written in the background, at most 24 a day (12 in the quiet preset), through the cost gateway and the publication gate. That happens only in live mode and while feeds are read, so nothing changes until the owner switches both on.
 - Code compares every sentence with the sources it names: names and numbers must stand there, ten of the publisher's words in a row count as a copy, and web addresses, appeals to the reader and words such as "danas" are refused. A draft with faults is corrected once. Then a second model call compares the note with the sources.
-- Stories about victims, children, suicide, the health of private people, and people arrested or charged but not convicted stay a headline, and so does an accusation that only one independent source carries. A list of words finds the plain cases without a model call.
+- Stories about victims, children, suicide, the health of private people, and people arrested or charged but not convicted stay a headline, and so does an accusation that only one independent source carries. When others report the same event without the accusation, the note leaves it out. A list of words finds the plain cases without a model call.
 - A stored note is judged again whenever it is read (`src/lib/news/note-state.ts`). When a publisher changes a text, the note stays only while its names and numbers still stand there, and a new one is written.
 - Prompts: publishers' texts are quoted as data, one line of JSON each. Every prompt states the time in Belgrade, and the checker sees each source's publisher and time of publication.
 - The news panel shows the notes. `/admin/vesti` shows each note with its community, or why a story has none, and can take a note down and put it back. `/izvori` tells readers how notes are written.
-- `npm run eval:notes` measures the live model on 76 invented samples. It costs about USD 0.06 to 0.10 and stops at USD 0.15. It has not run with the live model yet, because it needs the owner's key.
+- `npm run eval:notes` measures the live model on 81 invented samples. It costs about USD 0.06 to 0.10 and stops at USD 0.15. It has not run with the live model yet, because it needs the owner's key.
 - Migration `0005`, no new dependency. Evidence and gaps in docs/ACCEPTANCE.md.
 
 Decisions added during implementation:

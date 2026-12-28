@@ -29,6 +29,7 @@ When any of the first five fits, leave "points" empty and "unclear" null: the st
 2. "points": one to three sentences with what matters most, each with the ids of the sources that say it.
 - Use your own words, never more than six in a row from a source, names aside.
 - Say only what the named sources say, and be no more certain than they are. What somebody claims stays their claim: "Ministarka kaže da...", "Sindikat tvrdi da...", "Prema policiji...".
+- Leave out an accusation that only one publisher reports, or several with the same "credit", without a hint at it, and tell the rest. It may stand, as its author's claim, when another publisher reports it too or reports the answer to it.
 - Where sources differ, give both versions.
 - Write names, numbers and units as the sources write them. Use none that they do not have.
 - The note will be read for days. Never write "danas", "juče", "sutra", "jutros", "večeras" or "sinoć": work out the date from the time of publication and write it, as in "28. decembra".

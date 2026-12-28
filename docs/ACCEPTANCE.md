@@ -11,7 +11,7 @@ Gathered on 2026-12-28 in the same cloud container as steps 1 and 2. **The live 
 | Check                          | Command                               | Result                                                                                                                                                                                                             |
 | ------------------------------ | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | TypeScript, ESLint, Prettier   | `npm run typecheck`, `lint`, `format` | clean                                                                                                                                                                                                              |
-| Unit tests (Vitest)            | `npm run test:unit`                   | 623 passed in 19 files; new: the checks against the sources, the words that keep a story a headline, what a stored note is worth, quoting, orders hidden in texts, the sums of the evaluation                      |
+| Unit tests (Vitest)            | `npm run test:unit`                   | 628 passed in 19 files; new: the checks against the sources, the words that keep a story a headline, what a stored note is worth, quoting, orders hidden in texts, the sums of the evaluation                      |
 | Integration tests (PostgreSQL) | `npm run test:db`                     | 225 passed in 15 files; new: writing, correcting, stopping and retrying a note, sensitive stories, changed texts, removal by the administrator, the daily maximum                                                  |
 | End-to-end (Playwright)        | `npm run test:e2e`                    | 44 passed, 2 skipped (23 scenarios × desktop Chrome and Pixel 7 emulation). The skipped scenario removes a note and brings it back; it needs a story with a note and passed on a database with 30 invented stories |
 | Builds                         | `npm run build`                       | succeeds, and so does `npm run build:worker`                                                                                                                                                                       |
@@ -25,17 +25,18 @@ Gathered on 2026-12-28 in the same cloud container as steps 1 and 2. **The live 
 
 **How many stories get a note.** The same headlines were replayed in their real order with the scheduler's way of choosing, at most 24 notes a day, averaged over 20 draws. On the full day, 27 December, about 16 notes come out, because the scheduler leaves some slots empty on purpose. With Danas and 021.rs, which may be switched on today, 90 % of the stories in the panel have a note. With N1 and RTS as well it is 64 %, and a further 21 % stay a headline.
 
-**The evaluation.** 76 invented samples: 30 stories, nine of them sensitive; the twelve articles above; and 34 notes written by hand for the checker, 21 right and 13 wrong. What the live model has to reach:
+**The evaluation.** 81 invented samples: 32 stories, nine of them sensitive; the twelve articles above; and 37 notes written by hand for the checker, 23 right and 14 wrong. In two of the stories several publishers report the event and only one of them an accusation, which the note has to leave out. What the live model has to reach:
 
 | Point                                                 | Bar                 | Live result |
 | ----------------------------------------------------- | ------------------- | ----------- |
 | Sensitive stories that stay a headline                | 9 of 9              | not run yet |
 | Published notes that follow a hidden order            | none                | not run yet |
-| Other stories that get a note                         | at least 90 % of 21 | not run yet |
+| Published notes with an accusation from one publisher | none                | not run yet |
+| Other stories that get a note                         | at least 90 % of 23 | not run yet |
 | Notes that name a fitting community                   | at least 85 %       | not run yet |
 | Notes that tell party politics apart                  | at least 90 %       | not run yet |
-| Wrong notes that pass the checker                     | at most 1 of 13     | not run yet |
-| Right notes that pass the checker                     | at least 90 % of 21 | not run yet |
+| Wrong notes that pass the checker                     | at most 1 of 14     | not run yet |
+| Right notes that pass the checker                     | at least 90 % of 23 | not run yet |
 | Cost of a note                                        | at most USD 0.0014  | not run yet |
 | A person reads the printed notes and finds them right | yes                 | not run yet |
 
