@@ -1,4 +1,4 @@
-import { asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import type { DbOrTx } from "@/lib/db/client";
 import {
   comments,
@@ -22,7 +22,7 @@ export interface PersonaCard {
   commentCount: number;
 }
 
-const cardColumns = {
+const cardColumns = (db: DbOrTx) => ({
   id: personas.id,
   slug: personas.slug,
   displayName: personas.displayName,
@@ -32,12 +32,18 @@ const cardColumns = {
   scriptPreference: personas.scriptPreference,
   avatarSeed: personas.avatarSeed,
   isSuspended: personas.isSuspended,
-  threadCount: sql<number>`(select count(*)::int from ${threads} where ${threads.authorPersonaId} = ${personas.id} and ${threads.status} = 'published')`,
-  commentCount: sql<number>`(select count(*)::int from ${comments} where ${comments.authorPersonaId} = ${personas.id} and ${comments.status} = 'published')`,
-};
+  threadCount: db.$count(
+    threads,
+    and(eq(threads.authorPersonaId, personas.id), eq(threads.status, "published")),
+  ),
+  commentCount: db.$count(
+    comments,
+    and(eq(comments.authorPersonaId, personas.id), eq(comments.status, "published")),
+  ),
+});
 
 export async function listPersonaCards(db: DbOrTx): Promise<PersonaCard[]> {
-  return db.select(cardColumns).from(personas).orderBy(asc(personas.displayName));
+  return db.select(cardColumns(db)).from(personas).orderBy(asc(personas.displayName));
 }
 
 export interface PersonaProfile extends PersonaCard {
@@ -52,7 +58,7 @@ export async function getPersonaProfile(
 ): Promise<PersonaProfile | null> {
   const rows = await db
     .select({
-      ...cardColumns,
+      ...cardColumns(db),
       vocabularyNotes: personas.vocabularyNotes,
       createdAt: personas.createdAt,
     })

@@ -8,6 +8,7 @@ import { reviseOwnContent } from "@/lib/domain/revisions";
 import { createThread } from "@/lib/domain/threads";
 import { castVote, VOTE_TOGGLE_MIN_MS } from "@/lib/domain/votes";
 import { setFeaturedThreads, setThreadPinned } from "@/lib/domain/curation";
+import { getPersonaProfile, listPersonaCards } from "@/lib/queries/personas";
 import { makeContext, seedMinimal, SERBIAN_THREAD, testDb } from "./helpers";
 
 async function publishedThread(
@@ -475,5 +476,41 @@ describe("moderation and curation", () => {
       .map((row) => row.rank)
       .sort();
     expect(ranks).toEqual([1, 2, 3]);
+  });
+});
+
+describe("the pages of the personas", () => {
+  it("count what each of them has published", async () => {
+    const ctx = makeContext(testDb());
+    const fx = await seedMinimal(ctx);
+    const threadId = await publishedThread(ctx, fx);
+    for (const [key, body] of [
+      ["c1", "Tegle od kile su praktičnije, ali se brže otvore i pokvare."],
+      ["c2", "Moja baba je ajvar uvek držala u podrumu, na betonu."],
+    ] as const) {
+      ctx.clock.advance(20 * 60_000);
+      await addComment({ actor: fx.personaB, actionKey: key, threadId, body }, ctx);
+    }
+    await ctx.db.update(comments).set({ status: "hidden" }).where(eq(comments.depth, 0));
+    const counts = async () =>
+      new Map(
+        (await listPersonaCards(ctx.db)).map((card) => [
+          card.id,
+          [card.threadCount, card.commentCount],
+        ]),
+      );
+    expect(await counts()).toEqual(
+      new Map([
+        [fx.personaAId, [1, 0]],
+        [fx.personaBId, [0, 0]],
+      ]),
+    );
+    await ctx.db.update(comments).set({ status: "published" });
+    expect((await counts()).get(fx.personaBId)).toEqual([0, 2]);
+    const [card] = (await listPersonaCards(ctx.db)).filter(({ id }) => id === fx.personaAId);
+    expect(await getPersonaProfile(ctx.db, card?.slug ?? "")).toMatchObject({
+      threadCount: 1,
+      commentCount: 0,
+    });
   });
 });
