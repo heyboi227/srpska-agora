@@ -179,6 +179,68 @@ describe("what the scheduler knows about the news", () => {
   });
 });
 
+describe("what may belong to a story that is discussed", () => {
+  const FIRE = "Požar u skladištu boja kod Šapca, vatrogasci na terenu";
+  const DEATH = "Šabac: poginuo čuvar u skladištu boja";
+
+  // Enough other news for the words of one event to be telling.
+  beforeEach(async () => {
+    const elsewhere = [
+      "Otvorena pijaca u Senti",
+      "Novi vrtić u Vršcu",
+      "Biblioteka u Užicu radi nedeljom",
+      "Koncert na tvrđavi u Nišu",
+      "Sneg na Zlatiboru",
+      "Jeftinije karte za vozove do Subotice",
+      "Izložba ćilima u Pirotu",
+      "Tramvaji menjaju trasu preko Slavije",
+    ];
+    for (const title of elsewhere) await addNews(title, { hours: 20 });
+  });
+
+  it("silences it when people were hurt", async () => {
+    const quiet = await addNews(FIRE, {});
+    const topics = async () => (await snapshot()).storyTopics.map(({ storyId }) => storyId);
+    expect(await topics()).toContain(quiet.storyId);
+    const harm = await addNews(DEATH, { hours: 1, note: null });
+    expect(await topics()).not.toContain(quiet.storyId);
+    expect(await topics()).toHaveLength(8);
+
+    const threadId = await openThread(quiet.storyId, quiet.articleId, `${FIRE}.`);
+    const stateOf = async () => (await snapshot()).threadsById.get(threadId)?.story;
+    expect(await stateOf()).toBe("closed");
+    // What the administrator has hidden no longer counts, and neither does an old story.
+    const setHidden = (hidden: boolean) =>
+      setStoryHidden(db, {
+        storyId: harm.storyId,
+        hidden,
+        accountId: h.people.personaA.accountId,
+        now: h.clock.now(),
+      });
+    await setHidden(true);
+    expect(await stateOf()).toBe("open");
+    await setHidden(false);
+    expect(await stateOf()).toBe("closed");
+  });
+
+  it("gets its note before the home page and the rest", async () => {
+    h.config.news.maxFeaturedStories = 2;
+    const discussed = await addNews(FIRE, {});
+    await openThread(discussed.storyId, discussed.articleId, `${FIRE}.`);
+    const onHomePage = await addNews("Nova linija autobusa do Rume", {
+      hours: 0.2,
+      note: null,
+    });
+    const ordinary = await addNews("Klizalište na Adi radi do marta", { hours: 1, note: null });
+    const near = await addNews("Šabac: ugašen požar u skladištu boja", {
+      hours: 1.5,
+      note: null,
+    });
+    const waiting = (await snapshot()).storiesWithoutNote.map(({ id }) => id);
+    expect(waiting).toEqual([near.storyId, onHomePage.storyId, ordinary.storyId]);
+  });
+});
+
 describe("what the scheduler remembers of the threads about news", () => {
   it("the day's own, the one still being written, and those that came to nothing", async () => {
     const { storyId } = await addBridge();

@@ -37,6 +37,8 @@ const SAME_PUBLISHER_MAX_HOURS = 12;
 const EXTRA_EVIDENCE_PER_HOUR = 1 / 96;
 /** The part of both headlines, by weight, that the other item must cover. */
 const MIN_SHARE = 0.3;
+/** With this part of the evidence nothing is joined, but the event may be the same. */
+const NEAR_FACTOR = 0.6;
 /** A headline word found only in the other item's excerpt. */
 const EXCERPT_FACTOR = 0.7;
 const STEM_CHARS = 5;
@@ -216,6 +218,11 @@ function namesDiffer(a: NewsWords, b: NewsWords): boolean {
 
 export interface NewsMatch {
   isSame: boolean;
+  /**
+   * Not enough to join the two, but enough for caution. Whoever published them does
+   * not matter, nor how much of the headlines they share.
+   */
+  isNear: boolean;
   /** Weight of the shared words; tells which of several matches is the best. */
   evidence: number;
 }
@@ -229,14 +236,12 @@ export function matchNews(
   const ab = coverage(a, b, weigh);
   const ba = coverage(b, a, weigh);
   const evidence = Math.max(ab.shared, ba.shared);
-  const needed =
-    MIN_EVIDENCE *
-    (samePublisher ? SAME_PUBLISHER_FACTOR : 1) *
-    (1 + hoursApart * EXTRA_EVIDENCE_PER_HOUR);
+  const needed = MIN_EVIDENCE * (1 + hoursApart * EXTRA_EVIDENCE_PER_HOUR);
+  const isNear = evidence >= needed * NEAR_FACTOR && !namesDiffer(a, b);
   const isSame =
-    evidence >= needed &&
+    isNear &&
+    evidence >= needed * (samePublisher ? SAME_PUBLISHER_FACTOR : 1) &&
     (ab.share + ba.share) / 2 >= MIN_SHARE &&
-    !(samePublisher && hoursApart > SAME_PUBLISHER_MAX_HOURS) &&
-    !namesDiffer(a, b);
-  return { isSame, evidence };
+    !(samePublisher && hoursApart > SAME_PUBLISHER_MAX_HOURS);
+  return { isSame, isNear, evidence };
 }
