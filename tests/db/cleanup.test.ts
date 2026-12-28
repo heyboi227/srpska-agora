@@ -43,6 +43,7 @@ describe("cleanup schedule", () => {
       "cleanup-login-attempts",
       "cleanup-persona-memory",
       "cleanup-scheduler-history",
+      "cleanup-news",
       "reconcile-reservations",
     ]);
   });

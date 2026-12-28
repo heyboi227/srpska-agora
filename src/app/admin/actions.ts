@@ -5,7 +5,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { loginWithPassword } from "@/lib/auth/login";
 import { revokeSession, SESSION_COOKIE } from "@/lib/auth/session";
-import { getPreset, type PresetName } from "@/lib/config/presets";
+import { switchToPreset } from "@/lib/config/presets";
 import { getActiveConfig, rollbackConfigTo, saveConfigRevision } from "@/lib/config/service";
 import { getDb } from "@/lib/db/client";
 import { createServiceContext } from "@/lib/domain/context";
@@ -87,12 +87,7 @@ export async function applyPresetAction(formData: FormData): Promise<void> {
   const name = String(formData.get("preset"));
   if (name !== "quiet" && name !== "standard") return;
   const db = getDb();
-  const current = await getActiveConfig(db);
-  const next = getPreset(name as PresetName);
-  // A preset changes limits and budgets; it never flips the runtime mode or pause state.
-  next.runtime.mode = current.runtime.mode;
-  next.runtime.pauseAllActions = current.runtime.pauseAllActions;
-  next.runtime.pausePaidActions = current.runtime.pausePaidActions;
+  const next = switchToPreset(await getActiveConfig(db), name);
   await saveConfigRevision(db, {
     config: next,
     changeKind: "admin",

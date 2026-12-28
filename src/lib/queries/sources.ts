@@ -1,103 +1,153 @@
-import { asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, sql } from "drizzle-orm";
+import type { AgoraConfig } from "@/lib/config/schema";
 import type { DbOrTx } from "@/lib/db/client";
-import { articles, sources } from "@/lib/db/schema";
+import { articles, feedReads, sources } from "@/lib/db/schema";
+import { newsState, type NewsState } from "@/lib/news/panel";
+import type { SourceRow } from "@/lib/news/registry";
 
-export interface SourceRow {
-  id: string;
-  slug: string;
-  publisherName: string;
-  websiteUrl: string;
-  feedUrl: string | null;
-  accessKind: "rss" | "api" | "html" | "fixture";
-  category: string;
-  language: string;
-  ownershipGroup: string | null;
-  isEnabled: boolean;
-  isFixture: boolean;
-  lastSuccessfulFetchAt: Date | null;
-  lastAttemptAt: Date | null;
-  lastError: string | null;
-  accessNotes: string;
-  articleCount: number;
-}
+const HOUR_MS = 3_600_000;
 
-export async function listSources(db: DbOrTx): Promise<SourceRow[]> {
-  return db
+export type SourceListItem = SourceRow & { articleCount: number };
+
+export async function listSources(db: DbOrTx): Promise<SourceListItem[]> {
+  const rows = await db
     .select({
-      id: sources.id,
-      slug: sources.slug,
-      publisherName: sources.publisherName,
-      websiteUrl: sources.websiteUrl,
-      feedUrl: sources.feedUrl,
-      accessKind: sources.accessKind,
-      category: sources.category,
-      language: sources.language,
-      ownershipGroup: sources.ownershipGroup,
-      isEnabled: sources.isEnabled,
-      isFixture: sources.isFixture,
-      lastSuccessfulFetchAt: sources.lastSuccessfulFetchAt,
-      lastAttemptAt: sources.lastAttemptAt,
-      lastError: sources.lastError,
-      accessNotes: sources.accessNotes,
+      source: sources,
       articleCount: sql<number>`(select count(*)::int from ${articles} where ${articles.sourceId} = ${sources.id})`,
     })
     .from(sources)
-    .orderBy(desc(sources.isEnabled), asc(sources.isFixture), asc(sources.publisherName));
+    .orderBy(
+      desc(sources.isEnabled),
+      asc(sources.isFixture),
+      asc(sources.accessStatus),
+      asc(sources.publisherName),
+    );
+  return rows.map(({ source, articleCount }) => ({ ...source, articleCount }));
 }
 
 export interface NewsItem {
   id: string;
   title: string;
+  /** The forum's own note; empty for real articles until one is written. */
   summary: string;
   canonicalUrl: string;
   publishedAt: Date;
-  retrievedAt: Date;
+  publishedDateOnly: boolean;
   isFixture: boolean;
   publisher: string;
-  publisherSlug: string;
 }
 
-export async function listLatestArticles(db: DbOrTx, limit = 6): Promise<NewsItem[]> {
+const newsColumns = {
+  id: articles.id,
+  title: articles.title,
+  summary: articles.summary,
+  canonicalUrl: articles.canonicalUrl,
+  publishedAt: articles.publishedAt,
+  publishedDateOnly: articles.publishedDateOnly,
+  isFixture: articles.isFixture,
+  publisher: sources.publisherName,
+};
+
+/** Real headlines published within the window, from sources that are switched on. */
+export async function listFreshHeadlines(
+  db: DbOrTx,
+  options: { now: Date; freshnessHours: number; limit: number },
+): Promise<NewsItem[]> {
+  const since = new Date(options.now.getTime() - options.freshnessHours * HOUR_MS);
   return db
-    .select({
-      id: articles.id,
-      title: articles.title,
-      summary: articles.summary,
-      canonicalUrl: articles.canonicalUrl,
-      publishedAt: articles.publishedAt,
-      retrievedAt: articles.retrievedAt,
-      isFixture: articles.isFixture,
-      publisher: sources.publisherName,
-      publisherSlug: sources.slug,
-    })
+    .select(newsColumns)
     .from(articles)
     .innerJoin(sources, eq(sources.id, articles.sourceId))
-    .orderBy(desc(articles.publishedAt))
+    .where(
+      and(
+        eq(articles.isFixture, false),
+        eq(sources.isEnabled, true),
+        gt(articles.publishedAt, since),
+      ),
+    )
+    .orderBy(desc(articles.publishedAt), articles.id)
+    .limit(options.limit);
+}
+
+/** The labelled examples a fresh installation shows until a real source is on. */
+export async function listDemoArticles(db: DbOrTx, limit: number): Promise<NewsItem[]> {
+  return db
+    .select(newsColumns)
+    .from(articles)
+    .innerJoin(sources, eq(sources.id, articles.sourceId))
+    .where(eq(articles.isFixture, true))
+    .orderBy(desc(articles.publishedAt), articles.id)
     .limit(limit);
 }
 
-export interface ResearchStatus {
-  /** Any real (non-fixture) source enabled at all. */
-  configured: boolean;
-  lastSuccessfulFetchAt: Date | null;
+export interface ReadingStatus {
+  readFeeds: boolean;
   enabledSources: number;
-  fixtureOnly: boolean;
+  failingSources: number;
+  /** The latest successful read of a source that is on now. */
+  lastSuccessAt: Date | null;
+  realArticles: number;
 }
 
-export async function getResearchStatus(db: DbOrTx): Promise<ResearchStatus> {
-  const rows = await db
+export async function getReadingStatus(
+  db: DbOrTx,
+  config: AgoraConfig,
+): Promise<ReadingStatus> {
+  const live = sql`${sources.isEnabled} and not ${sources.isFixture}`;
+  const [row] = await db
     .select({
-      enabled: sql<number>`count(*) filter (where ${sources.isEnabled} and not ${sources.isFixture})::int`,
-      lastSuccess: sql<Date | null>`max(${sources.lastSuccessfulFetchAt})`,
+      enabled: sql<number>`count(*) filter (where ${live})::int`,
+      failing: sql<number>`count(*) filter (where ${live} and ${sources.consecutiveFailures} > 0)::int`,
+      lastSuccess: sql<
+        Date | string | null
+      >`max(${sources.lastSuccessfulFetchAt}) filter (where ${live})`,
       realArticles: sql<number>`(select count(*)::int from ${articles} where not ${articles.isFixture})`,
     })
     .from(sources);
-  const row = rows[0];
-  const enabled = row?.enabled ?? 0;
   return {
-    configured: enabled > 0,
-    lastSuccessfulFetchAt: row?.lastSuccess ? new Date(row.lastSuccess) : null,
-    enabledSources: enabled,
-    fixtureOnly: (row?.realArticles ?? 0) === 0,
+    readFeeds: config.news.readFeeds,
+    enabledSources: row?.enabled ?? 0,
+    failingSources: row?.failing ?? 0,
+    lastSuccessAt: row?.lastSuccess ? new Date(row.lastSuccess) : null,
+    realArticles: row?.realArticles ?? 0,
   };
+}
+
+export interface NewsOverview {
+  state: NewsState;
+  status: ReadingStatus;
+  items: NewsItem[];
+}
+
+/** Everything the news panel shows. Examples appear only while no real source is on. */
+export async function getNewsOverview(
+  db: DbOrTx,
+  config: AgoraConfig,
+  options: { now: Date; limit: number },
+): Promise<NewsOverview> {
+  const status = await getReadingStatus(db, config);
+  const headlines = await listFreshHeadlines(db, {
+    ...options,
+    freshnessHours: config.news.featuredFreshnessHours,
+  });
+  const state = newsState({
+    ...status,
+    freshHeadlines: headlines.length,
+    pollMinutes: config.news.rssPollMinutes,
+    now: options.now,
+  });
+  const items = state === "demo" ? await listDemoArticles(db, options.limit) : headlines;
+  return { state, status, items };
+}
+
+export type FeedReadItem = typeof feedReads.$inferSelect & { publisher: string };
+
+export async function listFeedReads(db: DbOrTx, limit: number): Promise<FeedReadItem[]> {
+  const rows = await db
+    .select({ read: feedReads, publisher: sources.publisherName })
+    .from(feedReads)
+    .innerJoin(sources, eq(sources.id, feedReads.sourceId))
+    .orderBy(desc(feedReads.startedAt), feedReads.id)
+    .limit(limit);
+  return rows.map(({ read, publisher }) => ({ ...read, publisher }));
 }

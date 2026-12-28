@@ -1,42 +1,78 @@
 import {
   boolean,
+  date,
   index,
+  integer,
   jsonb,
   pgTable,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
   varchar,
 } from "drizzle-orm/pg-core";
-import { sourceAccessEnum } from "./enums";
+import { feedReadOutcomeEnum, sourceAccessEnum, sourceAccessStatusEnum } from "./enums";
 
 export interface FetchPolicy {
+  /** The shortest time between two reads; `news.rssPollMinutes` can only lengthen it. */
   intervalMinutes: number;
   maxItemsPerFetch: number;
   /** Store only links, metadata, and short excerpts; never mirror full articles. */
   storeExcerptsOnly: true;
+  /** "link" when only the item's link holds a usable date (YYYYMMDD); absent means the feed's own field. */
+  dateSource?: "feed" | "link";
+  /** Regular parts of the feed that are not news: opinion, lifestyle, quizzes. */
+  leaveOut?: {
+    /** How the link's path begins: "/kolumna/". */
+    paths?: string[];
+    /** How the headline begins, in either script and any case: "Osmosmerka". */
+    titles?: string[];
+  };
 }
 
-/** The configurable source registry. Fixture sources are demo data and say so. */
+/**
+ * The source registry. The reviewed facts about each publisher live in
+ * `src/lib/news/registry.ts` and are synced into these rows; the switch, the
+ * permission note and the reading state belong to the database. Fixture sources
+ * are demo data and say so.
+ */
 export const sources = pgTable("sources", {
   id: uuid().primaryKey().defaultRandom(),
   slug: varchar({ length: 64 }).notNull().unique(),
   publisherName: varchar({ length: 120 }).notNull(),
   websiteUrl: text().notNull(),
-  /** Verified feed or access endpoint; null until verified in Phase 3. */
+  /** Verified feed address; null when the publisher offers no usable feed. */
   feedUrl: text(),
   accessKind: sourceAccessEnum().notNull(),
+  accessStatus: sourceAccessStatusEnum().notNull().default("unavailable"),
   category: varchar({ length: 40 }).notNull(),
   language: varchar({ length: 16 }).notNull(),
   ownershipGroup: varchar({ length: 120 }),
   fetchPolicy: jsonb().$type<FetchPolicy>().notNull(),
   isEnabled: boolean().notNull().default(false),
   isFixture: boolean().notNull().default(false),
-  lastSuccessfulFetchAt: timestamp({ withTimezone: true }),
-  lastAttemptAt: timestamp({ withTimezone: true }),
-  lastError: text(),
   /** Serbian note about access conditions and what may be reused. */
   accessNotes: text().notNull().default(""),
+  termsUrl: text(),
+  /** When a person last checked the feed, its terms and the owner. */
+  verifiedAt: date({ mode: "string" }),
+  /** The administrator's record of who gave written permission, and when. */
+  permissionNote: text().notNull().default(""),
+
+  // Reading state, written only by the feed reader.
+  lastSuccessfulFetchAt: timestamp({ withTimezone: true }),
+  lastAttemptAt: timestamp({ withTimezone: true }),
+  nextFetchAt: timestamp({ withTimezone: true }),
+  consecutiveFailures: integer().notNull().default(0),
+  /** Stable code; the public pages explain it in Serbian. */
+  lastErrorCode: varchar({ length: 60 }),
+  /** Technical detail for the administrator. */
+  lastError: text(),
+  feedEtag: text(),
+  feedLastModified: text(),
+  robotsCheckedAt: timestamp({ withTimezone: true }),
+  robotsAllowed: boolean(),
+
   createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });
@@ -54,13 +90,26 @@ export const articles = pgTable(
       .notNull()
       .references(() => sources.id, { onDelete: "restrict" }),
     canonicalUrl: text().notNull().unique(),
+    /** The feed's own identifier for the item; it survives a changed link. */
+    guid: text(),
     title: text().notNull(),
-    /** Serbian, concise, written by the research service (or a fixture). */
-    summary: text().notNull(),
+    /** The forum's own Serbian note. Empty until one is written; never a publisher's text. */
+    summary: text().notNull().default(""),
+    /** The start of the publisher's text, for internal use only; never shown. */
+    excerpt: text().notNull().default(""),
+    /** Who the publisher credits in the feed: an agency, an author, itself. */
+    originCredit: varchar({ length: 160 }),
+    categories: text().array().notNull().default([]),
     language: varchar({ length: 16 }).notNull(),
+    /** The earliest publication time ever seen. A later date in the feed never moves it. */
     publishedAt: timestamp({ withTimezone: true }).notNull(),
+    /** The publisher gives only a day; `publishedAt` is then its first minute in Belgrade. */
+    publishedDateOnly: boolean().notNull().default(false),
     updatedAtSource: timestamp({ withTimezone: true }),
+    /** First seen by the forum. */
     retrievedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    /** Last time the headline or the excerpt changed after the first read. */
+    contentChangedAt: timestamp({ withTimezone: true }),
     eventAt: timestamp({ withTimezone: true }),
     isFixture: boolean().notNull().default(false),
     contentHash: varchar({ length: 64 }).notNull(),
@@ -69,5 +118,40 @@ export const articles = pgTable(
   (table) => [
     index("articles_source_published_idx").on(table.sourceId, table.publishedAt),
     index("articles_published_idx").on(table.publishedAt),
+    uniqueIndex("articles_source_guid_idx").on(table.sourceId, table.guid),
+    index("articles_source_hash_idx").on(table.sourceId, table.contentHash),
+  ],
+);
+
+/** One row per read of a feed, successful or not. */
+export const feedReads = pgTable(
+  "feed_reads",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    sourceId: uuid()
+      .notNull()
+      .references(() => sources.id, { onDelete: "cascade" }),
+    startedAt: timestamp({ withTimezone: true }).notNull(),
+    durationMs: integer().notNull(),
+    outcome: feedReadOutcomeEnum().notNull(),
+    httpStatus: integer(),
+    bytes: integer(),
+    itemsSeen: integer().notNull().default(0),
+    itemsNew: integer().notNull().default(0),
+    itemsChanged: integer().notNull().default(0),
+    /** Usable but not stored: too old, already published under another link, over the cap. */
+    itemsSkipped: integer().notNull().default(0),
+    /** Not usable: no date, a foreign link, a damaged headline. */
+    itemsRejected: integer().notNull().default(0),
+    /** Why items were skipped or rejected, as reason code to count. */
+    reasons: jsonb().$type<Record<string, number>>().notNull().default({}),
+    /** The newest publication time in the feed; shows a feed that works but has gone quiet. */
+    newestItemAt: timestamp({ withTimezone: true }),
+    errorCode: varchar({ length: 60 }),
+    error: text(),
+  },
+  (table) => [
+    index("feed_reads_source_started_idx").on(table.sourceId, table.startedAt),
+    index("feed_reads_started_idx").on(table.startedAt),
   ],
 );

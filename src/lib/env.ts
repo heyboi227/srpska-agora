@@ -33,6 +33,11 @@ const envSchema = z.object({
     .enum(["none", "low", "medium", "high", "xhigh", "max"])
     .default("low"),
   AGORA_OPENAI_BASE_URL: z.string().url().default("https://api.openai.com/v1"),
+  /** How the feed reader introduces itself to publishers. Generic unless the owner names the forum. */
+  AGORA_FEED_USER_AGENT: z
+    .string()
+    .regex(/^[\x20-\x7E]{3,200}$/, "use 3 to 200 printable ASCII characters")
+    .default("FeedReader/1.0"),
 });
 
 export type Env = z.infer<typeof envSchema>;

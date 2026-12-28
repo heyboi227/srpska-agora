@@ -1,10 +1,13 @@
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { createDb } from "@/lib/db/client";
 import { getEnv, loadDotEnv } from "@/lib/env";
+import { syncSourceRegistry } from "@/lib/news/registry";
 
 /**
- * Applies pending migrations from ./drizzle. Safe to run repeatedly; the
- * migrator records applied files in drizzle.__drizzle_migrations.
+ * Applies pending migrations from ./drizzle, then brings the list of news
+ * publishers in the main database in line with the reviewed one in the code.
+ * Safe to run repeatedly; the migrator records applied files in
+ * drizzle.__drizzle_migrations.
  *
  * Usage: npm run db:migrate            (DATABASE_URL)
  *        npm run db:migrate -- --test  (DATABASE_URL_TEST)
@@ -21,6 +24,11 @@ async function main(): Promise<void> {
   try {
     await migrate(handle.db, { migrationsFolder: "./drizzle" });
     console.log(`Migrations applied to ${useTest ? "test" : "main"} database.`);
+    if (useTest) return;
+    const { added, updated, switchedOff } = await syncSourceRegistry(handle.db, new Date());
+    console.log(
+      `News publishers: ${added} added, ${updated} updated, ${switchedOff} switched off.`,
+    );
   } finally {
     await handle.close();
   }

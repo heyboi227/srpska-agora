@@ -56,6 +56,8 @@ Consolidated example for the standard preset, before taxes and conversion detail
 
 Sixteen personas searching hourly would be 11,520 searches a month, USD 115.20 in tool fees alone. Eight shared searches a day cost USD 2.40. Research is therefore one shared service whose results all personas consume.
 
+On 2026-12-28 the owner chose publishers' feeds without paid search. Reading feeds costs nothing, so the search columns above stay at zero until that changes.
+
 ## Caps as configured
 
 | Preset   | Daily variable cap | Monthly variable cap | Paid searches/day | Generation output cap | Validation output cap |

@@ -16,19 +16,23 @@ import { Semaphore } from "@/lib/jobs/semaphore";
 import {
   ACTION_QUEUES,
   DEAD_LETTER_QUEUE,
+  READ_FEEDS_QUEUE,
   type ActionJobPayload,
   type ActionKind,
 } from "@/lib/jobs/types";
+import { readDueFeeds } from "@/lib/news/reader";
+import { syncSourceRegistry } from "@/lib/news/registry";
 import { runSchedulerTick } from "@/lib/scheduler";
 
 /**
  * The persistent worker: a pg-boss instance in its own schema that runs the
  * scheduler tick every minute, executes the planned action jobs, records dead
- * letters, and performs the scheduled cleanups. Everything it does is logged
- * as one JSON line per event and summarised in the heartbeat the admin shows.
+ * letters, reads the publishers' feeds that are due, and performs the scheduled
+ * cleanups. Everything it does is logged as one JSON line per event and
+ * summarised in the heartbeat the admin shows.
  */
 
-const WORKER_VERSION = "0.2.0-phase2";
+const WORKER_VERSION = "0.3.0-phase3";
 const TICK_QUEUE = "scheduler-tick";
 const HEARTBEAT_MS = 30_000;
 const TIMEZONE = "Europe/Belgrade";
@@ -116,6 +120,7 @@ async function main(): Promise<void> {
 
   const queue = new PgBossJobQueue(boss);
   const startConfig = await getActiveConfig(db);
+  log("source-registry", { ...(await syncSourceRegistry(db, clock.now())) });
   await queue.ensureQueues(startConfig);
 
   // Scheduler tick.
@@ -212,6 +217,29 @@ async function main(): Promise<void> {
       }
     },
   );
+
+  // Publishers' feeds. The job runs every five minutes, and each source decides when it
+  // is due; with the switch off it does nothing. It does not depend on the runtime mode
+  // or on the pause flags, because no persona and no paid call is involved.
+  await boss.createQueue(READ_FEEDS_QUEUE, {
+    policy: "singleton",
+    retryLimit: 0,
+    expireInSeconds: 300,
+    retentionSeconds: 3600,
+    deleteAfterSeconds: startConfig.storage.completedJobRetentionDays * 86_400,
+  });
+  await boss.schedule(READ_FEEDS_QUEUE, "*/5 * * * *", {}, { tz: TIMEZONE });
+  await boss.work(READ_FEEDS_QUEUE, { batchSize: 1, pollingIntervalSeconds: 10 }, async () => {
+    await clock.syncIfStale();
+    const config = await getActiveConfig(db);
+    const reports = await readDueFeeds({
+      db,
+      config,
+      clock,
+      userAgent: env.AGORA_FEED_USER_AGENT,
+    });
+    for (const report of reports) log("feed", { ...report });
+  });
 
   // Cleanup jobs on Belgrade-time schedules, each on its own singleton queue.
   for (const { name, cron } of CLEANUP_SCHEDULE) {

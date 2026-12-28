@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getPreset, QUIET_PRESET, STANDARD_PRESET } from "@/lib/config/presets";
+import { getPreset, QUIET_PRESET, STANDARD_PRESET, switchToPreset } from "@/lib/config/presets";
 import { DEFAULT_SCHEDULER_CONFIG, safeParseConfig } from "@/lib/config/schema";
 
 describe("configuration presets", () => {
@@ -66,6 +66,39 @@ describe("configuration presets", () => {
     const bad = structuredClone(STANDARD_PRESET);
     bad.scheduler.maxActionsPerTick = 11;
     expect(safeParseConfig(bad).success).toBe(false);
+  });
+
+  it("leaves news reading off in presets and in revisions stored before it existed", () => {
+    expect(STANDARD_PRESET.news.readFeeds).toBe(false);
+    expect(QUIET_PRESET.news.readFeeds).toBe(false);
+    const legacy = structuredClone(STANDARD_PRESET) as unknown as {
+      news: Record<string, unknown>;
+    };
+    delete legacy.news.readFeeds;
+    delete legacy.news.retentionDays;
+    const parsed = safeParseConfig(legacy);
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.news).toMatchObject({ readFeeds: false, retentionDays: 30 });
+    }
+  });
+
+  it("changes limits with a preset, never the administrator's switches", () => {
+    const current = structuredClone(STANDARD_PRESET);
+    current.runtime.mode = "live";
+    current.runtime.pauseAllActions = true;
+    current.runtime.pausePaidActions = true;
+    current.news.readFeeds = true;
+    const next = switchToPreset(current, "quiet");
+    expect(next.content).toEqual(QUIET_PRESET.content);
+    expect(next.budget).toEqual(QUIET_PRESET.budget);
+    expect(next.runtime).toMatchObject({
+      mode: "live",
+      pauseAllActions: true,
+      pausePaidActions: true,
+    });
+    expect(next.news.readFeeds).toBe(true);
+    expect(switchToPreset(STANDARD_PRESET, "quiet")).toEqual(QUIET_PRESET);
   });
 
   it("both presets contain the scheduler section", () => {

@@ -1,19 +1,21 @@
 import { and, count, desc, eq, gte, sql } from "drizzle-orm";
 import type { DbOrTx } from "@/lib/db/client";
 import { agentActions, personas, schedulerDecisions } from "@/lib/db/schema";
-import { ACTION_QUEUES, DEAD_LETTER_QUEUE } from "@/lib/jobs/types";
+import { ACTION_QUEUES, DEAD_LETTER_QUEUE, READ_FEEDS_QUEUE } from "@/lib/jobs/types";
 
 export const CLEANUP_QUEUES = [
   "cleanup-sessions",
   "cleanup-login-attempts",
   "cleanup-persona-memory",
   "cleanup-scheduler-history",
+  "cleanup-news",
   "reconcile-reservations",
 ] as const;
 
 export const QUEUE_GROUPS: { title: string; names: string[] }[] = [
   { title: "Akcije", names: Object.values(ACTION_QUEUES) },
   { title: "Mrtvo pismo", names: [DEAD_LETTER_QUEUE] },
+  { title: "Vesti", names: [READ_FEEDS_QUEUE] },
   { title: "Održavanje", names: [...CLEANUP_QUEUES] },
 ];
 

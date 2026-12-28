@@ -68,11 +68,13 @@ export const STANDARD_PRESET: AgoraConfig = parseConfig({
     maxVotesPerDay: 300,
   },
   news: {
+    readFeeds: false,
     rssPollMinutes: 30,
     maxPaidSearchCallsPerDay: 8,
     featuredFreshnessHours: 24,
     candidateFreshnessHours: 72,
     maxFeaturedStories: 3,
+    retentionDays: 30,
   },
   budget: {
     accountingCurrency: "USD",
@@ -96,11 +98,13 @@ export const QUIET_PRESET: AgoraConfig = parseConfig({
     maxVotesPerDay: 150,
   },
   news: {
+    readFeeds: false,
     rssPollMinutes: 30,
     maxPaidSearchCallsPerDay: 4,
     featuredFreshnessHours: 24,
     candidateFreshnessHours: 72,
     maxFeaturedStories: 3,
+    retentionDays: 30,
   },
   budget: {
     accountingCurrency: "USD",
@@ -120,4 +124,17 @@ export const PRESETS: Record<PresetName, AgoraConfig> = {
 
 export function getPreset(name: PresetName): AgoraConfig {
   return structuredClone(PRESETS[name]);
+}
+
+/**
+ * A preset changes limits and budgets. The administrator's switches stay as
+ * they are: the runtime mode, both pauses and the reading of news.
+ */
+export function switchToPreset(current: AgoraConfig, name: PresetName): AgoraConfig {
+  const next = getPreset(name);
+  next.runtime.mode = current.runtime.mode;
+  next.runtime.pauseAllActions = current.runtime.pauseAllActions;
+  next.runtime.pausePaidActions = current.runtime.pausePaidActions;
+  next.news.readFeeds = current.news.readFeeds;
+  return next;
 }

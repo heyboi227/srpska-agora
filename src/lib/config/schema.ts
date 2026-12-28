@@ -53,11 +53,19 @@ export const contentConfigSchema = z.object({
 });
 
 export const newsConfigSchema = z.object({
+  /**
+   * The master switch for reading publishers' feeds. Off until the administrator
+   * turns it on; presets never change it. Revisions stored before Phase 3 lack
+   * this field and `retentionDays`, so both have defaults.
+   */
+  readFeeds: z.boolean().default(false),
   rssPollMinutes: int(10, 240),
   maxPaidSearchCallsPerDay: int(0, 50),
   featuredFreshnessHours: int(1, 72),
   candidateFreshnessHours: int(1, 168),
   maxFeaturedStories: int(1, 6),
+  /** How long uncited articles and the log of feed reads are kept. */
+  retentionDays: int(7, 365).default(30),
 });
 
 export const budgetConfigSchema = z.object({

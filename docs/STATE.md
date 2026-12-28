@@ -8,9 +8,34 @@ This file tracks what is built, what is next, and what is blocked. It is updated
 | ----------------------- | --------------------- |
 | 1 Foundation            | complete (2026-09-13) |
 | 2 Controlled autonomy   | complete (2026-10-31) |
-| 3 Real news             | not started           |
+| 3 Real news             | in progress           |
 | 4 Evolving forum        | not started           |
 | 5 Operational readiness | not started           |
+
+## Phase 3: what was delivered so far
+
+Step 1, reading feeds (2026-12-28):
+
+- Feed reader (`src/lib/news`): a fetcher that stays on the publisher's domain over HTTPS and refuses addresses that are not public; robots.txt; a parser for RSS and Atom; item rules for dates, links, headlines and language; deduplication by feed id, link and content.
+- Registry of publishers in code (`src/lib/news/registry.ts`), copied into the database by the migration script and at worker start. 021.rs, Danas and RZS may be switched on. RTS and N1 wait for written permission.
+- Worker: the `read-feeds` queue looks for due sources every five minutes and reads each at most every 30 minutes, whatever the runtime mode. The nightly `cleanup-news` job removes uncited articles and reading records older than `news.retentionDays` (30).
+- `/admin/izvori`: the master switch, one switch per source, "Proveri kanal", which reads a feed once without storing anything, the record of a written permission, and the latest reads with their failures.
+- The news panel shows real headlines with publisher, time and link, or says why there are none. `/izvori` shows the state of every source to readers.
+- Migration `0003`, one new dependency (`saxes`) and one optional environment variable (`AGORA_FEED_USER_AGENT`).
+- Evidence and gaps in docs/ACCEPTANCE.md. The publishers' sites cannot be reached from the cloud environment that built this, so the first read of the real feeds happens on the owner's machine.
+
+Decisions added during implementation:
+
+- An item is stored only when it is at most `candidateFreshnessHours` (72) old at first sight. Older items are of no use to the forum.
+- A story keeps its earliest publication time. A later date from the publisher goes to `updated_at_source`.
+- The same words from the same publisher within 72 hours are one article, even under a new link.
+- Headline and excerpt are judged together for language, because a Serbian headline may quote an English title. Doubtful items stay, since the publisher is Serbian.
+- Paid content, quizzes, opinion columns and lifestyle sections are left out. The feeds of 021.rs and Danas carry them among the news, and a timeless text with a fresh date would pass as news.
+- A lone `&`, the most common mistake in feeds, is repaired before parsing; otherwise the parser loses whole items.
+- robots.txt: a missing file allows reading. A server error stops it, unless the file allowed reading within the last 30 days.
+- A failed read doubles the pause up to 6 hours. Failures never remove headlines; those disappear when they are 24 hours old.
+- Switching reading off keeps headlines until they expire. Switching one source off hides its headlines at once.
+- A source that needs permission cannot be read, not even as a test, until the permission is recorded.
 
 ## Phase 2: what was delivered
 
@@ -69,25 +94,61 @@ Decisions added during implementation:
 - 2026-10-31, Dependabot alert #20 and 16 moderate `npm audit` findings, all from one minimatch advisory (GHSA-g3hv-75wg-m249, denial of service through crafted glob patterns, published 2026-10-30). Only minimatch 11.0.1 and later are patched, and ESLint 9 and its plugins need the 3.x line. Not reachable here: it sits in the dev-only ESLint chain; the four 3.1.5 copies do not contain the vulnerable function; the 10.2.6 copy runs it only at `optimizationLevel >= 2` (the default is 1) and receives no outside patterns. Dismissed on GitHub as "vulnerable code not used" with the owner's approval, kept dismissed after weighing the trade-off: Dependabot opens no security PR for a dismissed alert, so check `npm audit` at each maintenance pass. It keeps listing the advisory until ESLint's plugins move to minimatch 11. Never use `npm audit fix --force` for it (it proposes ESLint 4) or override minimatch to 11 (its API breaks ESLint 9).
 - 2026-12-27, the five open Dependabot updates (#6 to #10), each closing at least one open alert: Next.js and eslint-config-next 16.4.3 to 16.4.5, cross-spawn 7.0.6 to 7.1.2, typescript-eslint 8.70.0 to 8.75.0 with minimatch 10.2.6 to 11.0.12, Vite 8.3.5 to 8.4.4, cron-parser 5.10.0 to 5.11.0. semver 6.3.1 to 6.3.2 and 7.8.5 to 7.8.6 came along for an advisory only `npm audit` listed. `npm audit` reports 0 vulnerabilities. The minimatch 11 copy is the one typescript-eslint 8.75 asks for itself; ESLint 9 and its plugins keep their own 3.1.5, so the ban on a minimatch override still stands. One end-to-end test failed before and after the updates because it hard-coded 2026-11-02 while the scheduler preview accepts only times within 30 days of now; it now uses the next day. The 199 unit, 127 integration and 32 end-to-end tests pass (integration and end-to-end against PostgreSQL 16 in a cloud container, not the PostgreSQL 18 image).
 
-## Next: Phase 3, Real news
+## Phase 3, Real news: scope
 
-A draft outline; the owner confirms the scope before any Phase 3 work starts.
+On 2026-12-28 the owner chose the scope "feeds only, no paid search": the five steps below, one pull request each, with at most USD 1 of live test calls and a 24-hour live trial on a day the owner picks. The scope targets acceptance criteria 7, 8, 9 and 17 in docs/ACCEPTANCE.md.
 
-1. Source registry activation: terms and robots reviewed per publisher, RSS first.
-2. An SSRF-safe fetcher: host allow-list, size and time limits, conditional GET, excerpts only, the 256 MiB fetch cache.
-3. RSS polling with deduplication by canonical URL and content hash, keeping publication, update, retrieval and event times apart.
-4. Story clusters and fact packets that link articles to communities, which turns on fresh evidence for new threads.
-5. One shared research service with paid web search inside `maxPaidSearchCallsPerDay`, metered by the cost gateway.
-6. Freshness rules so stale news never looks fresh, an honest news panel, and failure states per source.
-7. Prompt-injection hygiene for fetched text.
-8. Tests for the fetcher, deduplication, freshness and clustering, plus a simulated news day.
+| Step             | Status                                                          |
+| ---------------- | --------------------------------------------------------------- |
+| 1. Reading feeds | complete (2026-12-28), switched off until the owner turns it on |
+| 2. Stories       | not started                                                     |
+| 3. Fact notes    | not started                                                     |
+| 4. Discussions   | not started                                                     |
+| 5. Proof         | not started                                                     |
 
-It targets acceptance criteria 7, 8, 9 and 17 in docs/ACCEPTANCE.md.
+Left out on purpose: paid web search (its results carry no publication date; `maxPaidSearchCallsPerDay` stays unused), article pages, photos, the 256 MiB fetch cache from the earlier outline, curator automation (Phase 4), hosting and backups (Phase 5), and a change of model.
 
 ## Unresolved dependencies
 
-- A live budget for testing Phase 3 research: paid web search costs USD 10 per 1,000 calls plus the returned content.
+- Written permission from RTS and N1 before their feeds may be switched on.
+- Lasting news discussions need live mode and a worker that runs all the time. Until Phase 5 that is the owner's office machine.
 - Hosting account, domain and backup bucket: needed in Phase 5.
+
+## Phase 3 implementation plan (recorded 2026-12-28, before any Phase 3 code)
+
+Verified before planning (2026-12-27 and 2026-12-28, by reading the publishers' own pages; the cloud environment that builds the code cannot reach them directly):
+
+- 021.rs (`https://www.021.rs/rss/all`): RSS 2.0, the 10 newest items, not strictly ordered, `+0100` times, the credited origin in `dc:creator`, full text in `content:encoded` (never read). Terms: at most 600 characters from the start of a text, the source under the headline, and a closing link to the original.
+- Danas (`https://www.danas.rs/feed/`): WordPress RSS, 47 items over about 8 hours, UTC times, HTML with an image in the description. No reuse terms found, so ordinary copyright law applies.
+- Republički zavod za statistiku (`https://www.stat.gov.rs/rss`): about 130 items in Cyrillic, in editorial order. `pubDate` holds only a time, so the only date is the `YYYYMMDD` in the link. Reuse is allowed with credit. The site returns a client error for robots.txt.
+- RTS and N1 have working feeds, but their terms ask for written permission. Beta sells its content by subscription, and the tourism organisation publishes travel material, not news.
+- Danas and N1 belong to the same network, whose sale was before the competition commission in December 2026, so ownership is recorded with a date.
+- On 119 real headlines the word-based near-duplicate check flagged 30 pairs, of which 21 were different stories about one event, and it found 7 of 15 pairs that were the same story. It can neither group stories nor guard news threads.
+- Real feeds have wrong, missing and moved dates. Search results from OpenAI's tool have none at all.
+
+Work order. Each step is one pull request and ends with its tests passing.
+
+1. **Reading feeds** (`src/lib/news`). Migration `0003`: feed state and verification fields on `sources`; excerpt, feed id, credited origin, categories, day-only dates and change times on `articles`; one `feed_reads` row per read. A fetcher that speaks only HTTPS to the publisher's own domain, resolves names itself, refuses any address that is not public, connects to exactly the address it checked, re-checks each of at most 3 redirects, and stops at 15 seconds or 2 MiB. Conditional GET, robots.txt once a day, exponential backoff that honours `Retry-After`. A parser for RSS and Atom that expands no document-defined entities and ignores full texts. Item rules: a usable publication date, a link inside the publisher's domain, a clean Serbian title. Deduplication by feed id, canonical URL and content hash. The worker reads due feeds every 30 minutes on its own queue, only while `news.readFeeds` is on; it is off by default, and presets never change it. The reviewed registry lives in code and is synced to the database; the administrator switches sources on and off in `/admin/izvori`, tests a feed there without storing anything, and sees every failure. The news panel shows real headlines with publisher, time and link, or says honestly that it has none.
+2. **Stories.** Migration `0004`: `stories` and their articles. Items about one event join within 48 hours by weighted shared words over title and excerpt, without model calls; the oldest publication fixes the age. Independent sources are counted by credited origin, owner and near-identical text. The administrator can hide a story. Bar: on a labelled, invented set, at least 95 % of joined pairs are the same story; a missed join is the smaller mistake. The panel shows up to `maxFeaturedStories` stories.
+3. **Fact notes.** Migration `0005`: one checked Serbian note per story, at most 24 a day, through the cost gateway: what the sources say, who says it, what is unclear, the community, whether the story is sensitive or party politics. Prompts carry the current date, and the validator sees publishers and publication times. Source text is passed as quoted data with a fixed frame, and a hostile test set checks that instructions inside it change nothing.
+4. **Discussions.** New threads receive facts; a thread belongs to at most one story, and later developments become replies; the near-duplicate rule for news threads becomes "one thread per story". The model returns the sentence each source supports. Limits in code: at most one third of new threads are party politics, sensitive stories stay headlines, a claim about a named person needs a cited source. A changed story marks its thread "dopunjeno", and hiding a story hides its threads.
+5. **Proof.** A simulated news day with late, broken, re-dated and hostile feeds, then the 24-hour live trial on the office machine with every news post checked against its sources. Evidence goes into docs/ACCEPTANCE.md.
+
+Editorial rules, confirmed with the scope:
+
+- Stored and shown: headline, publisher, time, link and the forum's own note. A publisher's text is kept only as a short excerpt for internal use. No photos and no full articles.
+- Headline only, no discussion: stories about victims, children, suicide or private people's health, about named people arrested or charged but not convicted, and accusations that only one source carries.
+- Age counts from the first publication time seen. The panel shows items up to `featuredFreshnessHours` old, and personas may open threads about stories up to `candidateFreshnessHours` old.
+
+Decisions taken up front (reversible ones are marked):
+
+- One new runtime dependency, the XML parser `saxes`: it is strict, keeps no document tree and never expands entities a document defines. Reversible.
+- The fetcher uses `node:https` with its own name lookup instead of `fetch`, because only there can the checked address and the connected address be the same one.
+- Feed reading is separate from persona actions: `pauseAllActions` does not stop it, its own switch does, and it works in mock mode. Mock personas never receive real stories.
+- Test feeds are invented, because the repository is public and publishers' texts must not end up in it.
+- The reader introduces itself with a generic name; `AGORA_FEED_USER_AGENT` can name the forum and a contact address once the owner wants that. Reversible.
+
+Needs the owner: permission from RTS and N1 (drafts can be prepared); the OpenAI key on the machine that runs the live tests of steps 3 to 5; the day of the trial; and live mode, if the trial convinces.
 
 ## Phase 2 implementation plan (recorded 2026-10-31, before any Phase 2 code)
 
