@@ -603,6 +603,54 @@ describe("a correction of a published text", () => {
     expect((await threadOf(threadId))?.title).toBe("Most kod Kanjiže: kuda sada?");
   });
 
+  it("leaves a sentence that stays with its source, whether it names it again or not", async () => {
+    const { storyId, first, second } = await addBridge();
+    const threadId = await openThread(storyId);
+    const revised = { body: `${DETOUR} ${CLOSED}`, citations: [cite(second, DETOUR)] };
+    expect(await revise(threadId, 1, revised)).toMatchObject({ status: "published" });
+    expect(await citedBy(threadId)).toEqual([
+      { articleId: second, sentence: DETOUR },
+      { articleId: first, sentence: CLOSED },
+    ]);
+  });
+
+  it("holds such a sentence against what the report says by now", async () => {
+    const { storyId, first } = await addBridge();
+    const threadId = await openThread(storyId);
+    const createdAt = h.clock.now();
+    const text = CLOSED.replace("14", "10");
+    await changeArticle(db, first, {
+      title: "Zatvoren most kod Kanjiže",
+      excerpt: text,
+      at: createdAt,
+    });
+    const { communityId } = h;
+    await addNote(db, {
+      storyId,
+      communityId,
+      points: [{ text, articleIds: [first] }],
+      createdAt,
+    });
+    expect(await revise(threadId, 1, { body: CLOSED, citations: [] })).toMatchObject({
+      status: "quarantined",
+      codes: ["number_not_in_sources"],
+    });
+  });
+
+  it("does not repeat what the report no longer says", async () => {
+    const { storyId, second } = await addBridge();
+    const threadId = await openThread(storyId);
+    const points = [{ text: DETOUR, articleIds: [second] }];
+    const { communityId } = h;
+    await addNote(db, { storyId, communityId, points, createdAt: h.clock.now() });
+    const revised = { body: `${DETOUR} ${CLOSED}`, citations: [cite(second, DETOUR)] };
+    expect(await revise(threadId, 1, revised)).toMatchObject({
+      status: "quarantined",
+      codes: ["outdated_sentence"],
+      report: { problems: [{ code: "outdated_sentence", detail: CLOSED }] },
+    });
+  });
+
   it("keeps the earlier citations when it brings none, as long as they still fit", async () => {
     const { storyId, first } = await addBridge();
     const threadId = await openThread(storyId);

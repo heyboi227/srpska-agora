@@ -27,6 +27,7 @@ export type PostProblemCode =
   | "citation_not_in_text"
   | "number_not_in_sources"
   | "name_not_in_sources"
+  | "outdated_sentence"
   | "no_citation"
   | "person_without_source"
   | "unknown_name"
@@ -46,6 +47,8 @@ export interface PostText {
   body: string;
   /** Sentences of the body, each with the ids of the facts that support it. */
   claims: readonly EvidencedClaim[];
+  /** Sentences that a revision keeps although none of their facts is left. */
+  outdated?: readonly string[];
 }
 
 /** What a post about news may mention besides the facts of its story. */
@@ -106,7 +109,7 @@ export function readClaims(
 
 /** Everything wrong with a post's facts that can be told without a model. */
 export function checkPost(
-  { title, body, claims }: PostText,
+  { title, body, claims, outdated = [] }: PostText,
   facts: readonly FactItem[],
   news?: NewsThread,
 ): PostProblem[] {
@@ -130,6 +133,7 @@ export function checkPost(
     add("number_not_in_sources", unknownNumbers(sentences[index] ?? "", known));
     add("name_not_in_sources", unknownNames(sentences[index] ?? "", known));
   }
+  add("outdated_sentence", outdated);
   if (!news) return problems;
 
   if (title !== undefined && citedFacts.size === 0) problems.push({ code: "no_citation" });

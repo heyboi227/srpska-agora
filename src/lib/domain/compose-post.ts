@@ -6,7 +6,7 @@ import {
   type GateInput,
   type GateReport,
 } from "@/lib/gates/publication-gate";
-import { readClaims, type NewsThread } from "@/lib/news/post-checks";
+import { findClaimedSentence, readClaims, type NewsThread } from "@/lib/news/post-checks";
 import type {
   DraftProblem,
   FactItem,
@@ -76,6 +76,21 @@ function repairRequest(
       ...(similar.length > 0 ? { similarThreadTitles: similar } : {}),
     },
   };
+}
+
+/**
+ * The earlier sources of what a revision leaves as it was and does not cite anew.
+ * A writer gets its published text without them, and no sentence may lose its source that way.
+ */
+export function keptCitations(
+  { body, citations }: PostDraft,
+  earlier: readonly QuotedCitation[],
+): QuotedCitation[] {
+  const cited = new Set(readClaims(body, citations).map(({ text }) => text));
+  return earlier.flatMap(({ source, sentence }) => {
+    const kept = findClaimedSentence(body, sentence);
+    return kept && !cited.has(kept) ? [{ source, sentence: kept }] : [];
+  });
 }
 
 /** What the gate has to know about a post besides its words. */

@@ -3,6 +3,7 @@ import { storyRecordOf } from "@/fixtures/news-posts";
 import { NOTE_CASES, NOTE_CASES_NOW } from "@/fixtures/story-notes";
 import { STANDARD_PRESET } from "@/lib/config/presets";
 import { presentFacts, translateCitations } from "@/lib/context/facts";
+import { keptCitations } from "@/lib/domain/compose-post";
 import type { Discussion } from "@/lib/domain/discussions";
 import { runFreeChecks } from "@/lib/gates/publication-gate";
 import type { NoteRow, StoryRecord } from "@/lib/news/note-state";
@@ -157,6 +158,25 @@ describe("a story as the writer gets it", () => {
     ).toEqual([
       { text: "Kola idu na Gazelu i na Adu.", evidenceIds: ["a", "b"] },
       { text: "Toga u tekstu nema.", evidenceIds: ["c"] },
+    ]);
+  });
+
+  it("what a revision leaves as it was keeps its sources, unless it names others", () => {
+    const cite = (source: string, sentence: string) => ({ source, sentence });
+    const revised = {
+      body: "Most je zatvoren zbog pukotine. Kola idu na Gazelu i na Adu. Popravka je počela.",
+      citations: [cite("d", "kola idu na gazelu i na adu")],
+    };
+    expect(
+      keptCitations(revised, [
+        cite("a", "Most je zatvoren zbog pukotine."),
+        cite("b", "Most je zatvoren zbog pukotine."),
+        cite("b", "Kola idu na Gazelu i na Adu."),
+        cite("c", "Popravka traje 14 dana."),
+      ]),
+    ).toEqual([
+      cite("a", "Most je zatvoren zbog pukotine."),
+      cite("b", "Most je zatvoren zbog pukotine."),
     ]);
   });
 });
