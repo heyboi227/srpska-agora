@@ -207,7 +207,7 @@ export async function summarizeThread(
           description: clip(thread.communityDescription, CONTEXT_LIMITS.community),
         },
         threadTitle: thread.title,
-        threadBody: clip(thread.body.replace(/s+/g, " ").trim(), CONTEXT_LIMITS.threadBody),
+        threadBody: clip(thread.body.replace(/\s+/g, " ").trim(), CONTEXT_LIMITS.threadBody),
         threadSummary: previous ? clip(previous.body, CONTEXT_LIMITS.summary) : undefined,
         recentComments: recent.map((row) => ({
           author: row.author,
