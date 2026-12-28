@@ -34,6 +34,7 @@
     "eval:serbian": "tsx scripts/eval-serbian.ts",
     "eval:notes": "tsx scripts/eval-notes.ts",
     "eval:posts": "tsx scripts/eval-posts.ts",
+    "trial:report": "tsx scripts/trial-report.ts",
     "sim:48h": "tsx scripts/simulate.ts 48h",
     "sim:news": "tsx scripts/simulate.ts news",
     "verify": "npm run typecheck && npm run lint && npm run format && npm run test && npm run build"

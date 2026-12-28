@@ -24,3 +24,6 @@ eval-reports/
 
 # Simulation reports
 sim-reports/
+
+# Reports on live trials. They hold publishers' texts, so they must never be committed.
+trial-reports/

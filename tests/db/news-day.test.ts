@@ -1,5 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { ACCUSATIONS } from "@/fixtures/news-day";
+import { loadTrial, type TrialRecord } from "@/lib/eval/trial";
+import { trialReport } from "@/lib/eval/trial-report";
 import {
   buildReport,
   newsDayScenario,
@@ -13,13 +15,15 @@ import { testDb } from "./helpers";
 /**
  * Forty simulated hours with invented publishers, run once. The first test asks
  * whether the forum kept its promises. Others spoil what came out of the day, each
- * in one way, because a check that never fails proves nothing.
+ * in one way, because a check that never fails proves nothing. The last ones hold
+ * the report on a live trial against the same day.
  */
 
 const HOUR = 3_600_000;
 
 let report: SimulationReport;
 let facts: NewsFacts;
+let trial: TrialRecord;
 
 beforeAll(async () => {
   const db = testDb();
@@ -34,6 +38,7 @@ beforeAll(async () => {
     workerOutage: record.outageWindow,
     limits: scenario.config.personas,
   });
+  trial = await loadTrial(db, { from: scenario.start, to: record.end, isRunning: false });
 }, 5 * 60_000);
 
 const later = (date: Date, hours: number) => new Date(date.getTime() + hours * HOUR);
@@ -353,5 +358,89 @@ describe("the day notices", () => {
       ({ status }) => status === "fail",
     );
     expect(failed.map(({ id }) => id)).toContain(check);
+  });
+});
+
+describe("the report on a live trial", () => {
+  const time = (at: Date) => at.toISOString();
+
+  it("holds every text that readers got, each with its own sources", () => {
+    const sourcesOf = new Map(
+      trial.stories.map(({ id, sources }) => [
+        id,
+        new Map(sources.map((source) => [source.letter, source.id])),
+      ]),
+    );
+    const found = trial.stories.flatMap(({ id, published }) =>
+      published.map(({ kind, at, paragraphs, sources }) => {
+        const letters = [
+          ...sources,
+          ...paragraphs.flat().flatMap((passage) => passage.sources),
+        ];
+        const named = new Set(letters.map((letter) => sourcesOf.get(id)?.get(letter)));
+        return [id, kind, time(at), ...[...named].sort()].join(" ");
+      }),
+    );
+    const published = [
+      ...facts.notes
+        .filter(({ status }) => status === "published")
+        .map(({ storyId, createdAt, points }) =>
+          [
+            storyId,
+            "note",
+            time(createdAt),
+            ...[...new Set(points.flatMap(({ articleIds }) => articleIds))].sort(),
+          ].join(" "),
+        ),
+      ...facts.threads.flatMap(({ storyId, texts }) =>
+        texts.map(({ kind, createdAt, citations }) => {
+          const named = new Set(citations.map(({ articleId }) => articleId));
+          return [storyId, kind, time(createdAt), ...[...named].sort()].join(" ");
+        }),
+      ),
+    ];
+    expect(found.sort()).toEqual(published.sort());
+  });
+
+  it("holds the stopped drafts, and the stories that were left a headline", () => {
+    const stopped = trial.stories.flatMap((story) => story.stopped);
+    const byKind = Map.groupBy(stopped, ({ kind }) => kind);
+    const discussed = new Set(facts.threads.map(({ id }) => id));
+    expect(byKind.get("write_note")).toHaveLength(
+      facts.notes.filter(({ status }) => status === "rejected").length,
+    );
+    expect(byKind.get("reply")).toHaveLength(
+      facts.lostReplies.filter(
+        ({ threadId, wasStopped }) => wasStopped && discussed.has(threadId ?? ""),
+      ).length,
+    );
+    expect(stopped.filter(({ codes, text }) => codes.length === 0 || text === "")).toEqual([]);
+    expect(trial.headlines).toHaveLength(
+      facts.notes.filter(({ status }) => status === "headline_only").length,
+    );
+  });
+
+  it("points at a number that the sources have corrected since", () => {
+    const old = facts.record.acts.corrected?.number;
+    const story = trial.stories.find(({ sources }) =>
+      sources.some(({ changedAt }) => changedAt !== null),
+    );
+    expect(story?.published.flatMap(({ doubts }) => doubts)).toContain(old);
+  });
+
+  it("shows how the forum ran", () => {
+    const outage = facts.workerOutage!;
+    expect(trial.longestSilence.from.getTime()).toBeLessThanOrEqual(outage.from.getTime());
+    expect(trial.longestSilence.to.getTime()).toBeGreaterThanOrEqual(outage.to.getTime());
+    const reads = trial.reading.reduce((sum, item) => sum + item.reads, 0);
+    expect(reads).toBe(facts.reads.length);
+    expect(trial.costs.map(({ kind }) => kind)).toEqual(
+      expect.arrayContaining(["write_note", "create_thread", "reply"]),
+    );
+  });
+
+  it("can be written down, with nothing in it that acts as markup", () => {
+    const written = trialReport(trial, "http://localhost:3000");
+    expect(written).not.toMatch(/undefined|NaN|\[object|(?<!\\)<(?!https?:)/);
   });
 });
