@@ -331,26 +331,32 @@ describe("what may belong to a story that is discussed", () => {
   });
 });
 
-describe("what became of the replies planned in a thread", () => {
-  it("is counted for one day: those that readers got and those that were stopped", async () => {
-    const plan = async (outcome: "published" | "quarantined" | "skipped" | "failed") => {
-      const { decisionId } = await h.plan("reply", {
-        threadId: h.threadId,
-        targetType: "thread",
-        targetId: h.threadId,
-      });
+describe("what became of the attempts of the day", () => {
+  const tryAll = async (kind: "reply" | "revision", targetId: string) => {
+    const outcomes = ["published", "quarantined", "skipped", "failed", "quarantined"] as const;
+    for (const outcome of outcomes) {
+      const { decisionId } = await h.plan(kind, { threadId: h.threadId, targetId });
       await db
         .update(schedulerDecisions)
         .set({ outcome })
         .where(eq(schedulerDecisions.id, decisionId));
-    };
-    for (const outcome of ["published", "quarantined", "skipped", "failed", "quarantined"]) {
-      await plan(outcome as Parameters<typeof plan>[0]);
     }
+  };
+
+  it("counts the replies in a thread that readers got and those that were stopped", async () => {
+    await tryAll("reply", h.threadId);
     const counted = async () => (await snapshot()).repliesToday.get(h.threadId);
     expect(await counted()).toEqual({ published: 1, stopped: 2 });
     h.clock.advance(24 * HOUR);
     expect(await counted()).toBeUndefined();
+  });
+
+  it("counts the revisions of a comment that failed or were stopped", async () => {
+    await tryAll("revision", h.commentId);
+    const counted = async () => [...(await snapshot()).failuresToday];
+    expect(await counted()).toEqual([[`revision:${h.commentId}`, 3]]);
+    h.clock.advance(24 * HOUR);
+    expect(await counted()).toEqual([]);
   });
 });
 

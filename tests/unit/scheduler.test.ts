@@ -455,6 +455,11 @@ describe("eligibility", () => {
     );
     s.queuedRevisionTargets.add("m");
     expect(revisionReason(s, persona("A"), mine)).toBe("revision_in_flight");
+    s.queuedRevisionTargets.clear();
+    s.failuresToday.set("revision:m", 1);
+    expect(revisionReason(s, persona("A"), mine)).toBeNull();
+    s.failuresToday.set("revision:m", 2);
+    expect(revisionReason(s, persona("A"), mine)).toBe("revision_failed_today");
 
     const target = { id: "x", authorPersonaId: "B", communityId: "c1" };
     expect(voteReason(s, persona("A"), target)).toBeNull();

@@ -112,7 +112,7 @@ export interface SchedulerSnapshot extends NewsSnapshot {
   queuedSummaryThreads: Set<string>;
   queuedNoteStories: Set<string>;
   queuedThreadStories: Set<string>;
-  /** `${kind}:${storyId}` -> notes and threads about the story that came to nothing. */
+  /** `${kind}:${targetId}` -> notes and threads about a story, and revisions of a text, that came to nothing. */
   failuresToday: Map<string, number>;
   /** By thread, what became of the replies planned today. */
   repliesToday: Map<string, { published: number; stopped: number }>;
@@ -500,9 +500,10 @@ export async function loadSnapshot(
       if (d.kind === "note") snap.queuedNoteStories.add(d.targetId);
       if (d.kind === "thread") snap.queuedThreadStories.add(d.targetId);
     }
-    // A note that was stopped is not tried again on the same texts; a thread may be.
+    // A note that was stopped is not tried again on the same texts; a thread or a revision may be.
     const isFailure =
-      d.outcome === "failed" || (d.kind === "thread" && d.outcome === "quarantined");
+      d.outcome === "failed" ||
+      (d.outcome === "quarantined" && (d.kind === "thread" || d.kind === "revision"));
     if (isFailure && d.targetId && d.createdAt >= dayStart) {
       bump(snap.failuresToday, `${d.kind}:${d.targetId}`);
     }

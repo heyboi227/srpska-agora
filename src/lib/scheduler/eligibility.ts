@@ -11,7 +11,7 @@ import {
   type SnapshotThread,
 } from "./snapshot";
 import {
-  MAX_FAILURES_PER_STORY,
+  MAX_FAILURES_PER_TARGET,
   MAX_REVISION_NUMBER,
   MIN_STOPPED_REPLIES,
   ONE_NOTE_KEPT_IN,
@@ -37,6 +37,7 @@ export type IneligibleReason =
   | "not_author"
   | "revision_limit"
   | "revision_in_flight"
+  | "revision_failed_today"
   | "own_content"
   | "already_voted"
   | "summary_in_flight"
@@ -220,6 +221,7 @@ export function revisionReason(
   if (comment.authorPersonaId !== persona.id) return "not_author";
   if (comment.revision >= MAX_REVISION_NUMBER) return "revision_limit";
   if (snap.queuedRevisionTargets.has(comment.id)) return "revision_in_flight";
+  if (hasFailedToday(snap, "revision", comment.id)) return "revision_failed_today";
   return null;
 }
 
@@ -258,5 +260,5 @@ export function noteReason(
     : null;
 }
 
-const hasFailedToday = (snap: SchedulerSnapshot, kind: ActionKind, storyId: string) =>
-  (snap.failuresToday.get(`${kind}:${storyId}`) ?? 0) >= MAX_FAILURES_PER_STORY;
+const hasFailedToday = (snap: SchedulerSnapshot, kind: ActionKind, targetId: string) =>
+  (snap.failuresToday.get(`${kind}:${targetId}`) ?? 0) >= MAX_FAILURES_PER_TARGET;

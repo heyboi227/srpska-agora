@@ -21,8 +21,8 @@ export const NEGATIVE_VOTE_CHANCE = 0.15;
 /** A comment is revised at most this many times by the scheduler. */
 export const MAX_REVISION_NUMBER = 3;
 
-/** After this many failed notes or threads about one story in a day, the next story gets its turn. */
-export const MAX_FAILURES_PER_STORY = 2;
+/** After so many failed attempts in a day at a story's note, its thread or one revision, others get their turn. */
+export const MAX_FAILURES_PER_TARGET = 2;
 
 /**
  * A thread where so many replies were stopped today, and no fewer than were
