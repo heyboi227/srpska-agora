@@ -142,10 +142,11 @@ function understand(
     policy: source.fetchPolicy,
     now,
   });
-  if (prepared.items.length === 0 && prepared.rejected > 0) {
+  const { rejected, reasons, seen } = prepared;
+  if (prepared.items.length === 0 && rejected > 0) {
     throw new FeedError(
-      "no_usable_items",
-      `none of ${prepared.seen} items is usable: ${JSON.stringify(prepared.reasons)}`,
+      (reasons.bad_encoding ?? 0) * 2 > rejected ? "bad_encoding" : "no_usable_items",
+      `none of ${seen} items is usable: ${JSON.stringify(reasons)}`,
     );
   }
   return { feed, prepared };

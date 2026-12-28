@@ -361,6 +361,14 @@ describe("failures", () => {
     ["not_a_feed", "<!DOCTYPE html><html><body>Održavanje</body></html>"],
     ["empty_feed", rssFeed([])],
     ["no_usable_items", rssFeed([entry({ pubDate: "nekad" })])],
+    [
+      "bad_encoding",
+      rssFeed([
+        entry({ title: "Óãàøåí ïîæàð ó ñêëàäèøòó" }),
+        entry({ title: "Îòâîðåí ìîñò êîä Êàœèæå", link: "/b", guid: "b" }),
+        entry({ pubDate: "nekad", link: "/c", guid: "c" }),
+      ]),
+    ],
   ])("reports %s and stores nothing", async (code, body) => {
     await enabledSource();
     site.feed(body, { etag: '"bad"' });

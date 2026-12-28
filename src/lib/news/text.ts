@@ -56,9 +56,16 @@ const NAMED_ENTITIES = new Map<string, string>([
 
 const windows1252 = new TextDecoder("windows-1252");
 
+/**
+ * The numbers 128 to 159 stand for no character in Unicode. Browsers read them
+ * as windows-1252, because that is what authors mean by them.
+ */
+export const toWindowsCharacters = (text: string): string =>
+  text.replace(/[\u0080-\u009F]/g, (char) =>
+    windows1252.decode(Uint8Array.of(char.charCodeAt(0))),
+  );
+
 function decodeCodePoint(value: number): string {
-  // HTML reads 128 to 159 as Windows-1252, because that is what authors meant.
-  if (value >= 0x80 && value <= 0x9f) return windows1252.decode(Uint8Array.of(value));
   const valid = value > 0 && value <= 0x10ffff && !(value >= 0xd800 && value <= 0xdfff);
   return valid ? String.fromCodePoint(value) : "\uFFFD";
 }
@@ -122,13 +129,13 @@ export function stripTags(html: string): string {
 const INVISIBLE =
   /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u00AD\u061C\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF\uFFF9-\uFFFB]/g;
 
+/** Everything that a fragment of HTML says, sign for sign. */
+export const extractText = (html: string): string =>
+  toWindowsCharacters(decodeEntities(stripTags(html)));
+
 /** One line of plain text, in composed Unicode, with single spaces. */
 export function toPlainText(html: string): string {
-  return decodeEntities(stripTags(html))
-    .replace(INVISIBLE, "")
-    .normalize("NFC")
-    .replace(/\s+/g, " ")
-    .trim();
+  return extractText(html).replace(INVISIBLE, "").normalize("NFC").replace(/\s+/g, " ").trim();
 }
 
 /** WordPress adds this sentence to every excerpt; it is not part of the text. */
