@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { upsertAdminAccount } from "@/lib/auth/login";
 import { getPreset } from "@/lib/config/presets";
@@ -20,12 +19,14 @@ import { castVote } from "@/lib/domain/votes";
 import { getEnv } from "@/lib/env";
 import { COMMUNITY_FIXTURES } from "@/fixtures/communities";
 import { PERSONA_FIXTURES } from "@/fixtures/personas";
-import { SOURCE_FIXTURES } from "@/fixtures/sources";
+import { DEMO_SOURCE } from "@/fixtures/sources";
 import {
   REJECTED_DRAFT_FIXTURES,
   THREAD_FIXTURES,
   type FixtureCitation,
 } from "@/fixtures/threads";
+import { hashContent } from "@/lib/news/items";
+import { syncSourceRegistry } from "@/lib/news/registry";
 import { createProviders } from "@/lib/providers";
 import { belgradeHour } from "@/lib/time";
 
@@ -113,67 +114,58 @@ async function ensureAdmin(db: Db, log: Log): Promise<void> {
   }
 }
 
+/** The reviewed publishers, all switched off, and the fictional one with its articles. */
 async function ensureSources(
   db: Db,
   now: Date,
   counters: Counters,
 ): Promise<Map<string, string>> {
+  counters.sources += (await syncSourceRegistry(db, now)).added;
+
+  const { articles: fixtures, ...demo } = DEMO_SOURCE;
+  const added = await db
+    .insert(sources)
+    .values({
+      ...demo,
+      accessKind: "fixture",
+      fetchPolicy: { intervalMinutes: 30, maxItemsPerFetch: 50, storeExcerptsOnly: true },
+      isEnabled: false,
+      isFixture: true,
+    })
+    .onConflictDoNothing({ target: sources.slug })
+    .returning({ id: sources.id });
+  counters.sources += added.length;
+  const [source] = await db.select().from(sources).where(eq(sources.slug, demo.slug)).limit(1);
+  if (!source) throw new Error(`Source ${demo.slug} could not be created.`);
+
   const articleIdByKey = new Map<string, string>();
-  for (const fixture of SOURCE_FIXTURES) {
-    let sourceRow = (
-      await db.select().from(sources).where(eq(sources.slug, fixture.slug)).limit(1)
+  for (const article of fixtures) {
+    let row = (
+      await db
+        .select()
+        .from(articles)
+        .where(eq(articles.canonicalUrl, article.canonicalUrl))
+        .limit(1)
     )[0];
-    if (!sourceRow) {
-      [sourceRow] = await db
-        .insert(sources)
+    if (!row) {
+      const publishedAt = new Date(now.getTime() - article.publishedDaysAgo * DAY);
+      [row] = await db
+        .insert(articles)
         .values({
-          slug: fixture.slug,
-          publisherName: fixture.publisherName,
-          websiteUrl: fixture.websiteUrl,
-          feedUrl: fixture.feedUrl,
-          accessKind: fixture.accessKind,
-          category: fixture.category,
-          language: fixture.language,
-          ownershipGroup: fixture.ownershipGroup,
-          fetchPolicy: { intervalMinutes: 30, maxItemsPerFetch: 50, storeExcerptsOnly: true },
-          isEnabled: fixture.isEnabled,
-          isFixture: fixture.isFixture,
-          accessNotes: fixture.accessNotes,
+          sourceId: source.id,
+          canonicalUrl: article.canonicalUrl,
+          title: article.title,
+          summary: article.summary,
+          language: demo.language,
+          publishedAt,
+          retrievedAt: publishedAt,
+          isFixture: true,
+          contentHash: hashContent(article.title, article.summary),
         })
         .returning();
-      counters.sources += 1;
+      counters.articles += 1;
     }
-    if (!sourceRow) throw new Error(`Source ${fixture.slug} could not be created.`);
-    for (const article of fixture.articles) {
-      let row = (
-        await db
-          .select()
-          .from(articles)
-          .where(eq(articles.canonicalUrl, article.canonicalUrl))
-          .limit(1)
-      )[0];
-      if (!row) {
-        const publishedAt = new Date(now.getTime() - article.publishedDaysAgo * DAY);
-        [row] = await db
-          .insert(articles)
-          .values({
-            sourceId: sourceRow.id,
-            canonicalUrl: article.canonicalUrl,
-            title: article.title,
-            summary: article.summary,
-            language: fixture.language,
-            publishedAt,
-            retrievedAt: publishedAt,
-            isFixture: true,
-            contentHash: createHash("sha256")
-              .update(`${article.title}\n${article.summary}`)
-              .digest("hex"),
-          })
-          .returning();
-        counters.articles += 1;
-      }
-      if (row) articleIdByKey.set(article.key, row.id);
-    }
+    if (row) articleIdByKey.set(article.key, row.id);
   }
   return articleIdByKey;
 }

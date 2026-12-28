@@ -41,9 +41,13 @@ describe("cronMatches (Belgrade time)", () => {
     expect(minutes).toHaveLength(1440);
     const count = (cron: string): number => minutes.filter((m) => cronMatches(cron, m)).length;
     for (const entry of CLEANUP_SCHEDULE) {
-      const expected = { "10 3 * * *": 1, "5 * * * *": 24, "20 3 * * *": 1, "30 3 * * *": 1 }[
-        entry.cron
-      ];
+      const expected = {
+        "10 3 * * *": 1,
+        "5 * * * *": 24,
+        "20 3 * * *": 1,
+        "30 3 * * *": 1,
+        "40 3 * * *": 1,
+      }[entry.cron];
       expect(count(entry.cron)).toBe(expected ?? 144);
     }
   });

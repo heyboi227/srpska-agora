@@ -21,6 +21,7 @@ export const APP_TABLES = [
   "personas",
   "communities",
   "articles",
+  "feed_reads",
   "sources",
   "sessions",
   "login_attempts",

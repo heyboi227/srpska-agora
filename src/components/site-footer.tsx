@@ -12,7 +12,7 @@ export function SiteFooter({ mode }: { mode: "mock" | "live" }) {
           <Link href="/o-forumu">Kako forum radi</Link>
           <Link href="/izvori">Odakle dolaze vesti</Link>
           <span>
-            Režim rada: {mode === "mock" ? "demonstracija (bez spoljnih servisa)" : "uživo"}
+            Režim rada: {mode === "mock" ? "demonstracija (bez jezičkog modela)" : "uživo"}
           </span>
         </div>
       </div>

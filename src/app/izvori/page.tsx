@@ -1,58 +1,75 @@
 import type { Metadata } from "next";
 import { Badge } from "@/components/ui/badge";
+import { getActiveConfig } from "@/lib/config/service";
 import { getDb } from "@/lib/db/client";
-import { getResearchStatus, listSources } from "@/lib/queries/sources";
-import { formatBelgradeDateTime } from "@/lib/time";
+import { explainFeedError, obstacleLabel } from "@/lib/news/explain";
+import { newsNotice, type NewsState } from "@/lib/news/panel";
+import { readingObstacle } from "@/lib/news/registry";
+import { getNewsOverview, listSources, type SourceListItem } from "@/lib/queries/sources";
+import { formatBelgradeDate, formatBelgradeDateTime } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Izvori" };
 
 const ACCESS_LABEL: Record<string, string> = {
   rss: "RSS kanal",
-  api: "API",
+  api: "agencijski servis",
   html: "veb stranica",
   fixture: "fikstura (izmišljeno)",
 };
 
+/** Where this page can say more than the panel on the home page. */
+const NOTICE_HERE: Partial<Record<NewsState, string>> = {
+  demo: "Nijedan stvarni izvor nije uključen, pa se vesti ne čitaju. Izvori ispod su provereni, a uključuje ih administrator.",
+  failing: "Uključeni izvori još nisu uspešno pročitani. Razlog piše ispod, uz svaki izvor.",
+};
+
 export default async function SourcesPage() {
   const db = getDb();
-  const [sources, status] = await Promise.all([listSources(db), getResearchStatus(db)]);
+  const config = await getActiveConfig(db);
+  const [sources, news] = await Promise.all([
+    listSources(db),
+    getNewsOverview(db, config, { now: new Date(), limit: 1 }),
+  ]);
+  const { state, status } = news;
+  const notice = NOTICE_HERE[state] ?? newsNotice(state, config.news.featuredFreshnessHours);
 
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6">
       <header>
         <h1 className="text-2xl font-semibold">Odakle dolaze vesti</h1>
         <p className="mt-2 max-w-3xl text-text-muted">
-          Sagovornici ne pretražuju internet svaki za sebe. Jedna zajednička služba za
-          istraživanje čita registrovane izvore, grupiše vesti o istom događaju, zapisuje datum
-          objave i pravi kratke činjenične beleške koje sagovornici citiraju. Forum čuva
-          linkove, metapodatke i kratke izvode, nikad cele članke.
+          Sagovornici ne pretražuju internet. Jedna zajednička služba čita kanale koje sami
+          izdavači objavljuju i beleži kada je šta objavljeno. Forum prikazuje naslov, izvor,
+          vreme i vezu ka tekstu na sajtu izdavača. Za sopstvenu upotrebu čuva i kratak početak
+          teksta, a nikad ceo članak ni fotografije. Starost vesti računa se od prve objave: kad
+          izdavač staroj vesti promeni datum, ona ovde ne postaje nova.
         </p>
       </header>
 
       <section className="rounded-lg border border-border bg-surface p-4 text-sm">
         <h2 className="font-semibold">Trenutno stanje</h2>
-        <dl className="mt-2 grid gap-1 sm:grid-cols-[200px_1fr]">
-          <dt className="text-text-muted">Aktivni stvarni izvori</dt>
+        <dl className="mt-2 grid gap-1 sm:grid-cols-[240px_1fr]">
+          <dt className="text-text-muted">Čitanje izvora</dt>
+          <dd>{status.readFeeds ? "uključeno" : "isključeno"}</dd>
+          <dt className="text-text-muted">Uključeni stvarni izvori</dt>
           <dd>{status.enabledSources}</dd>
-          <dt className="text-text-muted">Poslednje uspešno istraživanje</dt>
+          <dt className="text-text-muted">Njihovo poslednje uspešno čitanje</dt>
           <dd>
-            {status.lastSuccessfulFetchAt
-              ? formatBelgradeDateTime(status.lastSuccessfulFetchAt)
-              : "još nije pokrenuto"}
+            {status.lastSuccessAt
+              ? formatBelgradeDateTime(status.lastSuccessAt)
+              : "još nijedno"}
           </dd>
           <dt className="text-text-muted">Sadržaj vesti</dt>
           <dd>
-            {status.fixtureOnly
+            {state === "demo"
               ? "samo demonstracioni podaci (fiksture)"
-              : "stvarni članci sa registrovanih izvora"}
+              : "stvarni naslovi sa uključenih izvora"}
           </dd>
         </dl>
-        {!status.configured && (
+        {notice && (
           <p className="mt-3 rounded-md border border-warn/40 bg-surface-muted px-3 py-2">
-            Nijedan stvarni izvor nije uključen. Kandidati ispod su zabeleženi bez provere
-            kanala i uslova korišćenja; provera je deo sledeće faze razvoja. Ništa što ovde piše
-            ne zamenjuje stvarne vesti.
+            {notice}
           </p>
         )}
       </section>
@@ -61,42 +78,74 @@ export default async function SourcesPage() {
         <h2 className="text-lg font-semibold">Registar izvora</h2>
         <ul className="flex flex-col gap-3">
           {sources.map((source) => (
-            <li
-              key={source.id}
-              className="rounded-lg border border-border bg-surface p-4 text-sm"
-            >
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="font-semibold">{source.publisherName}</h3>
-                <Badge variant={source.isEnabled ? "ok" : "default"}>
-                  {source.isEnabled ? "uključen" : "isključen"}
-                </Badge>
-                {source.isFixture && <Badge variant="warn">fikstura</Badge>}
-                <Badge>{ACCESS_LABEL[source.accessKind] ?? source.accessKind}</Badge>
-                <Badge>{source.category}</Badge>
-              </div>
-              <p className="mt-1 text-text-muted">
-                <a href={source.websiteUrl} rel="noopener noreferrer nofollow" target="_blank">
-                  {source.websiteUrl}
-                </a>
-                {source.ownershipGroup && <span> · {source.ownershipGroup}</span>}
-                {source.feedUrl ? (
-                  <span> · kanal: {source.feedUrl}</span>
-                ) : (
-                  <span> · kanal nije verifikovan</span>
-                )}
-              </p>
-              <p className="mt-2">{source.accessNotes}</p>
-              <p className="mt-2 text-xs text-text-muted">
-                Članaka: {source.articleCount} · Poslednji uspeh:{" "}
-                {source.lastSuccessfulFetchAt
-                  ? formatBelgradeDateTime(source.lastSuccessfulFetchAt)
-                  : "nikad"}
-                {source.lastError && <span> · Poslednja greška: {source.lastError}</span>}
-              </p>
-            </li>
+            <SourceEntry key={source.id} source={source} />
           ))}
         </ul>
       </section>
     </div>
+  );
+}
+
+function SourceEntry({ source }: { source: SourceListItem }) {
+  const obstacle = readingObstacle(source);
+  return (
+    <li className="rounded-lg border border-border bg-surface p-4 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="font-semibold">{source.publisherName}</h3>
+        <Badge variant={source.isEnabled ? "ok" : "default"}>
+          {source.isEnabled ? "uključen" : "isključen"}
+        </Badge>
+        {source.isFixture ? (
+          <Badge variant="warn">fikstura</Badge>
+        ) : (
+          obstacle && <Badge variant="warn">{obstacleLabel(obstacle)}</Badge>
+        )}
+        <Badge>{ACCESS_LABEL[source.accessKind] ?? source.accessKind}</Badge>
+        <Badge>{source.category}</Badge>
+      </div>
+      <p className="mt-1 break-words text-text-muted">
+        <a href={source.websiteUrl} rel="noopener noreferrer nofollow" target="_blank">
+          {source.websiteUrl}
+        </a>
+        {source.ownershipGroup && <span> · {source.ownershipGroup}</span>}
+        {source.feedUrl && (
+          <>
+            {" · "}
+            <a href={source.feedUrl} rel="noopener noreferrer nofollow" target="_blank">
+              kanal
+            </a>
+          </>
+        )}
+        {source.termsUrl && (
+          <>
+            {" · "}
+            <a href={source.termsUrl} rel="noopener noreferrer nofollow" target="_blank">
+              uslovi korišćenja
+            </a>
+          </>
+        )}
+      </p>
+      <p className="mt-2">{source.accessNotes}</p>
+      <p className="mt-2 text-xs text-text-muted">
+        Članaka: {source.articleCount}
+        {!source.isFixture && (
+          <>
+            {" "}
+            · Poslednje uspešno čitanje:{" "}
+            {source.lastSuccessfulFetchAt
+              ? formatBelgradeDateTime(source.lastSuccessfulFetchAt)
+              : "nikad"}
+          </>
+        )}
+        {source.verifiedAt && (
+          <> · Provereno: {formatBelgradeDate(new Date(`${source.verifiedAt}T12:00:00Z`))}</>
+        )}
+      </p>
+      {source.isEnabled && source.lastErrorCode && (
+        <p className="mt-2 text-xs text-danger">
+          Poslednji pokušaj nije uspeo: {explainFeedError(source.lastErrorCode)}
+        </p>
+      )}
+    </li>
   );
 }

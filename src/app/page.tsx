@@ -3,13 +3,15 @@ import { FeedTabs } from "@/components/feed-tabs";
 import { NewsPanel } from "@/components/news-panel";
 import { DISCLOSURE } from "@/components/site-footer";
 import { ThreadList } from "@/components/thread-list";
+import { getActiveConfig } from "@/lib/config/service";
 import { getDb } from "@/lib/db/client";
-import { getResearchStatus, listLatestArticles } from "@/lib/queries/sources";
+import { getNewsOverview } from "@/lib/queries/sources";
 import { listFocusThreads, listThreads, type FeedSort } from "@/lib/queries/threads";
 
 export const dynamic = "force-dynamic";
 
 const SORTS = new Set(["fokus", "novo", "aktivno", "najbolje"]);
+const NEWS_ITEMS = 5;
 
 export default async function HomePage(props: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
@@ -21,13 +23,14 @@ export default async function HomePage(props: {
       : "fokus";
   const cursor = typeof searchParams.cursor === "string" ? searchParams.cursor : null;
   const db = getDb();
+  const config = await getActiveConfig(db);
+  const now = new Date();
 
-  const [feed, news, status] = await Promise.all([
+  const [feed, news] = await Promise.all([
     sortParam === "fokus"
       ? listFocusThreads(db).then((items) => ({ items, nextCursor: null }))
       : listThreads(db, { sort: sortParam as FeedSort, cursor }),
-    listLatestArticles(db, 5),
-    getResearchStatus(db),
+    getNewsOverview(db, config, { now, limit: NEWS_ITEMS }),
   ]);
 
   const nextHref = feed.nextCursor
@@ -52,7 +55,7 @@ export default async function HomePage(props: {
         />
       </section>
       <aside className="flex flex-col gap-4">
-        <NewsPanel items={news} status={status} />
+        <NewsPanel news={news} freshnessHours={config.news.featuredFreshnessHours} now={now} />
       </aside>
     </div>
   );

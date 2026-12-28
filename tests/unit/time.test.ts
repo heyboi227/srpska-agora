@@ -5,6 +5,7 @@ import {
   belgradeDayStart,
   belgradeNextDayStart,
   belgradeParts,
+  belgradeWallTime,
   isNightHour,
   utcDayStart,
   utcMonthStart,
@@ -51,6 +52,23 @@ describe("Belgrade time helpers", () => {
     expect(iso(start)).toBe("2026-10-24T22:00:00.000Z");
     expect(iso(next)).toBe("2026-10-25T23:00:00.000Z");
     expect(hours(start, next)).toBe(25);
+  });
+});
+
+describe("belgradeWallTime", () => {
+  it("reads a Belgrade clock in winter and in summer", () => {
+    expect(belgradeWallTime(2026, 12, 28, 10, 30, 15)).toEqual(
+      new Date("2026-12-28T09:30:15Z"),
+    );
+    expect(belgradeWallTime(2026, 7, 1, 10, 30)).toEqual(new Date("2026-07-01T08:30:00Z"));
+    expect(belgradeWallTime(2026, 7, 1)).toEqual(new Date("2026-06-30T22:00:00Z"));
+  });
+
+  it("moves the skipped spring hour forward and takes the first of the repeated ones", () => {
+    // On 2026-03-29 the clock jumps from 02:00 to 03:00, so 02:30 reads as 03:30.
+    expect(belgradeWallTime(2026, 3, 29, 2, 30)).toEqual(new Date("2026-03-29T01:30:00Z"));
+    // On 2026-10-25 the hour from 02:00 to 03:00 happens twice.
+    expect(belgradeWallTime(2026, 10, 25, 2, 30)).toEqual(new Date("2026-10-25T00:30:00Z"));
   });
 });
 

@@ -120,6 +120,30 @@ function belgradeMidnight(year: number, month: number, day: number): Date {
   throw new Error(`No Belgrade midnight found for ${year}-${month}-${day}`);
 }
 
+/**
+ * The UTC instant of a Belgrade wall-clock time. An hour that the spring change
+ * skips moves forward; an hour that the autumn change repeats means its first pass.
+ */
+export function belgradeWallTime(
+  year: number,
+  month: number,
+  day: number,
+  hour = 0,
+  minute = 0,
+  second = 0,
+): Date {
+  const wall = Date.UTC(year, month - 1, day, hour, minute, second);
+  // Belgrade is UTC+1 in winter and UTC+2 in summer; the summer reading is the earlier one.
+  for (const offsetHours of [2, 1]) {
+    const candidate = new Date(wall - offsetHours * 3_600_000);
+    const p = belgradeParts(candidate);
+    if (Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, second) === wall) {
+      return candidate;
+    }
+  }
+  return new Date(wall - 3_600_000);
+}
+
 /** 00:00 Belgrade time on the Belgrade day containing `date`. */
 export function belgradeDayStart(date: Date): Date {
   const { year, month, day } = belgradeParts(date);

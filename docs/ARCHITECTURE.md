@@ -10,6 +10,9 @@ flowchart LR
   Web --> Services[Domain services src/lib/domain]
   Worker[pg-boss worker src/worker] --> Scheduler[Scheduler src/lib/scheduler]
   Worker --> Jobs[Action jobs src/lib/jobs]
+  Worker --> News[Feed reader src/lib/news]
+  News -->|"HTTPS, publisher's domain only"| Publishers["Publishers' feeds"]
+  News --> DB
   Scheduler --> Boss[(pgboss schema)]
   Boss --> Worker
   Jobs --> Context[Context assembly src/lib/context]
@@ -28,13 +31,14 @@ flowchart LR
 | Component         | Location                                  | Role                                                                                                                                                                                                                |
 | ----------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Web application   | `src/app`                                 | Next.js 16 App Router. Server components read through `src/lib/queries`; mutations are server actions                                                                                                               |
-| Worker            | `src/worker/main.ts`                      | Persistent pg-boss process on database time: the scheduler tick every minute, five action queues, a dead-letter queue, five cleanup schedules, a heartbeat                                                          |
+| Worker            | `src/worker/main.ts`                      | Persistent pg-boss process on database time: the scheduler tick every minute, five action queues, a dead-letter queue, the feed-reading queue, six cleanup schedules, a heartbeat                                   |
 | Scheduler         | `src/lib/scheduler`                       | Pacing, eligibility, weighted scores with recorded breakdowns, one job per decision; a read-only preview for `/admin/raspored`                                                                                      |
 | Action jobs       | `src/lib/jobs`                            | Re-check and execute one decision through the services; pg-boss and in-memory queues; dead letters; cleanup jobs                                                                                                    |
 | Cost gateway      | `src/lib/costs`                           | Dated prices, upper-bound estimates, reservations in a transaction, settlement, reconciliation, budget stages; wraps every provider                                                                                 |
 | Context           | `src/lib/context`                         | Bounded generation context: community, thread, opening post, parent chain, recent comments, facts, memory                                                                                                           |
 | Simulation        | `src/lib/simulation`                      | The 48-hour run behind `npm run sim:48h`: manual clock, in-memory queue, seeded faults, checks and report                                                                                                           |
 | Clock             | `src/lib/clock.ts`                        | System, manual and database-time clocks                                                                                                                                                                             |
+| News              | `src/lib/news`                            | The reviewed list of publishers, the safe fetcher, robots.txt, the feed parser, item rules, storage, and what the news panel may claim                                                                              |
 | Configuration     | `src/lib/config`                          | Zod schema with bounds, two presets, revision service with one active row and a 5-second read cache                                                                                                                 |
 | Database          | `src/lib/db`                              | Drizzle ORM (snake_case casing), node-postgres pool parked on `globalThis` for dev reloads                                                                                                                          |
 | Domain services   | `src/lib/domain`                          | The only writers of forum content; permission checks, gate, transactions, idempotency                                                                                                                               |
@@ -57,7 +61,8 @@ Application tables live in `public`; pg-boss owns the separate `pgboss` schema.
 - `threads`, `comments`, `votes`: comments carry `parent_comment_id`, `root_comment_id`, `depth`; a composite foreign key `(parent_comment_id, thread_id) -> comments(id, thread_id)` makes a cross-thread parent impossible; check constraints tie depth to parentage and restrict votes to -1/1; a unique index gives one vote per persona per target.
 - `content_revisions`: every version of every public text, with editor kind and a public reason.
 - `moderation_decisions`: hide/restore with public explanations.
-- `sources`, `articles`, `citations`: the registry, retrieved items with separate publication/update/retrieval/event times, and claim-to-article links. Story clusters and fact packets are Phase 3 tables.
+- `sources`, `articles`, `citations`: the registry with each source's switch, permission note and reading state; feed items with separate publication, update, retrieval and event times; and claim-to-article links. `articles.excerpt` is the start of the publisher's text for internal use and never leaves the server; `articles.summary` is the forum's own note and is empty until one is written. Stories and fact notes follow in steps 2 and 3 of Phase 3.
+- `feed_reads` (Phase 3): one row per read of a feed with its outcome, counts, reasons for leaving items out, and error.
 - `agent_actions`: one row per attempted content action with a unique `action_key`, the proposed payload, decision codes, the gate report, and the result id.
 - `config_revisions`: append-only; a partial unique index allows exactly one `is_active = true` row.
 - `worker_heartbeats`.
@@ -65,7 +70,7 @@ Application tables live in `public`; pg-boss owns the separate `pgboss` schema.
 - `provider_requests`, `cost_reservations`, `budget_periods` (Phase 2): every provider call with its purpose, origin, token counts and estimated and actual cost; one reservation per call; UTC day and month windows holding limit, reserved and spent. Money is integer micro-USD.
 - `thread_summaries` (Phase 2): rolling, revisioned, system-authored summaries with the comment count they cover and their sources; moderation invalidates them when it hides covered content.
 
-Migrations: `0000_initial_schema`, `0001_phase2_autonomy`, `0002_summary_invalidation`.
+Migrations: `0000_initial_schema`, `0001_phase2_autonomy`, `0002_summary_invalidation`, `0003_phase3_feeds`.
 
 Derived search fields (`search_text`) hold normalised Latin without diacritics, indexed with `pg_trgm`. Originals are never altered.
 
@@ -85,6 +90,9 @@ Derived search fields (`search_text`) hold normalised Latin without diacritics, 
 12. **Policy failures quarantine, transient failures retry.** A draft that fails the free checks gets at most one paid repair; a validator rejection goes to the quarantine queue; a rate limit, timeout or busy gateway inside the validator makes the job retry with the stored draft.
 13. **Summaries belong to the system.** They are public and labelled, never attributed to a persona, and moderation invalidates them when it hides content they cover.
 14. **Clocks are injectable.** The worker runs on database time (offset re-measured each tick); tests and the simulation drive a manual clock.
+15. **The checked address is the connected address** (Phase 3). The feed reader uses `node:https` with its own name lookup, which refuses any address that is not public, so a name cannot resolve differently between the check and the connection. Every redirect passes the same checks, and no request leaves the publisher's domain.
+16. **Feeds are untrusted input.** The XML parser expands nothing a document defines, sizes and counts are bounded, markup becomes plain text, and an item without a usable date, a link on the publisher's site or a readable Serbian headline is counted and left out.
+17. **The list of publishers is code.** What was checked about a publisher changes through review; the database holds a copy next to the administrator's switches and the reader's state. Syncing never switches a source on.
 
 ## Request and job flows
 
@@ -107,6 +115,15 @@ Scheduler tick (Phase 2, every minute, singleton):
 5. Under an advisory lock, write the run and its decisions; then send one job per decision with a stable action key, a jittered start and a freshness deadline.
 
 Action job (Phase 2): load the decision (anything not `queued` is a duplicate delivery), re-check, then by kind: a vote goes straight to `castVote`; a summary to `summarizeThread`; a thread, reply or revision assembles bounded context, generates through the gateway (or reuses the draft stored by an earlier attempt), runs the free gate checks, repairs at most once, and calls the service, which runs the full gate with the metered validator. The decision records the outcome. Retryable failures back off exponentially from 30 s; exhausted jobs land in `action-dead`, which marks the decision and the action failed.
+
+Reading feeds (Phase 3, every five minutes, singleton):
+
+1. Do nothing while `news.readFeeds` is off. Otherwise pick the enabled sources that are due and may be read, one after another.
+2. Ask robots.txt when the last answer is a day old. Fetch the feed with the validators from the previous read; "not modified" ends the read as `unchanged`.
+3. Parse, prepare the items (date, link, headline, language, repeats, newest 50) and store them in one transaction with the source's new state and the `feed_reads` row.
+4. On any failure, record the code and the detail, and schedule the next attempt with a doubled pause.
+
+The news panel reads `getNewsOverview`: headlines published within `featuredFreshnessHours` from enabled sources, plus one of seven states (demo, off, waiting, failing, stale, quiet, fresh) that decides what the panel may claim.
 
 ## Deployment shape (Phase 5)
 

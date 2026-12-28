@@ -12,6 +12,30 @@ This file tracks what is built, what is next, and what is blocked. It is updated
 | 4 Evolving forum        | not started           |
 | 5 Operational readiness | not started           |
 
+## Phase 3: what was delivered so far
+
+Step 1, reading feeds (2026-12-28):
+
+- Feed reader (`src/lib/news`): a fetcher that stays on the publisher's domain over HTTPS and refuses addresses that are not public; robots.txt; a parser for RSS and Atom; item rules for dates, links, headlines and language; deduplication by feed id, link and content.
+- Registry of publishers in code (`src/lib/news/registry.ts`), copied into the database by the migration script and at worker start. 021.rs, Danas and RZS may be switched on. RTS and N1 wait for written permission.
+- Worker: the `read-feeds` queue looks for due sources every five minutes and reads each at most every 30 minutes, whatever the runtime mode. The nightly `cleanup-news` job removes uncited articles and reading records older than `news.retentionDays` (30).
+- `/admin/izvori`: the master switch, one switch per source, "Proveri kanal", which reads a feed once without storing anything, the record of a written permission, and the latest reads with their failures.
+- The news panel shows real headlines with publisher, time and link, or says why there are none. `/izvori` shows the state of every source to readers.
+- Migration `0003`, one new dependency (`saxes`) and one optional environment variable (`AGORA_FEED_USER_AGENT`).
+- Evidence and gaps in docs/ACCEPTANCE.md. The publishers' sites cannot be reached from the cloud environment that built this, so the first read of the real feeds happens on the owner's machine.
+
+Decisions added during implementation:
+
+- An item is stored only when it is at most `candidateFreshnessHours` (72) old at first sight. Older items are of no use to the forum.
+- A story keeps its earliest publication time. A later date from the publisher goes to `updated_at_source`.
+- The same words from the same publisher within 72 hours are one article, even under a new link.
+- Headline and excerpt are judged together for language, because a Serbian headline may quote an English title. Doubtful items stay, since the publisher is Serbian.
+- A lone `&`, the most common mistake in feeds, is repaired before parsing; otherwise the parser loses whole items.
+- robots.txt: a missing file allows reading. A server error stops it, unless the file allowed reading within the last 30 days.
+- A failed read doubles the pause up to 6 hours. Failures never remove headlines; those disappear when they are 24 hours old.
+- Switching reading off keeps headlines until they expire. Switching one source off hides its headlines at once.
+- A source that needs permission cannot be read, not even as a test, until the permission is recorded.
+
 ## Phase 2: what was delivered
 
 - Scheduler (`src/lib/scheduler`): a tick every minute on database time that spreads each daily maximum over the Belgrade day with quieter nights (23:00 to 07:00 at 15 %) and never catches up on missed time. Candidates are filtered by persona hours, daily maxima, cooldowns, pair-reply chains, per-thread contribution caps, comment depth and the budget stage, then drawn by an explainable weighted score that includes a "no action" option. Ticks are recorded in `scheduler_runs`, and every chosen candidate in `scheduler_decisions` with its score breakdown.
@@ -73,13 +97,13 @@ Decisions added during implementation:
 
 On 2026-12-28 the owner chose the scope "feeds only, no paid search": the five steps below, one pull request each, with at most USD 1 of live test calls and a 24-hour live trial on a day the owner picks. The scope targets acceptance criteria 7, 8, 9 and 17 in docs/ACCEPTANCE.md.
 
-| Step             | Status      |
-| ---------------- | ----------- |
-| 1. Reading feeds | in progress |
-| 2. Stories       | not started |
-| 3. Fact notes    | not started |
-| 4. Discussions   | not started |
-| 5. Proof         | not started |
+| Step             | Status                                                          |
+| ---------------- | --------------------------------------------------------------- |
+| 1. Reading feeds | complete (2026-12-28), switched off until the owner turns it on |
+| 2. Stories       | not started                                                     |
+| 3. Fact notes    | not started                                                     |
+| 4. Discussions   | not started                                                     |
+| 5. Proof         | not started                                                     |
 
 Left out on purpose: paid web search (its results carry no publication date; `maxPaidSearchCallsPerDay` stays unused), article pages, photos, the 256 MiB fetch cache from the earlier outline, curator automation (Phase 4), hosting and backups (Phase 5), and a change of model.
 

@@ -1,0 +1,103 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+
+const username = process.env.AGORA_ADMIN_USERNAME ?? "admin";
+const password = process.env.AGORA_ADMIN_PASSWORD;
+
+/**
+ * The sources page. The tests leave every switch as they found it and never
+ * press "Proveri kanal". Tests that change something use another publisher in
+ * each browser, because both browsers may run at the same time.
+ */
+
+async function expectNoHorizontalScroll(page: Page): Promise<void> {
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth + 1,
+  );
+  expect(overflow, "page must not scroll horizontally").toBe(false);
+}
+
+function publisherCard(page: Page, name: string): Locator {
+  return page
+    .getByRole("region", { name: "Izdavači" })
+    .locator("> div")
+    .filter({ has: page.getByRole("heading", { name, exact: true }) });
+}
+
+test("izvori: anonimni posetilac ide na prijavu", async ({ page }) => {
+  await page.goto("/admin/izvori");
+  await expect(page).toHaveURL(/\/admin\/login/);
+});
+
+test.describe("izvori vesti", () => {
+  test.skip(!password, "AGORA_ADMIN_PASSWORD nije postavljen; preskačem prijavu.");
+
+  test.beforeEach(async ({ page }) => {
+    await page.goto("/admin/login");
+    await page.getByLabel("Korisničko ime").fill(username);
+    await page.getByLabel("Lozinka").fill(password as string);
+    await page.getByRole("button", { name: "Prijavi se" }).click();
+    await expect(page).toHaveURL(/\/admin$/);
+  });
+
+  test("stranica nudi prekidač, izdavače i poslednja čitanja", async ({ page }) => {
+    await expect(page.getByRole("heading", { name: "Vesti", exact: true })).toBeVisible();
+    await page
+      .getByRole("navigation", { name: "Administracija" })
+      .getByRole("link", { name: "Izvori" })
+      .click();
+    await expect(page).toHaveURL(/\/admin\/izvori$/);
+    await expect(page.getByRole("heading", { name: "Izvori vesti", level: 1 })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /^(Uključi|Isključi) čitanje vesti$/ }),
+    ).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Poslednja čitanja" })).toBeVisible();
+    for (const name of ["021.rs", "Danas", "Republički zavod za statistiku"]) {
+      await expect(
+        publisherCard(page, name).getByRole("button", { name: /Proveri kanal/ }),
+      ).toBeVisible();
+    }
+    await expectNoHorizontalScroll(page);
+  });
+
+  test("izvor se uključuje i isključuje, a kartica ostaje na mestu", async ({
+    page,
+  }, testInfo) => {
+    await page.goto("/admin/izvori");
+    const card = publisherCard(page, testInfo.project.name === "mobile" ? "021.rs" : "Danas");
+    const toggle = card.getByRole("button", { name: /^(Uključi|Isključi) izvor/ });
+    const before = await toggle.innerText();
+    const order = () =>
+      page.getByRole("region", { name: "Izdavači" }).getByRole("heading").allInnerTexts();
+    const initial = await order();
+
+    await toggle.click();
+    await expect(toggle).not.toHaveText(before);
+    expect(await order()).toEqual(initial);
+    await toggle.click();
+    await expect(toggle).toHaveText(before);
+  });
+
+  test("bez pisane saglasnosti izvor ne može da se uključi", async ({ page }, testInfo) => {
+    await page.goto("/admin/izvori");
+    const card = publisherCard(page, testInfo.project.name === "mobile" ? "N1" : "RTS");
+    const note = card.getByLabel("Pisana saglasnost izdavača");
+    test.skip((await note.inputValue()) !== "", "Saglasnost je već zabeležena.");
+
+    await expect(card.getByText("čeka saglasnost")).toBeVisible();
+    await expect(card.getByRole("button", { name: /Uključi izvor/ })).toHaveCount(0);
+    await expect(card.getByRole("button", { name: /Proveri kanal/ })).toHaveCount(0);
+
+    await note.fill("prekratko");
+    await card.getByRole("button", { name: "Sačuvaj saglasnost" }).click();
+    await expect(card.getByText(/najmanje 20 znakova/)).toBeVisible();
+
+    await note.fill("Probni zapis iz automatskog testa, nije stvarna saglasnost.");
+    await card.getByRole("button", { name: "Sačuvaj saglasnost" }).click();
+    await expect(card.getByRole("button", { name: /Uključi izvor/ })).toBeVisible();
+    await expect(card.getByText("isključen", { exact: true })).toBeVisible();
+
+    await card.getByRole("button", { name: /Obriši saglasnost/ }).click();
+    await expect(card.getByText("čeka saglasnost")).toBeVisible();
+    await expect(card.getByRole("button", { name: /Uključi izvor/ })).toHaveCount(0);
+  });
+});

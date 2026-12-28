@@ -16,6 +16,7 @@ import {
 } from "@/lib/queries/admin";
 import { formatMicrosUsd } from "@/lib/queries/costs";
 import { getSchedulerSummary, RUN_STATE_LABELS } from "@/lib/queries/scheduler";
+import { getReadingStatus } from "@/lib/queries/sources";
 import { formatBelgradeDateTime, formatRelative } from "@/lib/time";
 import { requireAdmin } from "@/server/auth";
 import { applyPresetAction, setPauseAction } from "./actions";
@@ -43,7 +44,10 @@ export default async function AdminDashboard() {
     listWorkerHeartbeats(db),
     getSchedulerSummary(db, new Date()),
   ]);
-  const budget = await getBudgetStatus(db, config, systemClock);
+  const [budget, reading] = await Promise.all([
+    getBudgetStatus(db, config, systemClock),
+    getReadingStatus(db, config),
+  ]);
   const providers = describeProviders(
     createProviders(config.runtime.mode, { openaiApiKey: getEnv().OPENAI_API_KEY }),
   );
@@ -231,7 +235,28 @@ export default async function AdminDashboard() {
           </CardContent>
         </Card>
 
-        <Card className="xl:col-span-3">
+        <Card>
+          <CardHeader>
+            <CardTitle>Vesti</CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-2 text-sm">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant={reading.readFeeds ? "ok" : "default"}>
+                {reading.readFeeds ? "čitanje uključeno" : "čitanje isključeno"}
+              </Badge>
+              {reading.failingSources > 0 && (
+                <Badge variant="danger">izvora sa greškom: {reading.failingSources}</Badge>
+              )}
+            </div>
+            <p>
+              Uključenih izvora: {reading.enabledSources}. Poslednje uspešno čitanje:{" "}
+              {reading.lastSuccessAt ? formatBelgradeDateTime(reading.lastSuccessAt) : "nikad"}.
+            </p>
+            <Link href="/admin/izvori">Izvori</Link>
+          </CardContent>
+        </Card>
+
+        <Card className="md:col-span-2 xl:col-span-3">
           <CardHeader>
             <CardTitle>Brojke</CardTitle>
           </CardHeader>

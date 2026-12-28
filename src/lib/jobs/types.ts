@@ -13,6 +13,9 @@ export const ACTION_QUEUES: Record<ActionKind, string> = {
 
 export const DEAD_LETTER_QUEUE = "action-dead";
 
+/** Reads the publishers' feeds that are due; separate from everything personas do. */
+export const READ_FEEDS_QUEUE = "read-feeds";
+
 /** What the scheduler enqueues; JSON-safe, so times are ISO strings. */
 export interface ActionJobPayload {
   decisionId: string;

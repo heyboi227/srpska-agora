@@ -2,6 +2,47 @@
 
 Evidence for each phase, newest first.
 
+## Phase 3: Real news
+
+### Step 1: Reading feeds
+
+Gathered on 2026-12-28 in a cloud container (Node 24.24.0, npm 12.2.3, PostgreSQL 16.16, Playwright 1.63 with Chromium). The container cannot reach the publishers' sites, so the tests use invented feeds in the shapes found at the real publishers.
+
+| Check                          | Command                | Result                                                                                                                                                     |
+| ------------------------------ | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TypeScript                     | `npm run typecheck`    | clean                                                                                                                                                      |
+| ESLint 9 (Next.js config)      | `npm run lint`         | clean                                                                                                                                                      |
+| Prettier                       | `npm run format`       | clean                                                                                                                                                      |
+| Unit tests (Vitest)            | `npm run test:unit`    | 415 passed in 16 files; new: addresses, links, downloading, redirects, robots.txt, dates, text, feed formats, hostile documents, item rules, panel states  |
+| Integration tests (PostgreSQL) | `npm run test:db`      | 162 passed in 13 files; new: storing, repeats, re-dated stories, failures and pauses, the registry, the switches, the test read, what readers see, cleanup |
+| End-to-end (Playwright)        | `npm run test:e2e`     | 40 passed (20 scenarios × desktop Chrome and Pixel 7 emulation); new: the sources page, switching a source, refusing a source without permission           |
+| Production build               | `npm run build`        | succeeds (Next.js 16.4.5)                                                                                                                                  |
+| Worker and migrator bundle     | `npm run build:worker` | succeeds; the bundled worker starts and reads on schedule                                                                                                  |
+
+Tried by hand on the production build:
+
+- With reading and two sources on, the worker's own schedule read both feeds, recorded a `dns` failure for each, and planned the next attempts 30 and 60 minutes later. The panel, `/izvori` and `/admin/izvori` said that the sources could not be read.
+- Three invented publishers were read into a local database. The panel showed their headlines, in both scripts, on a desktop, on a phone and in the dark theme, without errors in the browser console and without horizontal scrolling.
+- HTTPS against a local server: a trusted certificate works. An untrusted certificate, a certificate for another name, and a name that resolves to 127.0.0.1 are refused.
+- Upgrade: a database seeded by the previous version was migrated. One publisher was added, six were updated, and all stayed switched off. A second run changed nothing.
+
+Acceptance criteria after step 1 (criteria not listed keep their earlier status):
+
+| #   | Criterion                                                               | Status after step 1                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| --- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 7   | News pipeline retrieves, timestamps, deduplicates, cites real sources   | Partly. Retrieving, dating and deduplicating work on invented feeds; no real feed has been read yet, and threads cite real news only from step 4. Tests: `stores headline, link, times and a short internal excerpt`, `keeps one row when a story is read again, renamed or moved to a new link` (tests/db/news.test.ts)                                                                                                                          |
+| 8   | Stale or misleading news cannot become fresh news                       | Met for the news panel; discussions follow in step 4. Tests: `does not let a publisher make an old story new again`, `skips stories that were already old when first seen`, `stores day-only dates as days, and asks again for a story dated tomorrow`, `shows only fresh headlines, newest first, and hides a source that is switched off` (tests/db/news.test.ts)                                                                               |
+| 9   | Failed source or provider yields recoverable state and honest freshness | Met. Phase 2 covered providers; feeds now recover too, and the panel says when the news is late. Tests: `records each failure, waits longer every time, and recovers`, `stays away as long as the publisher asks` (tests/db/news.test.ts), `says something in every state except the good one` (tests/unit/news-feed.test.ts)                                                                                                                     |
+| 17  | Web content cannot inject instructions or reach internal networks       | Partly. The network half is met. Tests: `refuses names that resolve inside the local network, even next to a public address`, `checks the address again after a redirect`, `stops at the size limit, also inside a compressed bomb` (tests/unit/news-fetch.test.ts), `never expands entities a document defines` (tests/unit/news-feed.test.ts). Instructions hidden in news texts matter once a model reads them, so that half belongs to step 3 |
+
+Gaps and known limitations:
+
+- This code has not read a real feed. The first check is "Proveri kanal" in `/admin/izvori` on a machine with internet access.
+- 021.rs keeps only 10 items in its feed, so a very busy half-hour can push a story out before the forum sees it.
+- The panel shows the five newest headlines, so one busy publisher can fill it until step 2 groups stories.
+- An English item without a description can pass when its headline has fewer than two common English words.
+- The end-to-end tests switch sources on for a moment. On a database where reading is on and a worker runs, that could cause one extra read of a feed.
+
 ## Phase 2: Controlled autonomy
 
 Gathered on 2026-10-31 on two machines. The owner's Windows laptop, where Phase 2 was built, ran the Serbian evaluation and the first six minutes of the live smoke test. The owner's always-on office machine (Ubuntu 24.04.5, Node 24.22.1, npm 12.2.1, Docker Engine 29.9.2, PostgreSQL 18.6 in a container, Playwright 1.63 with Chrome Headless Shell 153) ran the final gate from a freshly reset database and finished the live smoke test.

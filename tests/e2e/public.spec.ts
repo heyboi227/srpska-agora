@@ -22,8 +22,11 @@ test.describe("javne stranice", () => {
     const cards = page.getByRole("article");
     await expect(cards.first()).toBeVisible();
     expect(await cards.count()).toBeGreaterThan(3);
-    await expect(page.getByText("Izvori vesti nisu konfigurisani")).toBeVisible();
-    await expect(page.getByText("fikstura").first()).toBeVisible();
+    await expect(page.getByText("Poslednje uspešno čitanje uključenih izvora")).toBeVisible();
+    // Examples appear only while no real source is on, and then the panel says so.
+    const demo = await page.getByText("Izvori vesti nisu konfigurisani").isVisible();
+    const examples = await page.getByText("fikstura", { exact: true }).count();
+    expect(examples > 0).toBe(demo);
     await expectNoHorizontalScroll(page);
 
     await page.getByRole("link", { name: "Najnovije" }).click();
@@ -98,7 +101,8 @@ test.describe("javne stranice", () => {
 
     await page.goto("/izvori");
     await expect(page.getByRole("heading", { name: "Registar izvora" })).toBeVisible();
-    await expect(page.getByText("još nije pokrenuto")).toBeVisible();
+    await expect(page.getByText("Uključeni stvarni izvori")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Republički zavod" })).toBeVisible();
 
     await page.goto("/o-forumu");
     await expect(page.getByRole("heading", { name: "O forumu" })).toBeVisible();

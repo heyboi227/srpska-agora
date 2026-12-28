@@ -1,11 +1,18 @@
-import { and, eq, inArray, lt } from "drizzle-orm";
+import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import { deleteExpiredSessions } from "@/lib/auth/session";
 import { pruneLoginAttempts } from "@/lib/auth/throttle";
 import type { Clock } from "@/lib/clock";
 import type { AgoraConfig } from "@/lib/config/schema";
 import { reconcileReservations } from "@/lib/costs/gateway";
 import type { Db } from "@/lib/db/client";
-import { schedulerDecisions, schedulerRuns } from "@/lib/db/schema";
+import {
+  articles,
+  citations,
+  feedReads,
+  schedulerDecisions,
+  schedulerRuns,
+  threadSummaries,
+} from "@/lib/db/schema";
 import { pruneExpiredMemories } from "@/lib/domain/personas";
 
 export type CleanupKind =
@@ -13,6 +20,7 @@ export type CleanupKind =
   | "cleanup-login-attempts"
   | "cleanup-persona-memory"
   | "cleanup-scheduler-history"
+  | "cleanup-news"
   | "reconcile-reservations";
 
 /** Cron expressions are evaluated in Europe/Belgrade by the worker. */
@@ -21,6 +29,7 @@ export const CLEANUP_SCHEDULE: readonly { name: CleanupKind; cron: string }[] = 
   { name: "cleanup-login-attempts", cron: "5 * * * *" },
   { name: "cleanup-persona-memory", cron: "20 3 * * *" },
   { name: "cleanup-scheduler-history", cron: "30 3 * * *" },
+  { name: "cleanup-news", cron: "40 3 * * *" },
   { name: "reconcile-reservations", cron: "*/10 * * * *" },
 ];
 
@@ -87,6 +96,26 @@ export async function runCleanup(
         runsPastAudit: old.length,
         quietRuns: idle.length,
       };
+    }
+    case "cleanup-news": {
+      // Articles the forum cites stay for good; the rest only matter while they are news.
+      const before = new Date(now.getTime() - config.news.retentionDays * DAY_MS);
+      const removed = await db
+        .delete(articles)
+        .where(
+          and(
+            eq(articles.isFixture, false),
+            lt(articles.publishedAt, before),
+            sql`not exists (select 1 from ${citations} where ${citations.articleId} = ${articles.id})`,
+            sql`not exists (select 1 from ${threadSummaries} where ${articles.id} = any(${threadSummaries.sourceArticleIds}))`,
+          ),
+        )
+        .returning({ id: articles.id });
+      const reads = await db
+        .delete(feedReads)
+        .where(lt(feedReads.startedAt, before))
+        .returning({ id: feedReads.id });
+      return { articles: removed.length, feedReads: reads.length };
     }
     case "reconcile-reservations":
       return { ...(await reconcileReservations(db, clock)) };
