@@ -5,6 +5,9 @@ import {
   type NewsSearchProvider,
   type SearchRequest,
   type SearchResult,
+  type StoryNoteProvider,
+  type StoryNoteRequest,
+  type StoryNoteResult,
   type StructuredValidationProvider,
   type TextGenerationProvider,
   type ValidationRequest,
@@ -24,6 +27,15 @@ export class NotConfiguredGeneration implements TextGenerationProvider {
   readonly configured = false;
   async generate(_request: GenerationRequest): Promise<GenerationResult> {
     throw new ProviderNotConfiguredError("generation");
+  }
+}
+
+export class NotConfiguredStoryNotes implements StoryNoteProvider {
+  readonly name = "not-configured";
+  readonly model = "none";
+  readonly configured = false;
+  async writeNote(_request: StoryNoteRequest): Promise<StoryNoteResult> {
+    throw new ProviderNotConfiguredError("notes");
   }
 }
 

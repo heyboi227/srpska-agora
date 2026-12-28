@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { NOTE_LIMITS } from "@/lib/news/notes";
+import { SENSITIVITIES } from "@/lib/news/sensitivity";
 
 /**
  * Strict JSON schemas sent to the model (every property required, no extras,
@@ -14,7 +16,11 @@ export const VALIDATOR_REASONS = [
   "validator:hostility",
   "validator:privacy",
   "validator:low_value",
+  "validator:sensitive",
 ] as const;
+
+/** The community a note names when nothing ties the event to Serbia. */
+export const NO_COMMUNITY = "none";
 
 export const generationJsonSchema = {
   type: "object",
@@ -52,6 +58,34 @@ export const validationJsonSchema = {
   additionalProperties: false,
 } as const;
 
+/** The same for every story, however many sources it has: the provider prepares each new schema anew. */
+export function storyNoteJsonSchema(communities: readonly string[]) {
+  const sources = Array.from({ length: NOTE_LIMITS.sources }, (_, index) => `S${index + 1}`);
+  return {
+    type: "object",
+    properties: {
+      sensitivity: { type: "array", items: { type: "string", enum: [...SENSITIVITIES] } },
+      points: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            text: { type: "string" },
+            sources: { type: "array", items: { type: "string", enum: sources } },
+          },
+          required: ["text", "sources"],
+          additionalProperties: false,
+        },
+      },
+      unclear: { type: ["string", "null"] },
+      community: { type: "string", enum: [...communities, NO_COMMUNITY] },
+      partyPolitics: { type: "boolean" },
+    },
+    required: ["sensitivity", "points", "unclear", "community", "partyPolitics"],
+    additionalProperties: false,
+  } as const;
+}
+
 export const generationOutputSchema = z.object({
   title: z.string().nullable(),
   body: z.string(),
@@ -68,6 +102,14 @@ export const validationOutputSchema = z.object({
   moderationOk: z.boolean(),
   reasons: z.array(z.enum(VALIDATOR_REASONS)),
   explanation: z.string(),
+});
+
+export const storyNoteOutputSchema = z.object({
+  sensitivity: z.array(z.enum(SENSITIVITIES)),
+  points: z.array(z.object({ text: z.string(), sources: z.array(z.string()) })),
+  unclear: z.string().nullable(),
+  community: z.string(),
+  partyPolitics: z.boolean(),
 });
 
 export type GenerationOutput = z.infer<typeof generationOutputSchema>;

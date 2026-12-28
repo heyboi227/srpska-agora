@@ -14,7 +14,7 @@ export function meterProviders(
   gateway: CostGateway,
   origin: CallOrigin,
 ): ProviderSet {
-  const { generation, validation, search } = providers;
+  const { generation, notes, validation, search } = providers;
   return {
     mode: providers.mode,
     generation: {
@@ -35,6 +35,26 @@ export function meterProviders(
                 maxOutputTokens: request.maxOutputTokens,
               },
               (signal) => generation.generate(request, signal),
+            ),
+    },
+    notes: {
+      name: notes.name,
+      model: notes.model,
+      configured: notes.configured,
+      writeNote: (request) =>
+        notes.configured === false
+          ? notes.writeNote(request)
+          : gateway.run(
+              {
+                actionKey: request.seed,
+                purpose: request.repair ? "repair" : "generation",
+                origin,
+                provider: notes.name,
+                model: notes.model,
+                estimatePayload: request,
+                maxOutputTokens: request.maxOutputTokens,
+              },
+              (signal) => notes.writeNote(request, signal),
             ),
     },
     validation: {

@@ -2,6 +2,9 @@ import {
   ProviderCallError,
   type GenerationRequest,
   type GenerationResult,
+  type StoryNoteProvider,
+  type StoryNoteRequest,
+  type StoryNoteResult,
   type StructuredValidationProvider,
   type TextGenerationProvider,
   type Usage,
@@ -9,10 +12,13 @@ import {
   type ValidationVerdict,
 } from "../types";
 import type { OpenAIResponsesClient } from "./client";
+import { buildStoryNotePrompt } from "./note-prompt";
 import { buildGenerationPrompt, buildValidationPrompt } from "./prompts";
 import {
   generationJsonSchema,
   generationOutputSchema,
+  storyNoteJsonSchema,
+  storyNoteOutputSchema,
   validationJsonSchema,
   validationOutputSchema,
 } from "./schemas";
@@ -95,6 +101,42 @@ export class OpenAIGenerationProvider implements TextGenerationProvider {
       script: out.script,
       evidenceIds: out.evidenceIds.map((id) => id.trim()).filter(Boolean),
       ...(memoryNote ? { memoryNote } : {}),
+      usage,
+      provider: "openai",
+      model: this.model,
+    };
+  }
+}
+
+export class OpenAIStoryNoteProvider implements StoryNoteProvider {
+  readonly name = "openai";
+  readonly configured = true;
+  readonly model: string;
+
+  constructor(private readonly opts: OpenAIProviderOptions) {
+    this.model = opts.model;
+  }
+
+  async writeNote(request: StoryNoteRequest, signal?: AbortSignal): Promise<StoryNoteResult> {
+    const slugs = request.communities.map(({ slug }) => slug);
+    const body = requestBody(
+      this.opts,
+      buildStoryNotePrompt(request),
+      request.maxOutputTokens,
+      "agora_story_note",
+      storyNoteJsonSchema(slugs),
+    );
+    const { text, usage } = await this.opts.client.create(body, signal);
+    const out = parseJson(text, (v) => storyNoteOutputSchema.safeParse(v), usage);
+    return {
+      sensitivity: out.sensitivity,
+      points: out.points.map(({ text: sentence, sources }) => ({
+        text: sentence,
+        sourceIds: sources,
+      })),
+      unclear: out.unclear,
+      community: slugs.includes(out.community) ? out.community : null,
+      isPartyPolitical: out.partyPolitics,
       usage,
       provider: "openai",
       model: this.model,

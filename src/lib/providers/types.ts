@@ -1,11 +1,12 @@
+import type { StoryNoteDraft } from "@/lib/news/notes";
 import type { LanguageAssessment } from "@/lib/serbian/detect";
 import type { TopicalCheck } from "@/lib/serbian/topics";
 
 /**
- * Provider interfaces. Three separate capabilities, because they are priced,
+ * Provider interfaces. Four separate capabilities, because they are priced,
  * bounded, and mocked differently. The server never trusts a provider result:
- * generation output goes through the publication gate, and validator verdicts
- * only ever narrow what may be published.
+ * generated posts and notes go through the publication gate, and validator
+ * verdicts only ever narrow what may be published.
  */
 
 export type ContentScript = "Latin" | "Cyrillic";
@@ -76,6 +77,7 @@ export interface FactItem {
   publisher: string;
   title: string;
   summary: string;
+  /** ISO time; only the day when the publisher gives no more than that. */
   publishedAt: string;
 }
 
@@ -106,6 +108,8 @@ export interface GenerationRequest {
     currentBody?: string;
     revisionReason?: string;
   };
+  /** The moment of writing (ISO), so a model can tell old from new. */
+  now: string;
   /** Stable key (the action key) so a mock is reproducible and a retry is identical. */
   seed: string;
   maxOutputTokens: number;
@@ -134,6 +138,39 @@ export interface GenerationResult {
   model: string;
 }
 
+/** One news item as the note writer sees it. The texts are the publisher's own. */
+export interface NewsSource {
+  /** "S1", "S2"...: the server knows which article it stands for. */
+  id: string;
+  publisher: string;
+  /** Whom the publisher credits: an agency, another publisher, an author. */
+  credit: string | null;
+  title: string;
+  /** The start of the publisher's text. */
+  excerpt: string;
+  /** ISO time; only the day when the publisher gives no more than that. */
+  publishedAt: string;
+}
+
+export interface StoryNoteRequest {
+  sources: NewsSource[];
+  /** The communities the story may suit. */
+  communities: { slug: string; name: string; description: string }[];
+  /** The moment of writing (ISO). */
+  now: string;
+  /** Stable key (the action key) so a mock is reproducible and a retry is identical. */
+  seed: string;
+  maxOutputTokens: number;
+  /** Feedback for the one paid repair attempt. */
+  repair?: { previous: StoryNoteDraft; problems: { code: string; detail?: string }[] };
+}
+
+export interface StoryNoteResult extends StoryNoteDraft {
+  usage: Usage;
+  provider: string;
+  model: string;
+}
+
 export type GateKind =
   | "thread"
   | "comment"
@@ -142,7 +179,14 @@ export type GateKind =
   | "persona_profile"
   | "community_description"
   | "moderation_note"
-  | "summary";
+  | "summary"
+  | "story_note";
+
+/** A passage of the text under review and the evidence it names for itself. */
+export interface EvidencedClaim {
+  text: string;
+  evidenceIds: string[];
+}
 
 export interface ValidationRequest {
   kind: GateKind;
@@ -160,8 +204,12 @@ export interface ValidationRequest {
     language: LanguageAssessment;
     topical: TopicalCheck;
   };
-  evidence: Pick<FactItem, "id" | "title" | "summary">[];
+  evidence: FactItem[];
   claimedEvidenceIds: string[];
+  /** Which evidence stands behind which passage, where the text says so. */
+  claims?: EvidencedClaim[];
+  /** The moment of the check (ISO). */
+  now: string;
   seed: string;
   maxOutputTokens: number;
 }
@@ -215,6 +263,13 @@ export interface TextGenerationProvider {
   generate(request: GenerationRequest, signal?: AbortSignal): Promise<GenerationResult>;
 }
 
+export interface StoryNoteProvider {
+  readonly name: string;
+  readonly model: string;
+  readonly configured: boolean;
+  writeNote(request: StoryNoteRequest, signal?: AbortSignal): Promise<StoryNoteResult>;
+}
+
 export interface StructuredValidationProvider {
   readonly name: string;
   readonly model: string;
@@ -232,6 +287,7 @@ export interface NewsSearchProvider {
 export interface ProviderSet {
   mode: "mock" | "live";
   generation: TextGenerationProvider;
+  notes: StoryNoteProvider;
   validation: StructuredValidationProvider;
   search: NewsSearchProvider;
 }

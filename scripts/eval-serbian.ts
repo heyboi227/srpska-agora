@@ -243,11 +243,7 @@ function gateInputFor(
       threadTitle: ctx.context.threadTitle,
       parentExcerpt: ctx.context.parentChain?.at(-1)?.body.slice(0, 300),
     },
-    evidence: (ctx.context.facts ?? []).map((f) => ({
-      id: f.id,
-      title: f.title,
-      summary: f.summary,
-    })),
+    evidence: ctx.context.facts,
     claimedEvidenceIds: draft.evidenceIds,
     seed,
   };
@@ -286,6 +282,7 @@ async function runSample(
     persona: ctx.persona,
     intent: purpose === "thread" ? "introduce_topic" : "add_context",
     context: ctx.context,
+    now: now.toISOString(),
     seed: `${tag}:g`,
     maxOutputTokens,
     maxBodyCharacters:
@@ -378,6 +375,7 @@ async function runSample(
       heuristics: { language: current.free.language, topical: current.free.topical },
       evidence: input.evidence ?? [],
       claimedEvidenceIds: input.claimedEvidenceIds ?? [],
+      now: now.toISOString(),
       seed: `${tag}:v`,
       maxOutputTokens: 1500,
     };
@@ -422,6 +420,7 @@ async function runCorpus(
       heuristics: { language: free.language, topical: free.topical },
       evidence: [],
       claimedEvidenceIds: [],
+      now: new Date().toISOString(),
       seed: input.seed,
       maxOutputTokens: 1500,
     };

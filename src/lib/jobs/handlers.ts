@@ -459,6 +459,7 @@ async function runContentAction(
     persona: assembled.persona,
     intent: payload.intent ?? (isRevision ? "correct_earlier" : "add_context"),
     context: assembled.context,
+    now: clock.now().toISOString(),
     seed: payload.actionKey,
     maxOutputTokens: config.budget.generationMaxBilledOutputTokens,
     maxBodyCharacters,

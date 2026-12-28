@@ -51,7 +51,7 @@ export async function createPersona(
       context: { communitySlug: "-", communityName: "-", inheritsTopic: true },
       seed: `persona:${params.slug}:create`,
     },
-    { config: ctx.config, validator: ctx.providers.validation },
+    { config: ctx.config, validator: ctx.providers.validation, now: ctx.now() },
   );
   if (report.outcome !== "pass") {
     throw new DomainError("gate_quarantined", "Persona profile failed the publication gate.", {

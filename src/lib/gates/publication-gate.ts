@@ -1,8 +1,11 @@
 import type { AgoraConfig } from "@/lib/config/schema";
 import { BudgetRefusedError } from "@/lib/costs/gateway";
+import { NOTE_LIMITS } from "@/lib/news/notes";
 import {
   ProviderCallError,
   ProviderNotConfiguredError,
+  type EvidencedClaim,
+  type FactItem,
   type GateKind,
   type StructuredValidationProvider,
   type ValidationVerdict,
@@ -40,8 +43,10 @@ export interface GateInput {
     threadTitle?: string;
     parentExcerpt?: string;
   };
-  evidence?: { id: string; title: string; summary: string }[];
+  evidence?: FactItem[];
   claimedEvidenceIds?: string[];
+  /** The body passage by passage, where the text names evidence for each. */
+  claims?: EvidencedClaim[];
   /** New threads only: existing threads on the same topic, found by the caller. */
   similarThreads?: { id: string; title: string }[];
   /** Stable key so validator calls are reproducible and retries identical. */
@@ -62,6 +67,8 @@ export interface GateReport {
 export interface GateDependencies {
   config: AgoraConfig;
   validator: StructuredValidationProvider;
+  /** The moment of the check; by it the validator tells what is past from what is current. */
+  now: Date;
   /**
    * What to do when the validator fails transiently (busy gateway, retryable
    * provider error, timeout). "quarantine" (the default) records a
@@ -101,6 +108,8 @@ function bodyLimit(kind: GateKind, config: AgoraConfig): number {
       return 2000;
     case "moderation_note":
       return 1000;
+    case "story_note":
+      return NOTE_LIMITS.points * (NOTE_LIMITS.pointChars + 1) + NOTE_LIMITS.unclearChars;
   }
 }
 
@@ -209,6 +218,8 @@ export async function runPublicationGate(
       heuristics: { language, topical },
       evidence: input.evidence ?? [],
       claimedEvidenceIds: claimed,
+      claims: input.claims,
+      now: deps.now.toISOString(),
       seed: input.seed,
       maxOutputTokens: config.budget.validationMaxBilledOutputTokens,
     });

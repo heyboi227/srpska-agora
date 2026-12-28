@@ -1,6 +1,7 @@
 import { and, desc, eq, inArray, or } from "drizzle-orm";
 import type { DbOrTx } from "@/lib/db/client";
 import { articles, citations, comments, sources } from "@/lib/db/schema";
+import { publicationTime } from "@/lib/news/dates";
 import type { FactItem } from "@/lib/providers/types";
 import { clip } from "./budget";
 
@@ -25,6 +26,7 @@ export async function loadThreadFacts(
       title: articles.title,
       summary: articles.summary,
       publishedAt: articles.publishedAt,
+      publishedDateOnly: articles.publishedDateOnly,
     })
     .from(citations)
     .innerJoin(articles, eq(articles.id, citations.articleId))
@@ -45,6 +47,6 @@ export async function loadThreadFacts(
     publisher: row.publisher,
     title: row.title,
     summary: clip(row.summary.replace(/\s+/g, " ").trim(), summaryChars),
-    publishedAt: row.publishedAt.toISOString(),
+    publishedAt: publicationTime(row),
   }));
 }

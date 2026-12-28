@@ -34,7 +34,7 @@ export async function createCommunity(
       context: { communitySlug: params.slug, communityName: params.name, inheritsTopic: true },
       seed: `community:${params.slug}:create`,
     },
-    { config: ctx.config, validator: ctx.providers.validation },
+    { config: ctx.config, validator: ctx.providers.validation, now: ctx.now() },
   );
   if (report.outcome !== "pass") {
     throw new DomainError(
@@ -103,7 +103,7 @@ export async function updateCommunityDescription(
       },
       seed: `community:${current.slug}:rev:${params.expectedRevision + 1}`,
     },
-    { config: ctx.config, validator: ctx.providers.validation },
+    { config: ctx.config, validator: ctx.providers.validation, now: ctx.now() },
   );
   if (report.outcome !== "pass") {
     throw new DomainError(

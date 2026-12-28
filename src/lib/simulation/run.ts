@@ -260,6 +260,7 @@ export async function runSimulation(
           {
             mode: "mock",
             generation: faults.wrap(baseProviders.generation),
+            notes: baseProviders.notes,
             validation: baseProviders.validation,
             search: baseProviders.search,
           },

@@ -111,9 +111,9 @@ export async function jobHarness(
   const config = options.config ?? jobsConfig();
   const gen = new ScriptedGeneration();
   const val = new ScriptedValidation();
-  const search = createProviders("mock").search;
+  const { notes, search } = createProviders("mock");
   const providers = meterProviders(
-    { mode: "mock", generation: gen, validation: val, search },
+    { mode: "mock", generation: gen, notes, validation: val, search },
     new CostGateway({ db, config, clock, prices: options.prices }),
     "simulation",
   );

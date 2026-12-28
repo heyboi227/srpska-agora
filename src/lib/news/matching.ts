@@ -74,7 +74,7 @@ const ENDINGS = words(`
  * A crude stem: the case ending goes, then all but the first five letters.
  * "Krušik", "Krušiku" and "Крушика" meet, and so do "izbori" and "izborima".
  */
-function stem(word: string): string {
+export function stem(word: string): string {
   for (const ending of ENDINGS) {
     if (word.length - ending.length >= 3 && word.endsWith(ending)) {
       return word.slice(0, -ending.length).slice(0, STEM_CHARS);
@@ -83,16 +83,20 @@ function stem(word: string): string {
   return word.slice(0, STEM_CHARS);
 }
 
+/** "16.00" is an hour and "1.200" a thousand; a dot or a comma may mark decimals. */
+export function plainNumber(raw: string): string {
+  return raw
+    .replace(/^(\d{1,2})[.:]00$/, "$1")
+    .replace(/\.(?=\d{3}(?!\d))/g, "")
+    .replace(".", ",");
+}
+
 /**
- * "16.00" is an hour and "1.200" a thousand; a dot or a comma may mark decimals.
  * Only numbers that seldom meet by chance count: decimals and three digits or
  * more, but not years.
  */
 function numberStem(raw: string): string | null {
-  const number = raw
-    .replace(/^(\d{1,2})[.:]00$/, "$1")
-    .replace(/\.(?=\d{3}(?!\d))/g, "")
-    .replace(".", ",");
+  const number = plainNumber(raw);
   if (/^(19|20)\d\d$/.test(number)) return null;
   return number.length >= 3 ? `#${number}` : null;
 }

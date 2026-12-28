@@ -35,7 +35,7 @@ export async function moderateContent(params: ModerateContentParams, ctx: Servic
       context: { communitySlug: "-", communityName: "-", inheritsTopic: true },
       seed: `moderate:${params.targetType}:${params.targetId}:${params.action}`,
     },
-    { config: ctx.config, validator: ctx.providers.validation },
+    { config: ctx.config, validator: ctx.providers.validation, now: ctx.now() },
   );
   // Hiding content must never depend on a provider or a budget: when only the
   // validator could not run, a hide proceeds and the codes are kept in the
