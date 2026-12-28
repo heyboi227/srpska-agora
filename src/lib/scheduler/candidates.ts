@@ -3,23 +3,24 @@ import type { AgoraConfig } from "@/lib/config/schema";
 import type { ActionKind } from "@/lib/jobs/types";
 import type { Intent } from "@/lib/providers/types";
 import { SeededRandom } from "@/lib/random";
-import { titleMentions } from "@/lib/serbian/similarity";
+import { isSameTopic, titleMentions } from "@/lib/serbian/similarity";
 import {
   personaReason,
   globalReason,
   noteReason,
   replyReason,
   revisionReason,
+  storyTopicReason,
   summaryReason,
   threadReason,
   voteReason,
   type ReplyTarget,
 } from "./eligibility";
+import type { SnapshotStory, StoryTopic } from "./news";
 import type {
   PersonaInfo,
   SchedulerSnapshot,
   SnapshotComment,
-  SnapshotStory,
   SnapshotThread,
 } from "./snapshot";
 import { NEGATIVE_VOTE_CHANCE, NEGATIVE_VOTE_MIN_SCORE, REPLY_INTENT_WEIGHTS } from "./weights";
@@ -42,6 +43,8 @@ export interface Candidate {
   unanswered: boolean;
   /** Top-level comment on a thread (reply with no parent comment). */
   topLevel: boolean;
+  /** Top-level comment that brings the thread something new from its story. */
+  tellsNews: boolean;
   /** Revisions only: the intent of the challenging reply. */
   challengeIntent: Intent | null;
   contentVersion: { threadCommentCount?: number; targetRevision?: number };
@@ -89,6 +92,7 @@ export function replyCandidates(snap: SchedulerSnapshot, config: AgoraConfig): C
         target.type === "comment"
           ? target.comment.isQuestion && target.comment.replyCount === 0
           : thread.isQuestion && thread.commentCount === 0;
+      const tellsNews = target.type === "thread" && thread.story === "moved_on";
       const targetId = target.type === "comment" ? target.comment.id : thread.id;
       const ownComments = snap.personaThreadComments.get(`${persona.id}:${thread.id}`) ?? 0;
       out.push({
@@ -106,6 +110,7 @@ export function replyCandidates(snap: SchedulerSnapshot, config: AgoraConfig): C
           threadSaturation: -Math.min(1, thread.commentsLast24h / 20),
           threadRecency: Math.exp(-hoursSince(snap.now, thread.lastActivityAt) / 24),
           personaThreadShare: -(ownComments / Math.max(1, thread.commentCount)),
+          laterDevelopment: tellsNews ? 1 : 0,
         },
         flags: {
           affinity,
@@ -116,6 +121,7 @@ export function replyCandidates(snap: SchedulerSnapshot, config: AgoraConfig): C
         relatedCommentId: null,
         unanswered,
         topLevel: target.type === "thread",
+        tellsNews,
         challengeIntent: null,
         contentVersion: {
           threadCommentCount: thread.commentCount,
@@ -128,8 +134,32 @@ export function replyCandidates(snap: SchedulerSnapshot, config: AgoraConfig): C
   return out;
 }
 
+/** What speaks for writing about a story, be it a note or a thread. */
+const storyValues = (
+  snap: SchedulerSnapshot,
+  {
+    firstPublishedAt,
+    independentSources,
+  }: Pick<SnapshotStory, "firstPublishedAt" | "independentSources">,
+) => ({
+  independentSources: Math.min(1, (independentSources - 1) / 2),
+  storyRecency: Math.exp(-hoursSince(snap.now, firstPublishedAt) / 12),
+});
+
+/** Everybody can open a thread about an interest, or about a story in one of their communities. */
 export function threadCandidates(snap: SchedulerSnapshot, config: AgoraConfig): Candidate[] {
   if (globalReason(snap, config, "thread")) return [];
+  const isCovered = ({ text }: StoryTopic) =>
+    snap.discussedTopics.some((other) => isSameTopic(text, other));
+  const subjects = [
+    { topic: null, values: { storyRecency: 0, independentSources: 0, coveredEvent: 0 } },
+    ...snap.storyTopics
+      .filter((topic) => !storyTopicReason(snap, topic))
+      .map((topic) => ({
+        topic,
+        values: { ...storyValues(snap, topic), coveredEvent: isCovered(topic) ? -1 : 0 },
+      })),
+  ];
   const out: Candidate[] = [];
   for (const persona of snap.personas) {
     if (personaReason(snap, config, persona, "thread")) continue;
@@ -138,28 +168,32 @@ export function threadCandidates(snap: SchedulerSnapshot, config: AgoraConfig): 
       const newest = snap.communities.get(communityId)?.newestThreadAt ?? null;
       // No thread yet counts as maximally quiet.
       const quiet = newest ? Math.min(1, hoursSince(snap.now, newest) / 24) : 1;
-      out.push({
-        kind: "thread",
-        personaId: persona.id,
-        communityId,
-        threadId: null,
-        targetId: null,
-        targetType: null,
-        values: {
-          personaRelevance: affinity / 5,
-          topicDiversity: -communityShare(snap, communityId),
-          communityQuietness: quiet,
-          freshEvidence: 0,
-        },
-        flags: { affinity, freshEvidence: false, answersOpenQuestion: false },
-        voteValue: null,
-        relatedCommentId: null,
-        unanswered: false,
-        topLevel: false,
-        challengeIntent: null,
-        contentVersion: {},
-        sortKey: `${persona.id}:${communityId}`,
-      });
+      for (const { topic, values } of subjects) {
+        if (topic && topic.communityId !== communityId) continue;
+        out.push({
+          kind: "thread",
+          personaId: persona.id,
+          communityId,
+          threadId: null,
+          targetId: topic?.storyId ?? null,
+          targetType: null,
+          values: {
+            personaRelevance: affinity / 5,
+            topicDiversity: -communityShare(snap, communityId),
+            communityQuietness: quiet,
+            ...values,
+          },
+          flags: { affinity, freshEvidence: topic !== null, answersOpenQuestion: false },
+          voteValue: null,
+          relatedCommentId: null,
+          unanswered: false,
+          topLevel: false,
+          tellsNews: false,
+          challengeIntent: null,
+          contentVersion: {},
+          sortKey: `${persona.id}:${topic?.storyId ?? communityId}`,
+        });
+      }
     }
   }
   return out;
@@ -213,6 +247,7 @@ export function revisionCandidates(snap: SchedulerSnapshot, config: AgoraConfig)
       relatedCommentId: reply.id,
       unanswered: false,
       topLevel: false,
+      tellsNews: false,
       challengeIntent: reply.intent,
       contentVersion: {
         threadCommentCount: thread.commentCount,
@@ -289,6 +324,7 @@ export function voteCandidates(snap: SchedulerSnapshot, config: AgoraConfig): Ca
         relatedCommentId: null,
         unanswered: false,
         topLevel: false,
+        tellsNews: false,
         challengeIntent: null,
         contentVersion: { targetRevision: t.revision },
         sortKey: `${persona.id}:${t.id}`,
@@ -330,6 +366,7 @@ export function summaryCandidates(snap: SchedulerSnapshot, config: AgoraConfig):
     relatedCommentId: null,
     unanswered: false,
     topLevel: false,
+    tellsNews: false,
     challengeIntent: null,
     contentVersion: {
       threadCommentCount: thread.commentCount,
@@ -357,15 +394,16 @@ export function noteCandidates(snap: SchedulerSnapshot, config: AgoraConfig): Ca
       targetId: story.id,
       targetType: null,
       values: {
+        isDiscussed: story.isDiscussed ? 1 : 0,
         onHomePage: story.isOnHomePage ? 1 : 0,
-        independentSources: Math.min(1, (story.independentSources - 1) / 2),
-        storyRecency: Math.exp(-hoursSince(snap.now, story.firstPublishedAt) / 12),
+        ...storyValues(snap, story),
       },
       flags: { affinity: 0, freshEvidence: true, answersOpenQuestion: false },
       voteValue: null,
       relatedCommentId: null,
       unanswered: false,
       topLevel: false,
+      tellsNews: false,
       challengeIntent: null,
       contentVersion: {},
       sortKey: story.id,
@@ -406,7 +444,8 @@ function weightedPick<T>(items: readonly (readonly [T, number])[], rng: SeededRa
 /**
  * Intent and topic hint for a chosen candidate; seeded, so the same slot always
  * yields the same text plan. A new thread is never steered to an interest that a
- * recent thread title already names; with none left, the hint stays empty.
+ * recent thread title already names; with none left, the hint stays empty. A
+ * story is its own topic and gets no hint.
  */
 export function finalizeIntent(
   c: Candidate,
@@ -416,6 +455,7 @@ export function finalizeIntent(
 ): { intent: Intent | null; topicHint: string | null } {
   switch (c.kind) {
     case "reply":
+      if (c.tellsNews) return { intent: "add_context", topicHint: null };
       if (c.unanswered) return { intent: "answer_question", topicHint: null };
       if (c.topLevel) {
         return { intent: rng.chance(0.5) ? "ask_question" : "add_context", topicHint: null };
@@ -423,6 +463,7 @@ export function finalizeIntent(
       return { intent: weightedPick(REPLY_INTENT_WEIGHTS, rng), topicHint: null };
     case "thread": {
       const intent: Intent = rng.chance(0.5) ? "introduce_topic" : "ask_question";
+      if (c.targetId) return { intent, topicHint: null };
       const interests = (persona?.interests ?? []).filter(
         (interest) => !recentTitles.some((title) => titleMentions(title, interest)),
       );

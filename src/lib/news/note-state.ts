@@ -1,4 +1,4 @@
-import type { storyNotes } from "@/lib/db/schema";
+import type { storyNotes, threads } from "@/lib/db/schema";
 import { lacksVerdict } from "@/lib/gates/publication-gate";
 import { publicationTime } from "./dates";
 import { headlineReasons } from "./notes";
@@ -24,11 +24,19 @@ export interface ArticleRecord extends ArticleOrigin {
   contentHash: string;
 }
 
+/** The discussion that a story has for good, even when it is hidden. */
+export interface StoryThread {
+  id: string;
+  status: (typeof threads.$inferSelect)["status"];
+  commentCount: number;
+}
+
 export interface StoryRecord {
   id: string;
   firstPublishedAt: Date;
   hiddenAt: Date | null;
   noteRemovedAt: Date | null;
+  thread: StoryThread | null;
   /** From sources that are on, oldest first. */
   articles: [ArticleRecord, ...ArticleRecord[]];
   /** Every attempt at a note, newest first. */

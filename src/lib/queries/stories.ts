@@ -1,9 +1,12 @@
+import { and, gt, isNotNull, isNull } from "drizzle-orm";
 import type { DbOrTx } from "@/lib/db/client";
+import { stories } from "@/lib/db/schema";
 import {
   noteState,
   type ArticleRecord,
   type NoteState,
   type StoryRecord,
+  type StoryThread,
 } from "@/lib/news/note-state";
 import { countIndependentSources } from "@/lib/news/origins";
 import { loadStories } from "@/lib/news/story-records";
@@ -42,6 +45,7 @@ export interface NewsStory {
   others: StoryArticle[];
   publishers: number;
   independentSources: number;
+  thread: StoryThread | null;
   /** null when there is none to show; `noteState` tells the administrator why. */
   note: StoryNote | null;
   noteState: NoteState;
@@ -52,7 +56,14 @@ export async function listStories(
   db: DbOrTx,
   { since, hidden }: { since: Date; hidden: boolean },
 ): Promise<NewsStory[]> {
-  return (await loadStories(db, { since, hidden })).map(toNewsStory);
+  const records = await loadStories(
+    db,
+    and(
+      gt(stories.firstPublishedAt, since),
+      hidden ? isNotNull(stories.hiddenAt) : isNull(stories.hiddenAt),
+    ),
+  );
+  return records.map(toNewsStory);
 }
 
 function toStoryArticle(article: ArticleRecord): StoryArticle {
@@ -94,6 +105,7 @@ export function toNewsStory(story: StoryRecord): NewsStory {
     others: others.map(toStoryArticle),
     publishers: new Set(story.articles.map(({ sourceId }) => sourceId)).size,
     independentSources: countIndependentSources(story.articles),
+    thread: story.thread,
     note: toStoryNote(state, story.articles),
     noteState: state,
   };

@@ -21,8 +21,11 @@ export const NEGATIVE_VOTE_CHANCE = 0.15;
 /** A comment is revised at most this many times by the scheduler. */
 export const MAX_REVISION_NUMBER = 3;
 
-/** After this many failed calls about one story in a day, the next story gets its turn. */
-export const MAX_FAILED_NOTES_PER_DAY = 2;
+/** After this many failed notes or threads about one story in a day, the next story gets its turn. */
+export const MAX_FAILURES_PER_STORY = 2;
+
+/** So many replies may be planned to bring one piece of news into a thread. */
+export const MAX_REPLIES_WITH_NEWS = 2;
 
 /** Slot kinds are filled in this order... */
 export const FILL_ORDER: readonly ActionKind[] = [
@@ -62,8 +65,8 @@ export const WEIGHTS = {
   reply: {
     // An open question is the strongest reason to speak; nobody else has answered it.
     unansweredQuestion: 3.0,
-    // A recent source gives the reply something to say that is not already in the thread.
-    freshEvidence: 1.5,
+    // Threads about current events are a little livelier than the others, no more than that.
+    freshEvidence: 0.5,
     // Personas talk mostly where they are at home (affinity 1..5, divided by 5).
     personaRelevance: 2.0,
     // Penalises communities that already dominate the last six hours of activity.
@@ -74,6 +77,8 @@ export const WEIGHTS = {
     threadRecency: 1.0,
     // Keeps one persona from carrying a whole thread.
     personaThreadShare: 1.0,
+    // Something became known that the thread does not mention: as urgent as an open question.
+    laterDevelopment: 3.0,
   },
   thread: {
     // A new thread should come from someone at home in the community.
@@ -82,8 +87,13 @@ export const WEIGHTS = {
     topicDiversity: 2.0,
     // A community without a new thread for a day is ready for one.
     communityQuietness: 1.5,
-    // Always 0 in Phase 2: articles are not linked to communities until Phase 3.
-    freshEvidence: 1.5,
+    // The rest speaks for a story, and is zero for a topic from the persona's interests.
+    // News is talked about while it is new: the pull halves in about eight hours.
+    storyRecency: 4.0,
+    // More sources give a discussion more to go on.
+    independentSources: 1.0,
+    // One event can stay in several stories; readers need no thread about each of them.
+    coveredEvent: 2.0,
   },
   revision: {
     // Being corrected is the strongest reason to revise; plain disagreement is weaker.
@@ -104,6 +114,8 @@ export const WEIGHTS = {
     backlog: 2.0,
   },
   note: {
+    // A thread stands still while the note behind it is out of date.
+    isDiscussed: 4.0,
     // The few stories on the home page are the ones people read.
     onHomePage: 4.0,
     // What several independent sources carry can be told with more confidence.
@@ -131,4 +143,7 @@ export const FEATURE_LABELS: Record<string, string> = {
   onHomePage: "Na početnoj strani",
   independentSources: "Nezavisni izvori",
   storyRecency: "Novija vest",
+  laterDevelopment: "Novi podaci u vesti",
+  coveredEvent: "O događaju već postoji tema",
+  isDiscussed: "Vest ima temu",
 };

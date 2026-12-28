@@ -166,7 +166,7 @@ export async function listRecentRuns(db: DbOrTx, limit = 20): Promise<RunRow[]> 
 
 /** What a decision's target is; the row itself holds only the id. */
 export const TARGET_TYPES: Record<ActionKind, "thread" | "comment" | "story" | null> = {
-  thread: null,
+  thread: "story",
   reply: "comment",
   revision: "comment",
   summary: "thread",

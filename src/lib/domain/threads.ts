@@ -118,7 +118,7 @@ export async function createThread(
             exceedsPartyPolitics:
               isAboutParties(post) &&
               !hasRoomForPartyPolitics(
-                await countRecentThreads(ctx.db, community.id, ctx.now()),
+                (await countRecentThreads(ctx.db, ctx.now())).get(community.id),
               ),
           })
         : undefined,

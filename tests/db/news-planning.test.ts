@@ -1,0 +1,336 @@
+import { and, eq, isNotNull } from "drizzle-orm";
+import { beforeEach, describe, expect, it } from "vitest";
+import { citations, comments, schedulerDecisions, storyNotes, threads } from "@/lib/db/schema";
+import { addComment } from "@/lib/domain/comments";
+import { createThread } from "@/lib/domain/threads";
+import { executeActionJob } from "@/lib/jobs/handlers";
+import { MemoryJobQueue } from "@/lib/jobs/memory-queue";
+import { setStoryHidden } from "@/lib/news/stories";
+import { listRecentDecisions } from "@/lib/queries/scheduler";
+import { previewSchedulerTick, runSchedulerTick } from "@/lib/scheduler";
+import { loadSnapshot } from "@/lib/scheduler/snapshot";
+import { testDb } from "./helpers";
+import { jobHarness, type JobHarness } from "./jobs-fixture";
+import {
+  addArticle,
+  addNote,
+  addSource,
+  addStory,
+  changeArticle,
+  newsConfig,
+  switchSource,
+} from "./news-fixture";
+
+const db = testDb();
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+
+let h: JobHarness;
+beforeEach(async () => {
+  h = await jobHarness(db, { config: newsConfig() });
+});
+
+const hoursAgo = (hours: number) => new Date(h.clock.now().getTime() - hours * HOUR);
+const services = () => h.deps().buildContext(h.config);
+const snapshot = () => loadSnapshot(db, h.config, h.clock.now());
+
+const CLOSED = "Most kod Kanjiže zatvoren je zbog pukotine, a popravka traje 14 dana.";
+
+/** A story by one publisher, with a note that repeats its headline unless told otherwise. */
+async function addNews(
+  title: string,
+  {
+    hours = 2,
+    text = `${title}.`,
+    note = {} as Partial<typeof storyNotes.$inferInsert> | null,
+  },
+) {
+  const added = await addStory(db, [{ source: "dnevnik", title, at: hoursAgo(hours) }]);
+  if (note) {
+    await addNote(db, {
+      storyId: added.storyId,
+      communityId: h.communityId,
+      points: [{ text, articleIds: added.articleIds }],
+      createdAt: hoursAgo(Math.min(hours, 1)),
+      ...note,
+    });
+  }
+  return { storyId: added.storyId, articleId: added.articleIds[0] ?? "" };
+}
+
+const addBridge = () =>
+  addNews("Zatvoren most kod Kanjiže, popravka 14 dana zbog pukotine", { text: CLOSED });
+
+async function openThread(storyId: string, articleId: string, sentence = CLOSED) {
+  const created = await createThread(
+    {
+      actor: h.people.personaA,
+      actionKey: `fx:${storyId}`,
+      communitySlug: h.people.communitySlug,
+      title: "Kuda dok most ne radi?",
+      body: `${sentence} Kuda vi idete do tada?`,
+      citations: [{ source: articleId, sentence }],
+      storyId,
+    },
+    services(),
+  );
+  if (created.status !== "published") throw new Error(`No thread: ${created.codes.join()}`);
+  return created.id;
+}
+
+describe("what the scheduler knows about the news", () => {
+  it("stories with a note and without a thread are topics for 72 hours", async () => {
+    const bridge = await addNews("Zatvoren most kod Kanjiže", {
+      hours: 71,
+      note: { isPartyPolitical: true },
+    });
+    await addNews("Otvorena pijaca u Senti", { hours: 73 });
+    await addNews("Biblioteka u Užicu radi nedeljom", { note: null });
+    await addNews("Sudar kod Čačka", { note: { status: "headline_only", points: [] } });
+    const hidden = await addNews("Novi vrtić u Vršcu", {});
+    await setStoryHidden(db, {
+      storyId: hidden.storyId,
+      hidden: true,
+      accountId: h.people.personaA.accountId,
+      now: h.clock.now(),
+    });
+
+    const snap = await snapshot();
+    expect(snap.storyTopics).toEqual([
+      {
+        storyId: bridge.storyId,
+        communityId: h.communityId,
+        isPartyPolitical: true,
+        firstPublishedAt: hoursAgo(71),
+        independentSources: 1,
+        text: { title: "Zatvoren most kod Kanjiže", body: "Zatvoren most kod Kanjiže." },
+      },
+    ]);
+    expect(snap.recentThreads).toEqual(
+      new Map([[h.communityId, { total: 1, partyPolitical: 0 }]]),
+    );
+
+    // Real news is not for the personas of the demo.
+    h.config.runtime.mode = "mock";
+    expect(await snapshot()).toMatchObject({ storyTopics: [], storiesWithoutNote: [] });
+  });
+
+  it("a story is a topic once, even when its thread is hidden", async () => {
+    const { storyId, articleId } = await addBridge();
+    const threadId = await openThread(storyId, articleId);
+    const covered = { storyTopics: [], discussedTopics: [{ body: CLOSED }] };
+    expect(await snapshot()).toMatchObject(covered);
+    await db.update(threads).set({ status: "hidden" }).where(eq(threads.id, threadId));
+    expect(await snapshot()).toMatchObject(covered);
+  });
+
+  it("what is being discussed gets the next note, also when it has left the home page", async () => {
+    const { storyId, articleId } = await addNews("Zatvoren most kod Kanjiže", { hours: 40 });
+    const threadId = await openThread(storyId, articleId, "Zatvoren most kod Kanjiže.");
+    const market = await addNews("Otvorena pijaca u Senti", { note: null });
+    const waiting = async () =>
+      (await snapshot()).storiesWithoutNote.map(({ id, isDiscussed }) => [id, isDiscussed]);
+    expect(await waiting()).toEqual([[market.storyId, false]]);
+
+    await addStoryArticle(storyId, "Most kod Kanjiže tek za tri nedelje");
+    expect(await waiting()).toEqual([
+      [storyId, true],
+      [market.storyId, false],
+    ]);
+    // Nobody waits for a note under a hidden thread, and an old story is over.
+    await db.update(threads).set({ status: "hidden" }).where(eq(threads.id, threadId));
+    expect(await waiting()).toEqual([[market.storyId, false]]);
+    await db.update(threads).set({ status: "published" }).where(eq(threads.id, threadId));
+    h.clock.advance(33 * HOUR);
+    expect((await waiting()).map(([id]) => id)).not.toContain(storyId);
+  });
+});
+
+/** Another publisher writes about the story, half an hour ago. */
+async function addStoryArticle(storyId: string, title: string) {
+  await addSource(db, "portal");
+  return addArticle(db, { source: "portal", title, at: hoursAgo(0.5), storyId });
+}
+
+describe("a thread behind its story", () => {
+  const LONGER = "Popravka mosta trajaće tri nedelje, a ne 14 dana.";
+  let storyId: string;
+  let threadId: string;
+  const stateOf = async () => (await snapshot()).threadsById.get(threadId)?.story;
+
+  beforeEach(async () => {
+    const bridge = await addBridge();
+    storyId = bridge.storyId;
+    threadId = await openThread(storyId, bridge.articleId);
+    h.clock.advance(HOUR);
+  });
+
+  /** The note is written anew after another publisher joined. */
+  async function tellMore() {
+    const [before] = await db.select().from(storyNotes);
+    const articleId = await addStoryArticle(storyId, "Most kod Kanjiže tek za tri nedelje");
+    await addNote(db, {
+      storyId,
+      communityId: h.communityId,
+      points: [...(before?.points ?? []), { text: LONGER, articleIds: [articleId] }],
+      createdAt: h.clock.now(),
+    });
+    h.clock.advance(MINUTE);
+    return articleId;
+  }
+
+  it("is closed while the forum may not discuss it", async () => {
+    expect((await snapshot()).threadsById.get(h.threadId)?.story).toBe("none");
+    expect(await stateOf()).toBe("open");
+    const setHidden = (hidden: boolean) =>
+      setStoryHidden(db, {
+        storyId,
+        hidden,
+        accountId: h.people.personaA.accountId,
+        now: h.clock.now(),
+      });
+    await setHidden(true);
+    expect(await stateOf()).toBe("closed");
+    await setHidden(false);
+    await switchSource(db, "dnevnik", false);
+    expect(await stateOf()).toBe("closed");
+    await switchSource(db, "dnevnik", true);
+    h.config.runtime.mode = "mock";
+    expect(await stateOf()).toBe("closed");
+    h.config.runtime.mode = "live";
+    expect(await stateOf()).toBe("open");
+  });
+
+  it("has moved on until somebody cites what is new", async () => {
+    const articleId = await tellMore();
+    expect(await stateOf()).toBe("moved_on");
+    const { topCandidates } = await previewSchedulerTick({ ...h, queue: null });
+    expect(topCandidates.reply[0]).toMatchObject({ targetId: threadId, intent: "add_context" });
+
+    const reply = await addComment(
+      {
+        actor: h.people.personaB,
+        actionKey: "fx:news",
+        threadId,
+        body: `${LONGER} Ko je planirao put, neka računa na to.`,
+        citations: [{ source: articleId, sentence: LONGER }],
+      },
+      services(),
+    );
+    expect(reply.status).toBe("published");
+    expect(await stateOf()).toBe("open");
+    // What nobody can read any more counts as unsaid.
+    await db.update(comments).set({ status: "hidden" }).where(eq(comments.threadId, threadId));
+    expect(await stateOf()).toBe("moved_on");
+  });
+
+  it("two attempts bring the news into the thread, or nobody does", async () => {
+    await h.plan("reply", { threadId, targetType: "thread", targetId: threadId });
+    h.clock.advance(MINUTE);
+    await tellMore();
+    const attempt = async (outcome: "published" | "quarantined" | "skipped") => {
+      const { decisionId } = await h.plan("reply", {
+        threadId,
+        targetType: "thread",
+        targetId: threadId,
+      });
+      await db
+        .update(schedulerDecisions)
+        .set({ outcome })
+        .where(eq(schedulerDecisions.id, decisionId));
+      return stateOf();
+    };
+    // The one from before the news does not count, and neither does one that never ran.
+    expect(await attempt("skipped")).toBe("moved_on");
+    expect(await attempt("quarantined")).toBe("moved_on");
+    expect(await attempt("published")).toBe("open");
+  });
+
+  it("after a day the news is no news", async () => {
+    await tellMore();
+    h.clock.advance(23 * HOUR);
+    expect(await stateOf()).toBe("moved_on");
+    h.clock.advance(HOUR);
+    expect(await stateOf()).toBe("open");
+  });
+
+  it("a changed number is news, a new wording is not", async () => {
+    const [article] = await db
+      .select({ articleId: citations.articleId })
+      .from(citations)
+      .where(eq(citations.targetId, threadId));
+    const retell = async (text: string, title: string) => {
+      const articleId = article?.articleId ?? "";
+      await changeArticle(db, articleId, { title, excerpt: "" });
+      await addNote(db, {
+        storyId,
+        communityId: h.communityId,
+        points: [{ text, articleIds: [articleId] }],
+        createdAt: h.clock.now(),
+      });
+      h.clock.advance(MINUTE);
+      return stateOf();
+    };
+    expect(
+      await retell(
+        "Zbog pukotine 14 dana ne radi most kod Kanjiže.",
+        "Most kod Kanjiže ne radi 14 dana",
+      ),
+    ).toBe("open");
+    expect(
+      await retell(
+        "Zbog pukotine 21 dan ne radi most kod Kanjiže.",
+        "Most kod Kanjiže ne radi 21 dan",
+      ),
+    ).toBe("moved_on");
+  });
+});
+
+describe("a story from its first headline to the last word", () => {
+  it("gets a note, a thread, a second note and a reply that tells what is new", async () => {
+    // Slots enough for the whole life of a story within an afternoon, and two personas
+    // who may say more than usual in one thread.
+    h.config.content.maxStoryNotesPerDay = 100;
+    h.config.scheduler.maxThreadContributionsPerPersonaPerDay = 20;
+    const queue = new MemoryJobQueue(() => 0.5);
+    const live = async (hours: number) => {
+      for (let i = 0; i < hours * 60; i += 1) {
+        await runSchedulerTick({ db, config: h.config, clock: h.clock, queue });
+        const until = new Date(h.clock.now().getTime() + MINUTE);
+        await queue.runDue(until, ({ payload }) => executeActionJob(payload, h.deps()), {
+          setClock: (at) => at > h.clock.now() && h.clock.set(at),
+          onDeadLetter: (job, error) => {
+            throw new Error(`${job.kind} failed: ${String(error)}`);
+          },
+        });
+        h.clock.set(until);
+      }
+    };
+    const { storyId } = await addNews("Zatvoren most kod Kanjiže", { note: null });
+    await live(3);
+    const [thread] = await db.select().from(threads).where(isNotNull(threads.storyId));
+    expect(thread).toMatchObject({ storyId, communityId: h.communityId });
+    const opened = (await listRecentDecisions(db, 500)).filter(
+      ({ kind, target }) => kind === "thread" && target.href !== null,
+    );
+    expect(opened).toMatchObject([
+      {
+        outcome: "published",
+        target: { label: "vest: Zatvoren most kod Kanjiže" },
+        resultHref: `/t/${thread?.id}`,
+      },
+    ]);
+
+    const articleId = await addStoryArticle(storyId, "Kanjiža: preko mosta tek 18. januara");
+    await live(2);
+    const written = await db.select().from(storyNotes).orderBy(storyNotes.createdAt);
+    expect(written.map(({ status }) => status)).toEqual(["published", "published"]);
+    const telling = await db
+      .select({ body: comments.body, sentence: citations.claimExcerpt })
+      .from(citations)
+      .innerJoin(comments, eq(comments.id, citations.targetId))
+      .where(and(eq(citations.articleId, articleId), eq(comments.threadId, thread?.id ?? "")));
+    expect(telling.length).toBeGreaterThan(0);
+    for (const { body, sentence } of telling) expect(body).toContain(sentence);
+  });
+});

@@ -845,6 +845,7 @@ export function storyRecordOf(id: string, communityId = "community"): StoryRecor
     firstPublishedAt: first.publishedAt,
     hiddenAt: null,
     noteRemovedAt: null,
+    thread: null,
     articles: [first, ...others],
     notes: [
       {

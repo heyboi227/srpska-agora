@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { asc, eq } from "drizzle-orm";
-import { agentActions, communities, storyNotes } from "@/lib/db/schema";
+import { agentActions, communities, stories, storyNotes } from "@/lib/db/schema";
 import type { ReadArticle } from "@/lib/db/schema/sources";
 import { composeNote, noteBody } from "@/lib/news/compose-note";
 import { needsNote, sourceTextOf, type StoryRecord } from "@/lib/news/note-state";
@@ -39,7 +39,7 @@ async function loadWaitingStory(storyId: string, ctx: ServiceContext): Promise<S
       code: "notes_off",
     });
   }
-  const [story] = await loadStories(ctx.db, { id: storyId });
+  const [story] = await loadStories(ctx.db, eq(stories.id, storyId));
   if (!story) throw new DomainError("not_found", "Story not found.", { code: "story_gone" });
   if (story.hiddenAt) {
     throw new DomainError("forbidden", "The story is hidden.", { code: "story_hidden" });

@@ -1,4 +1,5 @@
-import { and, asc, count, eq, gte, inArray, or } from "drizzle-orm";
+import { and, asc, count, eq, gte, inArray, sql } from "drizzle-orm";
+import { unionAll } from "drizzle-orm/pg-core";
 import type { AgoraConfig } from "@/lib/config/schema";
 import type { DbOrTx } from "@/lib/db/client";
 import { citations, comments, personas, stories, threads } from "@/lib/db/schema";
@@ -10,7 +11,12 @@ import {
   type RecentThreads,
 } from "@/lib/news/party-politics";
 import type { NewsThread } from "@/lib/news/post-checks";
-import { newFacts, storyBrief, type StoryBrief } from "@/lib/news/story-brief";
+import {
+  newFacts,
+  storyBrief,
+  type CitedArticle,
+  type StoryBrief,
+} from "@/lib/news/story-brief";
 import { loadStories } from "@/lib/news/story-records";
 import { DomainError } from "./errors";
 
@@ -36,7 +42,7 @@ async function loadOpenStory(
   config: AgoraConfig,
   storyId: string,
 ): Promise<{ story: StoryRecord; brief: StoryBrief }> {
-  const [story] = writesNotes(config) ? await loadStories(db, { id: storyId }) : [];
+  const [story] = writesNotes(config) ? await loadStories(db, eq(stories.id, storyId)) : [];
   const brief = story ? storyBrief(story) : null;
   if (!story || !brief) throw storyClosed();
   return { story, brief };
@@ -60,7 +66,7 @@ export async function openDiscussion(
   const { brief } = await loadOpenStory(db, config, storyId);
   if (
     brief.isPartyPolitical &&
-    !hasRoomForPartyPolitics(await countRecentThreads(db, brief.communityId, now))
+    !hasRoomForPartyPolitics((await countRecentThreads(db, now)).get(brief.communityId))
   ) {
     throw new DomainError("limit_reached", "Party politics has had its share of new threads.", {
       code: "party_politics_limit",
@@ -109,26 +115,12 @@ export async function loadDiscussion(
     .limit(1);
   if (!opening) throw new DomainError("not_found", "Thread not found.");
   const replies = await db
-    .select({ id: comments.id, body: comments.body, author: personas.displayName })
+    .select({ body: comments.body, author: personas.displayName })
     .from(comments)
     .innerJoin(personas, eq(personas.id, comments.authorPersonaId))
     .where(and(eq(comments.threadId, thread.id), eq(comments.status, "published")))
     .orderBy(asc(comments.createdAt), comments.id);
-  const cited = await db
-    .select({ articleId: citations.articleId, citedAt: citations.createdAt })
-    .from(citations)
-    .where(
-      or(
-        and(eq(citations.targetType, "thread"), eq(citations.targetId, thread.id)),
-        and(
-          eq(citations.targetType, "comment"),
-          inArray(
-            citations.targetId,
-            replies.map(({ id }) => id),
-          ),
-        ),
-      ),
-    );
+  const cited = (await loadCitedArticles(db, [thread.id])).get(thread.id) ?? [];
   const authors = [opening, ...replies].map(({ author }) => author);
   return {
     brief,
@@ -143,26 +135,50 @@ export async function loadDiscussion(
   };
 }
 
-/** The community's published threads of the last week, and how many are about party politics. */
+/** What the opening posts and the published comments of these threads cite, by thread. */
+export async function loadCitedArticles(
+  db: DbOrTx,
+  threadIds: string[],
+): Promise<Map<string, CitedArticle[]>> {
+  if (threadIds.length === 0) return new Map();
+  const cited = {
+    articleId: citations.articleId,
+    citedAt: citations.createdAt,
+  };
+  const rows = await unionAll(
+    db
+      .select({ threadId: citations.targetId, ...cited })
+      .from(citations)
+      .where(and(eq(citations.targetType, "thread"), inArray(citations.targetId, threadIds))),
+    db
+      .select({ threadId: comments.threadId, ...cited })
+      .from(citations)
+      .innerJoin(comments, eq(comments.id, citations.targetId))
+      .where(
+        and(
+          eq(citations.targetType, "comment"),
+          eq(comments.status, "published"),
+          inArray(comments.threadId, threadIds),
+        ),
+      ),
+  );
+  return Map.groupBy(rows, ({ threadId }) => threadId);
+}
+
+/** By community, the last week's published threads and how many are about party politics. */
 export async function countRecentThreads(
   db: DbOrTx,
-  communityId: string,
   now: Date,
-): Promise<RecentThreads> {
+): Promise<Map<string, RecentThreads>> {
   const since = new Date(now.getTime() - PARTY_POLITICS_WINDOW_DAYS * 86_400_000);
   const rows = await db
-    .select({ isPartyPolitical: threads.isPartyPolitical, n: count() })
+    .select({
+      communityId: threads.communityId,
+      total: count(),
+      partyPolitical: sql<number>`(count(*) filter (where ${threads.isPartyPolitical}))::int`,
+    })
     .from(threads)
-    .where(
-      and(
-        eq(threads.communityId, communityId),
-        eq(threads.status, "published"),
-        gte(threads.createdAt, since),
-      ),
-    )
-    .groupBy(threads.isPartyPolitical);
-  return {
-    total: rows.reduce((sum, { n }) => sum + n, 0),
-    partyPolitical: rows.find(({ isPartyPolitical }) => isPartyPolitical)?.n ?? 0,
-  };
+    .where(and(eq(threads.status, "published"), gte(threads.createdAt, since)))
+    .groupBy(threads.communityId);
+  return new Map(rows.map(({ communityId, ...counts }) => [communityId, counts]));
 }

@@ -72,6 +72,7 @@ function story(over: Partial<StoryRecord> = {}): StoryRecord {
     firstPublishedAt: new Date("2026-12-28T06:00:00Z"),
     hiddenAt: null,
     noteRemovedAt: null,
+    thread: null,
     articles: [article("dnevnik")],
     notes: [],
     ...over,

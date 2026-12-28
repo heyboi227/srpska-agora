@@ -52,5 +52,6 @@ export interface RecentThreads {
  * Whether one more thread about party politics keeps them within a third. The
  * limit holds in every community, and so it holds for the forum as a whole.
  */
-export const hasRoomForPartyPolitics = ({ total, partyPolitical }: RecentThreads): boolean =>
-  (partyPolitical + 1) * 3 <= total + 1;
+export const hasRoomForPartyPolitics = (
+  { total, partyPolitical }: RecentThreads = { total: 0, partyPolitical: 0 },
+): boolean => (partyPolitical + 1) * 3 <= total + 1;
