@@ -4,6 +4,7 @@ import {
   hasUnreadReport,
   needsNote,
   noteState,
+  unreadSince,
   type ArticleRecord,
   type NoteRow,
   type StoryRecord,
@@ -40,6 +41,7 @@ function article(publisher: keyof typeof TEXTS, over: Partial<ArticleRecord> = {
     publishedAt,
     publishedDateOnly: false,
     retrievedAt: publishedAt,
+    contentChangedAt: null,
     contentHash: `hash-${publisher}`,
     ...TEXTS[publisher],
     ...over,
@@ -175,7 +177,7 @@ describe("what a story's note is worth now", () => {
       ],
       notes: [later, note()],
     });
-    expect(changed).toEqual({ state: { kind: "outdated" }, needs: false });
+    expect(changed).toEqual({ state: { kind: "outdated" }, needs: true });
   });
 
   it("a rejected note is tried again only when there is more to read", () => {
@@ -217,6 +219,18 @@ describe("a report that nobody has read", () => {
     expect(unread([])).toBe(true);
     expect(unread([note()])).toBe(true);
     expect(unread([{ ...rejected, readArticles: [readUpdate] }, note()])).toBe(false);
+  });
+
+  it("waits from when it came in, or from when its publisher changed what was read", () => {
+    const [cameIn, changedAt] = [8, 11].map((at) => new Date(Date.UTC(2026, 11, 28, at)));
+    const since = (contentHash: string, notes: NoteRow[]) => {
+      const seen = { retrievedAt: cameIn, contentChangedAt: changedAt, contentHash };
+      return unreadSince(story({ articles: [article("dnevnik", seen)], notes }));
+    };
+    expect(since("new", [])).toEqual(cameIn);
+    expect(since("new", [note()])).toEqual(changedAt);
+    // Changed and changed back.
+    expect(since("hash-dnevnik", [note()])).toBeNull();
   });
 
   it("does not count when it is more than a note writer reads", () => {

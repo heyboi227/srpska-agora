@@ -23,6 +23,8 @@ export interface ArticleRecord extends ArticleOrigin {
   publishedDateOnly: boolean;
   /** When the forum first saw it, which can be long after its publication. */
   retrievedAt: Date;
+  /** When the forum last saw that its publisher had changed the text. */
+  contentChangedAt: Date | null;
   contentHash: string;
 }
 
@@ -120,18 +122,30 @@ function stillStands(note: NoteRow, current: ReadonlyMap<string, ArticleRecord>)
 }
 
 /**
- * Whether there is a report that no attempt at a note has read. It may say that
- * people were hurt, so nobody opens a discussion before somebody has read it.
+ * Since when there is a report that no attempt at a note has read, be it a new
+ * article or a new text of an old one; null when there is none.
  */
-export function hasUnreadReport({ articles, notes }: StoryRecord): boolean {
-  const read = new Set(notes.flatMap(({ readArticles }) => readArticles.map(({ id }) => id)));
-  return chooseNoteArticles(articles).some(({ id }) => !read.has(id));
+export function unreadSince({ articles, notes }: StoryRecord): Date | null {
+  const read = notes.flatMap(({ readArticles }) => readArticles);
+  const times = chooseNoteArticles(articles).flatMap((article) => {
+    const versions = read.filter(({ id }) => id === article.id);
+    if (versions.length === 0) return [article.retrievedAt.getTime()];
+    if (versions.some(({ contentHash }) => contentHash === article.contentHash)) return [];
+    return [(article.contentChangedAt ?? article.retrievedAt).getTime()];
+  });
+  return times.length > 0 ? new Date(Math.min(...times)) : null;
 }
 
 /**
+ * Whether there is a report that nobody has read. It may say that people were
+ * hurt, so nobody opens a discussion before somebody has read it.
+ */
+export const hasUnreadReport = (story: StoryRecord): boolean => unreadSince(story) !== null;
+
+/**
  * Whether the story is waiting for a note: it has none, something was reported
- * since the last attempt, or a text behind the present note has changed. A
- * draft that failed the checks is not tried again on the same texts.
+ * since the last attempt, or a source behind the present note has changed or is
+ * gone. A draft that failed the checks is not tried again on the same texts.
  */
 export function needsNote(story: StoryRecord): boolean {
   const state = noteState(story);

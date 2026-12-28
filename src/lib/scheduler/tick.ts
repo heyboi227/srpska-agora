@@ -181,6 +181,7 @@ export async function runSchedulerTick(deps: SchedulerDeps): Promise<TickResult>
 
   // 6. Slots.
   const planStart = performance.now();
+  const waiting = dueNoteStories(snap, config);
   const plans = planSlots({
     hour: snap.hour,
     scheduler: config.scheduler,
@@ -189,7 +190,8 @@ export async function runSchedulerTick(deps: SchedulerDeps): Promise<TickResult>
     usedToday: snap.usedToday,
     plannedLastHour: snap.plannedLastHour,
     dueSummaries: dueSummaryThreads(snap, config).length,
-    dueNotes: dueNoteStories(snap).length,
+    dueNotes: waiting.length,
+    urgentNotes: waiting.filter(({ isUrgent }) => isUrgent).length,
     maxActionsPerTick: config.scheduler.maxActionsPerTick,
     seed: `${now.toISOString()}:slots`,
   });
@@ -389,6 +391,7 @@ export async function previewSchedulerTick(deps: SchedulerDeps): Promise<Preview
   const now = clock.now();
   const status = await getBudgetStatus(db, config, clock);
   const snap = await loadSnapshot(db, config, now);
+  const waiting = dueNoteStories(snap, config);
   const plans = planSlots({
     hour: snap.hour,
     scheduler: config.scheduler,
@@ -397,7 +400,8 @@ export async function previewSchedulerTick(deps: SchedulerDeps): Promise<Preview
     usedToday: emptyCounts(),
     plannedLastHour: emptyCounts(),
     dueSummaries: dueSummaryThreads(snap, config).length,
-    dueNotes: dueNoteStories(snap).length,
+    dueNotes: waiting.length,
+    urgentNotes: waiting.filter(({ isUrgent }) => isUrgent).length,
     maxActionsPerTick: config.scheduler.maxActionsPerTick,
     seed: `${now.toISOString()}:preview-slots`,
   });

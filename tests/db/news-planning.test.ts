@@ -1,6 +1,7 @@
 import { and, eq, isNotNull } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  articles,
   citations,
   comments,
   personas,
@@ -177,6 +178,79 @@ describe("what the scheduler knows about the news", () => {
     h.clock.advance(33 * HOUR);
     expect((await waiting()).map(([id]) => id)).not.toContain(storyId);
   });
+
+  it("a report about something discussed is read after an hour at the latest", async () => {
+    const threadIds = new Map<string, string>();
+    const discussed = async (title: string, report: { title: string; minutes: number }) => {
+      const { storyId, articleId } = await addNews(title, {});
+      threadIds.set(storyId, await openThread(storyId, articleId, `${title}.`));
+      const at = new Date(h.clock.now().getTime() - report.minutes * MINUTE);
+      await addArticle(db, { source: "dnevnik", title: report.title, at, storyId });
+      return storyId;
+    };
+    const stateOf = async (storyId: string) =>
+      (await snapshot()).threadsById.get(threadIds.get(storyId) ?? "")?.story;
+    const bridge = await discussed("Zatvoren most kod Kanjiže", {
+      title: "Kod mosta traže vozača kamiona",
+      minutes: 20,
+    });
+    const market = await discussed("Otvorena pijaca u Senti", {
+      title: "Pijaca u Senti radi i nedeljom",
+      minutes: 50,
+    });
+    const { storyId: other } = await addNews("Novi vrtić u Vršcu", { hours: 9, note: null });
+    const waiting = async () =>
+      (await snapshot()).storiesWithoutNote.map(({ id, isUrgent }) => [id, isUrgent]);
+    // The longest wait comes first.
+    expect(await waiting()).toEqual([
+      [market, false],
+      [bridge, false],
+      [other, false],
+    ]);
+
+    // Ten minutes in which chance brings no note, and then one is planned at once.
+    const queue = new MemoryJobQueue(() => 0.5);
+    const planned = async () => {
+      await runSchedulerTick({ db, config: h.config, clock: h.clock, queue });
+      h.clock.advance(MINUTE);
+      const notes = eq(schedulerDecisions.kind, "note");
+      const rows = await db
+        .select({ storyId: schedulerDecisions.targetId })
+        .from(schedulerDecisions)
+        .where(notes);
+      return rows.map(({ storyId }) => storyId);
+    };
+    for (let minute = 0; minute < 10; minute += 1) {
+      expect(await stateOf(market)).toBe("open");
+      expect(await planned()).toEqual([]);
+    }
+    expect((await waiting())[0]).toEqual([market, true]);
+    // Until somebody has read the report, nobody goes on talking either.
+    expect([await stateOf(market), await stateOf(bridge)]).toEqual(["closed", "open"]);
+    expect(await planned()).toEqual([market]);
+    for (let minute = 0; minute < 10; minute += 1) expect(await planned()).toEqual([market]);
+    const writeAnew = () =>
+      addNote(db, {
+        storyId: market,
+        communityId: h.communityId,
+        points: [],
+        createdAt: h.clock.now(),
+      });
+    await writeAnew();
+    expect(await stateOf(market)).toBe("open");
+
+    // A changed text is a new report, too.
+    const [report] = await db.select().from(articles).where(eq(articles.storyId, market));
+    const changed = { title: "Pijaca u Senti ipak ne radi nedeljom", excerpt: "" };
+    await changeArticle(db, report?.id ?? "", { ...changed, at: h.clock.now() });
+    h.clock.advance(59 * MINUTE);
+    expect(await stateOf(market)).toBe("open");
+    h.clock.advance(MINUTE);
+    expect((await waiting()).find(([id]) => id === market)).toEqual([market, true]);
+    expect(await stateOf(market)).toBe("closed");
+    await writeAnew();
+    expect(await stateOf(market)).toBe("open");
+  });
 });
 
 describe("what may belong to a story that is discussed", () => {
@@ -236,8 +310,24 @@ describe("what may belong to a story that is discussed", () => {
       hours: 1.5,
       note: null,
     });
-    const waiting = (await snapshot()).storiesWithoutNote.map(({ id }) => id);
-    expect(waiting).toEqual([near.storyId, onHomePage.storyId, ordinary.storyId]);
+    const waiting = async () =>
+      (await snapshot()).storiesWithoutNote.map(({ id, isUrgent }) => [id, isUrgent]);
+    expect(await waiting()).toEqual([
+      [near.storyId, true],
+      [onHomePage.storyId, false],
+      [ordinary.storyId, false],
+    ]);
+
+    // Something new in the discussed story comes before it, but not once it has waited an hour.
+    const update = { title: FIRE, excerpt: "Vatra je pod kontrolom." };
+    await changeArticle(db, discussed.articleId, { ...update, at: h.clock.now() });
+    const order = async () => (await waiting()).map(([id]) => id);
+    expect((await order()).slice(0, 2)).toEqual([near.storyId, discussed.storyId]);
+    await db
+      .update(articles)
+      .set({ retrievedAt: hoursAgo(0.5) })
+      .where(eq(articles.id, near.articleId));
+    expect((await order()).slice(0, 2)).toEqual([discussed.storyId, near.storyId]);
   });
 });
 
@@ -426,7 +516,7 @@ describe("a thread behind its story", () => {
       .where(eq(citations.targetId, threadId));
     const retell = async (text: string, title: string) => {
       const articleId = article?.articleId ?? "";
-      await changeArticle(db, articleId, { title, excerpt: "" });
+      await changeArticle(db, articleId, { title, excerpt: "", at: h.clock.now() });
       await addNote(db, {
         storyId,
         communityId: h.communityId,

@@ -109,11 +109,11 @@ export async function addNote(
 export async function changeArticle(
   db: Db,
   id: string,
-  { title, excerpt }: { title: string; excerpt: string },
+  { title, excerpt, at }: { title: string; excerpt: string; at: Date },
 ): Promise<void> {
   await db
     .update(articles)
-    .set({ title, excerpt, contentHash: hashContent(title, excerpt) })
+    .set({ title, excerpt, contentHash: hashContent(title, excerpt), contentChangedAt: at })
     .where(eq(articles.id, id));
 }
 

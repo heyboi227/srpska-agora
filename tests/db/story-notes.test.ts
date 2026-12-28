@@ -467,6 +467,7 @@ describe("when something goes wrong on the way", () => {
     await changeArticle(db, articleIds[0] ?? "", {
       title: DNEVNIK.title,
       excerpt: DNEVNIK.excerpt.replace("14", "20"),
+      at: h.clock.now(),
     });
     h.val.failWith = null;
     h.notes.script = () => ({
@@ -558,7 +559,11 @@ describe("after a note is written", () => {
     const { storyId, articleIds } = await addBridge();
     await writeNote(storyId);
     const change = (excerpt: string) =>
-      changeArticle(db, articleIds[0] ?? "", { title: DNEVNIK.title, excerpt });
+      changeArticle(db, articleIds[0] ?? "", {
+        title: DNEVNIK.title,
+        excerpt,
+        at: h.clock.now(),
+      });
 
     await change("Pukotina u nosaču zatvorila je most na Tisi. Popravka traje 14 dana.");
     expect((await shown(storyId))?.note).toMatchObject({ textsChanged: true });

@@ -30,6 +30,7 @@ function article({ source, title, excerpt = "", hour = 0 }: Item): ArticleRecord
     publishedAt,
     publishedDateOnly: false,
     retrievedAt: publishedAt,
+    contentChangedAt: null,
     contentHash: `hash-${made}`,
   };
 }

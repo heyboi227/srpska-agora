@@ -100,6 +100,8 @@ export interface SlotPlanInput {
   dueSummaries: number;
   /** Stories that wait for a note right now. */
   dueNotes: number;
+  /** Those among them that must not wait for a lucky draw. */
+  urgentNotes: number;
   maxActionsPerTick: number;
   seed: string;
 }
@@ -113,7 +115,8 @@ export function planSlots(input: SlotPlanInput): Record<ActionKind, SlotPlan> {
     const dailyMax =
       kind === "note" && input.dueNotes === 0 ? 0 : dailyMaxFor(kind, input.content);
     const expected = expectedSlots(dailyMax, input.hour, input.scheduler, input.periodSec);
-    const raw = drawSlots(expected, rng);
+    const drawn = drawSlots(expected, rng);
+    const raw = kind === "note" && input.urgentNotes > 0 ? Math.max(1, drawn) : drawn;
     const remainingToday = Math.max(0, dailyMax - input.usedToday[kind]);
     const burst = burstLimit(
       hourlyExpected(dailyMax, input.hour, input.scheduler),

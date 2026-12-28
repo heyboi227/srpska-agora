@@ -1,7 +1,7 @@
 import type { AgoraConfig } from "@/lib/config/schema";
 import type { ActionKind } from "@/lib/jobs/types";
 import { hasRoomForPartyPolitics } from "@/lib/news/party-politics";
-import type { StoryTopic } from "./news";
+import type { SnapshotStory, StoryTopic } from "./news";
 import { dailyMaxFor } from "./pacing";
 import {
   usageOf,
@@ -10,7 +10,12 @@ import {
   type SnapshotComment,
   type SnapshotThread,
 } from "./snapshot";
-import { MAX_FAILURES_PER_STORY, MAX_REVISION_NUMBER, MIN_STOPPED_REPLIES } from "./weights";
+import {
+  MAX_FAILURES_PER_STORY,
+  MAX_REVISION_NUMBER,
+  MIN_STOPPED_REPLIES,
+  ONE_NOTE_KEPT_IN,
+} from "./weights";
 
 /** Why a candidate was removed. Tests assert these codes. */
 export type IneligibleReason =
@@ -37,6 +42,7 @@ export type IneligibleReason =
   | "summary_in_flight"
   | "note_in_flight"
   | "note_failed_today"
+  | "note_kept_for_discussions"
   | "story_closed"
   | "replies_stopped_today"
   | "thread_in_flight"
@@ -238,9 +244,18 @@ export function summaryReason(
   return snap.queuedSummaryThreads.has(thread.id) ? "summary_in_flight" : null;
 }
 
-export function noteReason(snap: SchedulerSnapshot, storyId: string): IneligibleReason | null {
-  if (snap.queuedNoteStories.has(storyId)) return "note_in_flight";
-  return hasFailedToday(snap, "note", storyId) ? "note_failed_today" : null;
+export function noteReason(
+  snap: SchedulerSnapshot,
+  config: AgoraConfig,
+  { id, concernsDiscussion }: SnapshotStory,
+): IneligibleReason | null {
+  if (snap.queuedNoteStories.has(id)) return "note_in_flight";
+  if (hasFailedToday(snap, "note", id)) return "note_failed_today";
+  const perDay = config.content.maxStoryNotesPerDay;
+  const forAnyStory = perDay - Math.floor(perDay / ONE_NOTE_KEPT_IN);
+  return !concernsDiscussion && snap.usedToday.note >= forAnyStory
+    ? "note_kept_for_discussions"
+    : null;
 }
 
 const hasFailedToday = (snap: SchedulerSnapshot, kind: ActionKind, storyId: string) =>

@@ -347,7 +347,7 @@ describe("what the administrator sees of a discussion", () => {
     expect(calm.map(hasSensitiveThread)).toEqual([false]);
 
     const crash = { title: "Dvoje poginulo kod zatvorenog mosta", excerpt: "" };
-    await changeArticle(db, second, crash);
+    await changeArticle(db, second, { ...crash, at: h.clock.now() });
     expect((await discussed()).map(hasSensitiveThread)).toEqual([true]);
     await db.update(threads).set({ status: "hidden" }).where(eq(threads.id, threadId));
     expect((await discussed()).map(hasSensitiveThread)).toEqual([false]);

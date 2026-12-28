@@ -3,7 +3,12 @@ import type { AgoraConfig } from "@/lib/config/schema";
 import type { DbOrTx } from "@/lib/db/client";
 import { stories, storyNotes } from "@/lib/db/schema";
 import { countRecentThreads, loadCitedArticles } from "@/lib/domain/discussions";
-import { hasUnreadReport, needsNote, type StoryRecord } from "@/lib/news/note-state";
+import {
+  hasUnreadReport,
+  needsNote,
+  unreadSince,
+  type StoryRecord,
+} from "@/lib/news/note-state";
 import { findNeighbours, tellsOfHarm } from "@/lib/news/neighbours";
 import { writesNotes } from "@/lib/news/notes";
 import { countIndependentSources } from "@/lib/news/origins";
@@ -13,6 +18,7 @@ import { newFacts, storyBrief } from "@/lib/news/story-brief";
 import { loadStories } from "@/lib/news/story-records";
 import { toNewsStory } from "@/lib/queries/stories";
 import type { TopicText } from "@/lib/serbian/similarity";
+import { MAX_NOTE_WAIT_HOURS } from "./weights";
 
 /** The part of the scheduler's snapshot that comes from the news. */
 
@@ -26,6 +32,10 @@ export interface SnapshotStory {
   isOnHomePage: boolean;
   /** Its thread waits for the note as well. */
   isDiscussed: boolean;
+  /** It is discussed, or may be about the same event as a story that is. */
+  concernsDiscussion: boolean;
+  /** It concerns a discussion, and a report in it has waited long enough. */
+  isUrgent: boolean;
 }
 
 /** A story with a note and without a thread: something to open one about. */
@@ -82,6 +92,7 @@ export async function loadNews(
   const panelSince = hoursAgo(featuredFreshnessHours);
   /** ...and about those a thread may still be opened. */
   const threadsSince = hoursAgo(candidateFreshnessHours);
+  const longAgo = hoursAgo(MAX_NOTE_WAIT_HOURS);
   const publishedNote = db
     .select({ id: storyNotes.id })
     .from(storyNotes)
@@ -105,11 +116,15 @@ export async function loadNews(
   const withBrief = records.filter((story) => storyBrief(story));
   const neighbours = findNeighbours(withBrief, recent);
   const neighboursOf = ({ id }: StoryRecord) => neighbours.get(id) ?? [];
-  const talkable = withBrief.filter((story) => !neighboursOf(story).some(tellsOfHarm));
+  const isUnreadForLong = (story: StoryRecord) => (unreadSince(story) ?? now) <= longAgo;
+  const talkable = withBrief.filter(
+    (story) => !isUnreadForLong(story) && !neighboursOf(story).some(tellsOfHarm),
+  );
   return {
     storiesWithoutNote: waitingForNote(recent, {
       nearDiscussed: new Set(records.filter(isDiscussed).flatMap(neighboursOf)),
       panelSince,
+      longAgo,
       maxFeaturedStories,
       now,
     }),
@@ -130,19 +145,22 @@ const isDiscussed = ({ thread }: StoryRecord) => thread?.status === "published";
 
 /**
  * The stories being discussed come first, then whatever may belong to a discussion,
- * because it can tell of people who were hurt, then the ones on the home page, and
- * then the news panel in its order.
+ * because it can tell of people who were hurt. The ones on the home page follow, and
+ * then the news panel in its order. A report that concerns a discussion and has waited
+ * for long passes them all.
  */
 function waitingForNote(
   recent: readonly StoryRecord[],
   {
     nearDiscussed,
     panelSince,
+    longAgo,
     maxFeaturedStories,
     now,
   }: {
     nearDiscussed: ReadonlySet<StoryRecord>;
     panelSince: Date;
+    longAgo: Date;
     maxFeaturedStories: number;
     now: Date;
   },
@@ -155,16 +173,25 @@ function waitingForNote(
     .map((story) => {
       const place = places.get(story.id) ?? onPanel.length;
       const isOnHomePage = place < maxFeaturedStories;
-      const turn = [isDiscussed(story), nearDiscussed.has(story), isOnHomePage, true];
-      return { story, isOnHomePage, place, turn: turn.indexOf(true) };
+      const groups = [isDiscussed(story), nearDiscussed.has(story), isOnHomePage, true];
+      const group = groups.indexOf(true);
+      const concernsDiscussion = group < 2;
+      const since = (concernsDiscussion ? unreadSince(story) : null) ?? now;
+      const isUrgent = since <= longAgo;
+      const turn = isUrgent ? -1 : group;
+      return { story, isOnHomePage, place, turn, concernsDiscussion, since, isUrgent };
     })
-    .sort((a, b) => a.turn - b.turn || a.place - b.place)
-    .map(({ story, isOnHomePage }) => ({
+    .sort(
+      (a, b) => a.turn - b.turn || a.since.getTime() - b.since.getTime() || a.place - b.place,
+    )
+    .map(({ story, isOnHomePage, concernsDiscussion, isUrgent }) => ({
       id: story.id,
       firstPublishedAt: story.firstPublishedAt,
       independentSources: countIndependentSources(story.articles),
       isOnHomePage,
       isDiscussed: isDiscussed(story),
+      concernsDiscussion,
+      isUrgent,
     }));
 }
 

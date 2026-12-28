@@ -41,6 +41,8 @@ const services = () => h.deps().buildContext(h.config);
 const CLOSED = "Zbog pukotine je zatvoren most kod Kanjiže, a popravka će trajati 14 dana.";
 const DETOUR = "Direktorka puteva Mara Vidojev kaže da se Tisa do tada prelazi kod Sente.";
 const UNCLEAR = "Nije rečeno od čega je pukotina nastala.";
+/** What a publisher makes of its first report, so that the note no longer stands. */
+const OPEN_AGAIN = { title: "Most kod Kanjiže ostaje otvoren", excerpt: "" };
 
 async function addBridge(note: Partial<Parameters<typeof addNote>[1]> = {}) {
   const { storyId, articleIds } = await addStory(db, [
@@ -253,9 +255,7 @@ describe("a thread about a story", () => {
     );
     await setNoteRemoved(db, { storyId, removed: false, ...by });
     expect(
-      await refused(() =>
-        changeArticle(db, first, { title: "Most kod Kanjiže ostaje otvoren", excerpt: "" }),
-      ),
+      await refused(() => changeArticle(db, first, { ...OPEN_AGAIN, at: h.clock.now() })),
     ).toEqual(closed);
   });
 
@@ -560,7 +560,7 @@ describe("a reply under a story", () => {
   it("waits while the forum may not talk about the story", async () => {
     const { storyId, first } = await addBridge();
     const threadId = await openThread(storyId);
-    await changeArticle(db, first, { title: "Most kod Kanjiže ostaje otvoren", excerpt: "" });
+    await changeArticle(db, first, { ...OPEN_AGAIN, at: h.clock.now() });
     expect(await run(planReply(threadId))).toMatchObject({
       outcome: "skipped",
       code: "story_closed",
