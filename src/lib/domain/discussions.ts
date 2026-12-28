@@ -3,7 +3,7 @@ import { unionAll } from "drizzle-orm/pg-core";
 import type { AgoraConfig } from "@/lib/config/schema";
 import type { DbOrTx } from "@/lib/db/client";
 import { citations, comments, personas, stories, threads } from "@/lib/db/schema";
-import type { StoryRecord } from "@/lib/news/note-state";
+import { hasUnreadReport, type StoryRecord } from "@/lib/news/note-state";
 import { writesNotes } from "@/lib/news/notes";
 import {
   hasRoomForPartyPolitics,
@@ -63,7 +63,8 @@ export async function openDiscussion(
   { storyId, writer, now }: { storyId: string; writer: string; now: Date },
 ): Promise<Discussion> {
   await assertHasNoThread(db, storyId);
-  const { brief } = await loadOpenStory(db, config, storyId);
+  const { story, brief } = await loadOpenStory(db, config, storyId);
+  if (hasUnreadReport(story)) throw storyClosed();
   if (
     brief.isPartyPolitical &&
     !hasRoomForPartyPolitics((await countRecentThreads(db, now)).get(brief.communityId))

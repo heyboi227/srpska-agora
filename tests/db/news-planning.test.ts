@@ -122,6 +122,22 @@ describe("what the scheduler knows about the news", () => {
     expect(await snapshot()).toMatchObject({ storyTopics: [], storiesWithoutNote: [] });
   });
 
+  it("a story with a report that nobody has read waits for a note and is no topic", async () => {
+    const { storyId } = await addBridge();
+    const state = async () => {
+      const { storyTopics, storiesWithoutNote } = await snapshot();
+      return [storyTopics, storiesWithoutNote].map((list) => list.length);
+    };
+    expect(await state()).toEqual([1, 0]);
+    await addArticle(db, {
+      source: "dnevnik",
+      title: "Kod mosta traže vozača kamiona",
+      at: hoursAgo(0.5),
+      storyId,
+    });
+    expect(await state()).toEqual([0, 1]);
+  });
+
   it("a story is a topic once, even when its thread is hidden", async () => {
     const { storyId, articleId } = await addBridge();
     const threadId = await openThread(storyId, articleId);

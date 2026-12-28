@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { explainMissingNote } from "@/lib/news/explain";
 import {
+  hasUnreadReport,
   needsNote,
   noteState,
   type ArticleRecord,
@@ -81,6 +82,15 @@ function story(over: Partial<StoryRecord> = {}): StoryRecord {
   };
 }
 
+const read = (publisher: keyof typeof TEXTS) => ({
+  id: `article-${publisher}`,
+  contentHash: `hash-${publisher}`,
+});
+/** The first article and a later one by the same publisher. */
+const withUpdate = (): StoryRecord["articles"] => [
+  article("dnevnik"),
+  article("dnevnik", { id: "article-dnevnik-2", contentHash: "hash-2" }),
+];
 const rejected = note({ status: "rejected", points: [], codes: ["name_not_in_sources"] });
 const judge = (over: Partial<StoryRecord>) => {
   const record = story(over);
@@ -110,10 +120,9 @@ describe("what a story's note is worth now", () => {
     expect(needs).toBe(true);
   });
 
-  it("a second article of the same publisher is not", () => {
-    const update = article("dnevnik", { id: "article-dnevnik-2", contentHash: "hash-2" });
-    const { state, needs } = judge({ articles: [article("dnevnik"), update], notes: [note()] });
-    expect([state.kind, needs]).toEqual(["shown", false]);
+  it("so is a further report of the same publisher", () => {
+    const { state, needs } = judge({ articles: withUpdate(), notes: [note()] });
+    expect([state.kind, needs]).toEqual(["shown", true]);
   });
 
   it("a changed text keeps the note only while its names and numbers stand", () => {
@@ -169,13 +178,13 @@ describe("what a story's note is worth now", () => {
     expect(changed).toEqual({ state: { kind: "outdated" }, needs: false });
   });
 
-  it("a rejected note is tried again only with another publisher", () => {
-    const read = [{ id: "article-dnevnik", contentHash: "hash-dnevnik" }];
-    const attempt = { ...rejected, readArticles: read };
+  it("a rejected note is tried again only when there is more to read", () => {
+    const attempt = { ...rejected, readArticles: [read("dnevnik")] };
     expect(judge({ notes: [attempt] })).toEqual({
       state: { kind: "rejected", codes: ["name_not_in_sources"] },
       needs: false,
     });
+    expect(judge({ articles: withUpdate(), notes: [attempt] }).needs).toBe(true);
     const articles: StoryRecord["articles"] = [article("dnevnik"), article("portal")];
     expect(judge({ articles, notes: [attempt] }).needs).toBe(true);
   });
@@ -185,10 +194,44 @@ describe("what a story's note is worth now", () => {
     expect(judge({ notes: [attempt] }).needs).toBe(true);
   });
 
-  it("three attempts are enough", () => {
+  it("three attempts are enough, and six while people discuss the story", () => {
     const articles: StoryRecord["articles"] = [article("dnevnik"), article("portal")];
-    expect(judge({ articles, notes: [note(), note()] }).needs).toBe(true);
-    expect(judge({ articles, notes: [note(), note(), note()] }).needs).toBe(false);
+    const attempts = (count: number) => Array.from({ length: count }, () => note());
+    const needs = (count: number, status?: "published" | "hidden") =>
+      judge({
+        articles,
+        notes: attempts(count),
+        thread: status ? { id: "thread", title: "Most", status, commentCount: 2 } : null,
+      }).needs;
+    expect([needs(2), needs(3)]).toEqual([true, false]);
+    expect([needs(5, "published"), needs(6, "published")]).toEqual([true, false]);
+    expect(needs(3, "hidden")).toBe(false);
+  });
+});
+
+describe("a report that nobody has read", () => {
+  it("is one that no attempt was written from, successful or not", () => {
+    const unread = (notes: NoteRow[]) =>
+      hasUnreadReport(story({ articles: withUpdate(), notes }));
+    const readUpdate = { id: "article-dnevnik-2", contentHash: "hash-2" };
+    expect(unread([])).toBe(true);
+    expect(unread([note()])).toBe(true);
+    expect(unread([{ ...rejected, readArticles: [readUpdate] }, note()])).toBe(false);
+  });
+
+  it("does not count when it is more than a note writer reads", () => {
+    const articles = Array.from({ length: 8 }, (_, index) =>
+      article("dnevnik", { id: `article-${index}`, publishedAt: new Date(index) }),
+    );
+    const latest = [0, 3, 4, 5, 6, 7].map((index) => ({
+      id: `article-${index}`,
+      contentHash: "hash-dnevnik",
+    }));
+    const record = story({
+      articles: articles as [ArticleRecord, ...ArticleRecord[]],
+      notes: [note({ readArticles: latest })],
+    });
+    expect(hasUnreadReport(record)).toBe(false);
   });
 });
 

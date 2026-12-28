@@ -3,7 +3,7 @@ import type { AgoraConfig } from "@/lib/config/schema";
 import type { DbOrTx } from "@/lib/db/client";
 import { stories, storyNotes } from "@/lib/db/schema";
 import { countRecentThreads, loadCitedArticles } from "@/lib/domain/discussions";
-import { needsNote, type StoryRecord } from "@/lib/news/note-state";
+import { hasUnreadReport, needsNote, type StoryRecord } from "@/lib/news/note-state";
 import { writesNotes } from "@/lib/news/notes";
 import { countIndependentSources } from "@/lib/news/origins";
 import type { RecentThreads } from "@/lib/news/party-politics";
@@ -148,7 +148,7 @@ const textOf = ({ articles: [lead], notes }: StoryRecord): TopicText => {
 
 function topicOf(story: StoryRecord): StoryTopic[] {
   const brief = storyBrief(story);
-  if (!brief) return [];
+  if (!brief || hasUnreadReport(story)) return [];
   return [
     {
       storyId: story.id,

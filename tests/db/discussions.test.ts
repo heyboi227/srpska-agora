@@ -259,6 +259,28 @@ describe("a thread about a story", () => {
     ).toEqual(closed);
   });
 
+  it("waits until somebody has read the latest report", async () => {
+    const { storyId, first } = await addBridge();
+    await addArticle(db, {
+      source: "dnevnik",
+      title: "Kod mosta traže vozača kamiona",
+      at: h.clock.now(),
+      storyId,
+    });
+    const planned = () => run(planThread(storyId));
+    expect(await planned()).toMatchObject({ outcome: "skipped", code: "story_closed" });
+    expect(h.gen.requests).toEqual([]);
+
+    await addNote(db, {
+      storyId,
+      communityId: h.communityId,
+      points: [{ text: CLOSED, articleIds: [first] }],
+      createdAt: h.clock.now(),
+    });
+    h.gen.script = () => opening();
+    expect(await planned()).toMatchObject({ outcome: "published" });
+  });
+
   it("belongs where the note puts it, also when a new note says otherwise", async () => {
     await createCommunity(
       {
