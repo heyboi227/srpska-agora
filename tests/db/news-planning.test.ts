@@ -1,6 +1,13 @@
 import { and, eq, isNotNull } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
-import { citations, comments, schedulerDecisions, storyNotes, threads } from "@/lib/db/schema";
+import {
+  citations,
+  comments,
+  personas,
+  schedulerDecisions,
+  storyNotes,
+  threads,
+} from "@/lib/db/schema";
 import { addComment } from "@/lib/domain/comments";
 import { createThread } from "@/lib/domain/threads";
 import { executeActionJob } from "@/lib/jobs/handlers";
@@ -289,9 +296,12 @@ describe("a thread behind its story", () => {
 describe("a story from its first headline to the last word", () => {
   it("gets a note, a thread, a second note and a reply that tells what is new", async () => {
     // Slots enough for the whole life of a story within an afternoon, and two personas
-    // who may say more than usual in one thread.
+    // who may say more than usual, in one thread and in one day.
     h.config.content.maxStoryNotesPerDay = 100;
     h.config.scheduler.maxThreadContributionsPerPersonaPerDay = 20;
+    const [{ limits } = { limits: null }] = await db.select().from(personas);
+    if (!limits) throw new Error("no persona");
+    await db.update(personas).set({ limits: { ...limits, maxContentActionsPerDay: 50 } });
     const queue = new MemoryJobQueue(() => 0.5);
     const live = async (hours: number) => {
       for (let i = 0; i < hours * 60; i += 1) {
