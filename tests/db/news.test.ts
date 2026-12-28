@@ -33,6 +33,7 @@ import { getNewsOverview } from "@/lib/queries/sources";
 import { seedDemo } from "@/lib/seed/demo";
 import { fakeSite, type FakeSite } from "../fixtures/fake-site";
 import { rfc822, rssFeed, STATISTICS_FEED, type FeedEntry } from "../fixtures/feeds";
+import { TUNING_NEWS, type InventedSource } from "../fixtures/stories";
 import { testDb } from "./helpers";
 
 const db = testDb();
@@ -187,6 +188,47 @@ describe("reading a feed", () => {
         contentChangedAt: clock.now(),
       },
     ]);
+  });
+
+  it("gives every article a story, one for both publishers of the same event", async () => {
+    const portal = fakeSite();
+    await syncSourceRegistry(db, clock.now(), [
+      publisher(),
+      publisher({
+        slug: "portal",
+        publisherName: "Izmišljeni portal",
+        websiteUrl: "https://www.portal.example/",
+        feedUrl: "https://www.portal.example/rss",
+      }),
+    ]);
+    await db.update(sources).set({ isEnabled: true });
+    const feedOf = (source: InventedSource, host: string) =>
+      rssFeed(
+        TUNING_NEWS.filter((item) => item.source === source).map((item, index) =>
+          entry({
+            title: item.title,
+            description: item.excerpt,
+            link: `https://www.${host}/${index}`,
+            guid: String(index),
+          }),
+        ),
+      );
+    site.feed(feedOf("dnevnik", "vesti.example"));
+    portal.feed(feedOf("portal", "portal.example"));
+    expect(await read()).toMatchObject({ outcome: "read" });
+    expect(await readSource(await reload("portal"), deps(portal.network))).toMatchObject({
+      outcome: "read",
+    });
+
+    const all = await stored();
+    expect(all.filter((article) => article.storyId === null)).toEqual([]);
+    const bridge = all.filter((article) => article.title.includes("Kanjiž"));
+    expect(bridge.map((article) => article.title).sort()).toEqual([
+      "Kanjiža koncertom na trgu obeležava dan opštine",
+      "Pukotina na mostu preko Tise, saobraćaj kod Kanjiže obustavljen",
+      "Zatvoren most kod Kanjiže zbog pukotine u nosaču",
+    ]);
+    expect(new Set(bridge.map((article) => article.storyId)).size).toBe(2);
   });
 
   it("does not let a publisher make an old story new again", async () => {
@@ -572,21 +614,23 @@ describe("the administrator's test read", () => {
 });
 
 describe("what readers see", () => {
-  const overview = async () =>
-    getNewsOverview(db, deps().config, { now: clock.now(), limit: 5 });
+  const overview = async () => getNewsOverview(db, deps().config, { now: clock.now() });
 
   it("shows the labelled examples only until a real source is on", async () => {
     await seedDemo(db, { now: START, createAdmin: false, log: () => {} });
     const demo = await overview();
     expect(demo.state).toBe("demo");
-    expect(demo.items).toHaveLength(5);
-    expect(demo.items.every((item) => item.isFixture)).toBe(true);
+    expect(demo.stories).toEqual([]);
+    const labelled = (await stored()).filter((article) => article.isFixture);
+    const ids = labelled.map((article) => article.id);
+    expect(demo.examples).toHaveLength(STANDARD_PRESET.news.maxFeaturedStories);
+    for (const example of demo.examples) expect(ids).toContain(example.id);
 
     await db.update(sources).set({ isEnabled: true }).where(eq(sources.slug, "021"));
-    expect(await overview()).toMatchObject({ state: "waiting", items: [] });
+    expect(await overview()).toMatchObject({ state: "waiting", stories: [], examples: [] });
   });
 
-  it("shows only fresh headlines, newest first, and hides a source that is switched off", async () => {
+  it("shows only fresh stories, newest first, and hides a source that is switched off", async () => {
     const source = await enabledSource();
     const at = (hoursAgo: number) => rfc822(new Date(START.getTime() - hoursAgo * HOUR));
     site.feed(
@@ -599,18 +643,18 @@ describe("what readers see", () => {
     await read();
     const fresh = await overview();
     expect(fresh.state).toBe("fresh");
-    expect(fresh.items.map((item) => item.title)).toEqual([
+    expect(fresh.stories.map((story) => story.lead.title)).toEqual([
       "Jutrošnja vest iz Niša",
       "Vest od juče uveče iz Niša",
     ]);
 
-    // Time passes and nothing is read: headlines age out and the panel says why.
+    // Time passes and nothing is read: stories age out and the panel says why.
     clock.advance(23 * HOUR);
-    expect(await overview()).toMatchObject({ state: "stale", items: [] });
+    expect(await overview()).toMatchObject({ state: "stale", stories: [] });
 
     clock.set(START);
     await setSourceEnabled(db, { sourceId: source.id, enabled: false, now: START });
-    expect((await overview()).items.map((item) => item.title)).toEqual([]);
+    expect((await overview()).stories).toEqual([]);
   });
 
   it("never shows a publisher's text", async () => {
@@ -618,7 +662,9 @@ describe("what readers see", () => {
     site.feed(rssFeed([entry({ description: "OVAJ TEKST JE SAMO ZA INTERNU UPOTREBU" })]));
     await read();
     expect((await stored())[0]?.excerpt).toBe("OVAJ TEKST JE SAMO ZA INTERNU UPOTREBU");
-    expect(JSON.stringify(await overview())).not.toContain("INTERNU");
+    const shown = await overview();
+    expect(shown.stories).toHaveLength(1);
+    expect(JSON.stringify(shown)).not.toContain("INTERNU");
   });
 });
 
@@ -641,7 +687,7 @@ describe("cleanup of old news", () => {
     await read();
     clock.advance(11 * 24 * HOUR);
     const result = await runCleanup("cleanup-news", { db, clock, config: deps().config });
-    expect(result).toEqual({ articles: 1, feedReads: 1 });
+    expect(result).toEqual({ articles: 1, stories: 1, feedReads: 1 });
     expect(await stored()).toMatchObject([{ title: "Druga vest iz Bora" }]);
     expect(await reads()).toHaveLength(1);
   });

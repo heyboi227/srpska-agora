@@ -4,6 +4,46 @@ Evidence for each phase, newest first.
 
 ## Phase 3: Real news
 
+### Step 2: Stories
+
+Gathered on 2026-12-28 in the same cloud container as step 1.
+
+| Check                          | Command                               | Result                                                                                                                                                      |
+| ------------------------------ | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TypeScript, ESLint, Prettier   | `npm run typecheck`, `lint`, `format` | clean                                                                                                                                                       |
+| Unit tests (Vitest)            | `npm run test:unit`                   | 452 passed in 17 files; new: the measured bar, scripts and case forms, names, repeated items, the 48-hour limit, independent sources, the order of stories  |
+| Integration tests (PostgreSQL) | `npm run test:db`                     | 172 passed in 14 files; new: one story from two feeds, a story's age, two readers at once, hiding and bringing back, a source that is switched off, cleanup |
+| End-to-end (Playwright)        | `npm run test:e2e`                    | 44 passed (22 scenarios × desktop Chrome and Pixel 7 emulation); new: `/admin/vesti`, with and without stories                                              |
+| Builds                         | `npm run build`                       | succeeds, and so does `npm run build:worker`                                                                                                                |
+
+**The bar: at least 95 % of joined pairs report the same event.** Two sets of invented headlines are labelled by event: 73 to tune the rule and 71 kept aside. The set kept aside was measured once, after the rule was finished.
+
+| How the headlines arrive                                 | Joined pairs that are right | Pairs found |
+| -------------------------------------------------------- | --------------------------- | ----------- |
+| Set kept aside, hour by hour                             | 20 of 20 (100 %)            | 20 of 29    |
+| Set kept aside, all at once                              | 20 of 21 (95.2 %)           | 20 of 29    |
+| Set kept aside, hour by hour among 190 real headlines    | 28 of 29 (96.6 %)           | 28 of 29    |
+| Set kept aside, hour by hour among 570 of them (3 × 190) | 28 of 29 (96.6 %)           | 28 of 29    |
+| Both sets together, hour by hour                         | 45 of 47 (95.7 %)           | 45 of 58    |
+
+The unit tests repeat the first and the last row. The 190 real headlines (four publishers, 26 to 28 December) were labelled by hand and are not in the repository. On them alone, 22 of the 23 joined pairs were the same event and one was a later report on the same subject. The rule found 22 of their 76 pairs: 7 of 21 events became one story, and 14 stayed in several.
+
+Tried by hand on the production build:
+
+- 144 invented headlines from four publishers made 107 stories. The panel and `/admin/vesti` were checked on a desktop, on a phone and in the dark theme, without errors in the browser console and without horizontal scrolling. A story hidden with "Sakrij" left the home page, and "Vrati" brought it back.
+- Upgrade: a database with 144 headlines stored by step 1 was migrated. The worker gave all of them stories within a second of starting. The labelled examples got none.
+- Fifteen mistakes were put into the code one at a time (no lock, no 48-hour limit, names ignored, a lower or higher threshold, and so on). The tests caught every one, two of them only after the tests were improved.
+- Grouping 204 new articles among 1,900 older ones takes 1.3 seconds.
+
+Acceptance criterion 7 (retrieves, timestamps, deduplicates, cites real sources) now also holds for one event in several feeds: `gives every article a story, one for both publishers of the same event` (tests/db/news.test.ts). Threads cite real news only from step 4.
+
+Gaps and known limitations:
+
+- The rule misses joins, as intended. The more differently publishers word a headline, the more likely an event appears as two stories, each with too few sources. On an election night in the real headlines, all three stories in the panel were about the election.
+- A story joined by mistake can only be hidden.
+- Danas credits an editor instead of the agency, so an agency report there counts as independent unless its text names the agency or repeats the other publisher's words.
+- Most stories have one source, and then the newest come first. Importance is not judged until fact notes exist (step 3).
+
 ### Step 1: Reading feeds
 
 Gathered on 2026-12-28 in a cloud container (Node 24.24.0, npm 12.2.3, PostgreSQL 16.16, Playwright 1.63 with Chromium). The container cannot reach the publishers' sites, so the tests use invented feeds in the shapes found at the real publishers.
@@ -31,7 +71,7 @@ Acceptance criteria after step 1 (criteria not listed keep their earlier status)
 | #   | Criterion                                                               | Status after step 1                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | --- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 7   | News pipeline retrieves, timestamps, deduplicates, cites real sources   | Partly. Retrieving, dating and deduplicating work on invented feeds; no real feed has been read yet, and threads cite real news only from step 4. Tests: `stores headline, link, times and a short internal excerpt`, `keeps one row when a story is read again, renamed or moved to a new link` (tests/db/news.test.ts)                                                                                                                          |
-| 8   | Stale or misleading news cannot become fresh news                       | Met for the news panel; discussions follow in step 4. Tests: `does not let a publisher make an old story new again`, `skips stories that were already old when first seen`, `stores day-only dates as days, and asks again for a story dated tomorrow`, `shows only fresh headlines, newest first, and hides a source that is switched off` (tests/db/news.test.ts)                                                                               |
+| 8   | Stale or misleading news cannot become fresh news                       | Met for the news panel; discussions follow in step 4. Tests: `does not let a publisher make an old story new again`, `skips stories that were already old when first seen`, `stores day-only dates as days, and asks again for a story dated tomorrow`, `shows only fresh stories, newest first, and hides a source that is switched off` (tests/db/news.test.ts)                                                                                 |
 | 9   | Failed source or provider yields recoverable state and honest freshness | Met. Phase 2 covered providers; feeds now recover too, and the panel says when the news is late. Tests: `records each failure, waits longer every time, and recovers`, `stays away as long as the publisher asks` (tests/db/news.test.ts), `says something in every state except the good one` (tests/unit/news-feed.test.ts)                                                                                                                     |
 | 17  | Web content cannot inject instructions or reach internal networks       | Partly. The network half is met. Tests: `refuses names that resolve inside the local network, even next to a public address`, `checks the address again after a redirect`, `stops at the size limit, also inside a compressed bomb` (tests/unit/news-fetch.test.ts), `never expands entities a document defines` (tests/unit/news-feed.test.ts). Instructions hidden in news texts matter once a model reads them, so that half belongs to step 3 |
 
@@ -39,7 +79,6 @@ Gaps and known limitations:
 
 - This code has not read a real feed. The first check is "Proveri kanal" in `/admin/izvori` on a machine with internet access.
 - 021.rs keeps only 10 items in its feed, so a very busy half-hour can push a story out before the forum sees it.
-- The panel shows the five newest headlines, so one busy publisher can fill it until step 2 groups stories.
 - An English item without a description can pass when its headline has fewer than two common English words.
 - The end-to-end tests switch sources on for a moment. On a database where reading is on and a worker runs, that could cause one extra read of a feed.
 

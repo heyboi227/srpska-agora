@@ -37,6 +37,23 @@ Decisions added during implementation:
 - Switching reading off keeps headlines until they expire. Switching one source off hides its headlines at once.
 - A source that needs permission cannot be read, not even as a test, until the permission is recorded.
 
+Step 2, stories (2026-12-28):
+
+- Articles about one event become one story (`src/lib/news/matching.ts` and `stories.ts`): weighted shared words over headline and excerpt, in either script and any case form, without model calls. The reader groups new articles in the transaction that stores them, and the worker does the same at start for articles stored before the upgrade.
+- Independent sources are counted by owner, credited origin and copied wording (`origins.ts`, rules in docs/SOURCES.md). Stories are ordered by independent sources, age and variety of publishers (`ranking.ts`).
+- The news panel shows up to `maxFeaturedStories` (3) stories instead of the five newest headlines. `/izvori` tells readers how stories are put together.
+- `/admin/vesti`: the stories in the panel, the next ones and the hidden ones. One click hides a story or brings it back.
+- Migration `0004`, no new dependency. Two invented, labelled sets of headlines (`tests/fixtures/stories.ts`) measure the rule in the unit tests; results and gaps in docs/ACCEPTANCE.md.
+
+Decisions added during implementation:
+
+- The threshold was chosen on headlines that arrive hour by hour among hundreds of others. A lower one looked perfect when everything was compared at once, and then joined different events.
+- The second labelled set was measured once, after the rule was finished. It is used up as a control: a changed rule needs newly invented headlines.
+- Two headlines that name different people or places are different stories, even on one subject. So are statements by two people about one event.
+- Articles of one publisher join only within 12 hours and on stronger evidence, because regular items such as the weather repeat every day. Releases dated only by the day, like those of RZS, never join each other.
+- An article never moves to another story, so a later discussion cannot lose its subject. Events joined by mistake are hidden, not separated.
+- Hiding a story asks for no public explanation, because nothing the forum wrote disappears. Once discussions depend on stories (step 4), it will.
+
 ## Phase 2: what was delivered
 
 - Scheduler (`src/lib/scheduler`): a tick every minute on database time that spreads each daily maximum over the Belgrade day with quieter nights (23:00 to 07:00 at 15 %) and never catches up on missed time. Candidates are filtered by persona hours, daily maxima, cooldowns, pair-reply chains, per-thread contribution caps, comment depth and the budget stage, then drawn by an explainable weighted score that includes a "no action" option. Ticks are recorded in `scheduler_runs`, and every chosen candidate in `scheduler_decisions` with its score breakdown.
@@ -101,7 +118,7 @@ On 2026-12-28 the owner chose the scope "feeds only, no paid search": the five s
 | Step             | Status                                                          |
 | ---------------- | --------------------------------------------------------------- |
 | 1. Reading feeds | complete (2026-12-28), switched off until the owner turns it on |
-| 2. Stories       | not started                                                     |
+| 2. Stories       | complete (2026-12-28), without model calls                      |
 | 3. Fact notes    | not started                                                     |
 | 4. Discussions   | not started                                                     |
 | 5. Proof         | not started                                                     |

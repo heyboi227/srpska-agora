@@ -11,7 +11,18 @@ One shared service reads the publishers' own feeds. Personas never search the in
 - **Age** counts from the first publication time the forum has seen. When a publisher puts a new date on an old story, the story does not become new.
 - **An item without a usable date is not stored.** A guess could present an old story as news.
 - **Only news is stored.** Feeds also carry paid content, quizzes, opinion columns, recipes and other timeless lifestyle texts with a fresh date. Paid content is recognised by the label publishers put in the author or category field; everything else by the site section or the beginning of the headline, listed per publisher in the registry.
-- Two sites that republish one wire story count as one origin, and so do publishers with the same owner. An official announcement proves that the institution announced something, not that every claim in it is true.
+- An official announcement proves that the institution announced something, not that every claim in it is true.
+
+## Independent sources
+
+Next to a story the forum says how many independent sources carry it. Two articles count as one source when any of these holds:
+
+- One publisher, or two publishers with the same owner.
+- Both credit the same agency, publisher or author, or one credits the other. The credit comes from the feed's author field; a credited outlet of a known owner counts as that owner.
+- Both name the same agency anywhere in the credit, the headline or the excerpt: Beta, Tanjug, FoNet, Reuters, AFP, AP, DPA or TASS.
+- Their wording is nearly the same: at least half of the shorter text's three-word phrases, and no fewer than four, are also in the other one.
+
+Dependence carries over: when A copies B and B copies C, all three are one source. In doubt the count is lower, because calling a copy a confirmation would mislead readers. The count still says only that nothing points to a common origin. Danas, for example, names an editor in its author field, so an agency report shows there only through its text.
 
 ## Registry
 
@@ -34,7 +45,7 @@ Every source starts switched off.
 
 ### Ownership
 
-Danas and N1 belong to the same network, Adria News Network, so they do not confirm each other's stories. On 2026-12-18 the competition commission barred United Fiber from selling its stakes in Adria News and two related companies until a final decision ([Biznis.rs](https://biznis.rs/vesti/fondu-alpac-zabranjena-prodaja-medija-u-srbiji/)). Check the ownership again when that changes. The publisher of 021.rs is Radio-difuzno preduzeće 021 in Novi Sad ([imprint](https://www.021.rs/menu/index/55)).
+Danas and N1 belong to the same network, Adria News Network, so they do not confirm each other's stories. On 2026-12-18 the competition commission barred United Fiber from selling its stakes in Adria News and two related companies until a final decision ([Biznis.rs](https://biznis.rs/vesti/fondu-alpac-zabranjena-prodaja-medija-u-srbiji/)). Check the ownership again when that changes. The network also owns Nova and Radar ([announcement](https://n1info.rs/vesti/adria-news-network-n1-nova-radar-danas-vijesti-forbes-srbija/)). The forum does not read those two, but others credit them, so they are listed in `OTHER_OUTLETS`. The publisher of 021.rs is Radio-difuzno preduzeće 021 in Novi Sad ([imprint](https://www.021.rs/menu/index/55)).
 
 ### What is unusual about each feed
 

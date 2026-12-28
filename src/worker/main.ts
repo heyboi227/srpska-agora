@@ -22,6 +22,7 @@ import {
 } from "@/lib/jobs/types";
 import { readDueFeeds } from "@/lib/news/reader";
 import { syncSourceRegistry } from "@/lib/news/registry";
+import { groupArticles } from "@/lib/news/stories";
 import { runSchedulerTick } from "@/lib/scheduler";
 
 /**
@@ -121,6 +122,9 @@ async function main(): Promise<void> {
   const queue = new PgBossJobQueue(boss);
   const startConfig = await getActiveConfig(db);
   log("source-registry", { ...(await syncSourceRegistry(db, clock.now())) });
+  // The reader groups what it stores; this is for articles stored before stories existed.
+  const maxAgeMs = startConfig.news.candidateFreshnessHours * 3_600_000;
+  log("stories", { ...(await groupArticles(db, { now: clock.now(), maxAgeMs })) });
   await queue.ensureQueues(startConfig);
 
   // Scheduler tick.
