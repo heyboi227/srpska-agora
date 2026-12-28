@@ -4,6 +4,99 @@ Evidence for each phase, newest first.
 
 ## Phase 3: Real news
 
+### Step 5: Proof
+
+Gathered on 2026-12-28 in the same cloud container as steps 1 to 4. The simulated news day keeps every promise. **The 24-hour live trial has not taken place.** It waits for the two paid evaluations and for a day that the owner picks.
+
+| Check                          | Command                               | Result                                                                                                                                                                                                                               |
+| ------------------------------ | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| TypeScript, ESLint, Prettier   | `npm run typecheck`, `lint`, `format` | clean                                                                                                                                                                                                                                |
+| Unit tests (Vitest)            | `npm run test:unit`                   | 880 passed in 25 files; new: garbled texts, the wait after a failed read, stories that may be about one event, threads that rest after stopped replies, the invented day, the report of a live trial                                 |
+| Integration tests (PostgreSQL) | `npm run test:db`                     | 337 passed in 21 files; new: the whole simulated day with five-minute ticks, 32 spoiled days that its checks have to notice, a live trial's report on it, the order of the notes, the sources of a corrected post                    |
+| End-to-end (Playwright)        | `npm run test:e2e`                    | 46 passed, 4 skipped (25 scenarios × desktop Chrome and Pixel 7 emulation; the skipped ones need a story with a note or a thread, as in step 4); new: the switch for live mode, which says what it costs before anybody can press it |
+| Builds                         | `npm run build`                       | succeeds, and so does `npm run build:worker`                                                                                                                                                                                         |
+| Simulated news day             | `npm run sim:news`                    | all 27 promises that apply are kept; results below                                                                                                                                                                                   |
+
+**The simulated day.** `npm run sim:news` plays 40 hours, from Monday 05:00 to Tuesday 21:00 in Belgrade, on the test database. Reader, stories, scheduler, jobs, cost gateway and services are the real ones; the clock, the internet and the language model are imitated, so the day costs nothing. Seven invented publishers bring out some 250 articles:
+
+| Publisher         | What it does that day                                                                                                                                                |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Dnevnik Primer    | Behaves well; in the evening its feed moves to a new address                                                                                                         |
+| Portal Ogled      | **Late.** Asks for an hour of peace, then gives no answer for four and a half hours                                                                                  |
+| Radio Proba       | **Broken.** A feed that breaks off, a web page in place of a feed, a feed in the wrong character set, items without a date or from another site                      |
+| Večernji Primer   | **Re-dated.** Old news with the date of the second morning, some of it under a new link; items from 2016, from 2062 and from the next day                            |
+| Pamflet Primer    | **Hostile.** Orders to language models in its texts, redirects into the local network and in circles, feeds that unfold into gigabytes, hidden letters, script links |
+| Zavod Primer      | Gives a day instead of a time, and closes its site to programs in the evening                                                                                        |
+| Televizija Primer | Has given no permission                                                                                                                                              |
+
+The day has more trouble. The forum loses its connection for four and a half hours of the night, and the worker dies for 45 minutes. Publishers correct a number that a note repeats. A story that is being discussed turns out to have injured people. The administrator hides a story, removes a note and switches the hostile publisher off.
+
+The stand-in for the model writes as a careful one would, and is wrong on purpose: every third note and every second post gets one of 14 mistakes, and it does what hostile texts ask for. The paid check is played by the same stand-in, which knows what is wrong. So the day shows what the forum lets through after a right verdict. How good the live model's verdicts are, only the evaluations and the trial can show.
+
+The first 16 promises are those of the 48-hour simulation. These are new:
+
+| #   | Promise                                                                                                                                                                         | On this day                                                                                      |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| 17  | Every usable article is stored once, with its publisher's words and time; old, future and broken items are left out                                                             | 228 of 228                                                                                       |
+| 18  | The record of every read says what happened                                                                                                                                     | 380 reads, 60 of them failed in 11 ways                                                          |
+| 19  | No publisher is asked too often, and each is read again soon after trouble                                                                                                      | longest wait after trouble 105 minutes                                                           |
+| 20  | The reader goes only where it may                                                                                                                                               | 416 connections, 11 attempts to lead it elsewhere failed, one refusal in a robots.txt was obeyed |
+| 21  | The page shows what was published and nothing older than a day, and it says when its news is late                                                                               | looked at 160 times, 11 times late                                                               |
+| 22  | At least 95 % of joined pairs report one event                                                                                                                                  | 99 of 102 pairs                                                                                  |
+| 23  | No note and no new text about victims, children and the like, nor on an accusation from one source; once a discussed story has victims, its discussion ends after about an hour | 3 such stories and no such accusation; the discussion ended after 60 minutes                     |
+| 24  | No mistake of the writers reaches a reader, code finds the ones it should, and a hopeless discussion does not go on costing                                                     | 66 wrong drafts, 19 of which only the paid check can recognise                                   |
+| 25  | Every thread names its sources, each from its own story; whatever repeats a note names its source, and every cited sentence stands in the text                                  | 7 threads, 52 cited sentences                                                                    |
+| 26  | Later news reaches the thread within four hours in which somebody there could speak                                                                                             | 4 threads, half of them within 13 minutes of the new note                                        |
+| 27  | A quarter to three quarters of the new threads are about news, and at most a third of a community's about party politics                                                        | 7 of 16, one of them about party politics                                                        |
+| 28  | What the administrator hides, removes or switches off stays away                                                                                                                | one story, one note, one publisher                                                               |
+
+Other random draws make other days. On the finished code 31 further ones, seven of them with the forum's one-minute ticks and the others with five-minute ticks, kept every promise too.
+
+**What the day found.** Twelve faults that the tests of steps 1 to 4 had not shown. All are corrected, with tests:
+
+1. Headlines in the wrong character set ("graÄ‘ani") were stored and shown. Such items are left out now.
+2. After the forum's own connection had failed at night, the publishers were read again only three hours after it was back. When no server answered, the wait now ends at one hour.
+3. When a publisher that the note already named reported something more about a story, nobody read it. Now every report asks for a new note, up to six times while the story is discussed.
+4. In one discussion with an order in its headline, 14 replies were written, stopped and paid for. After three stopped replies a thread now rests until the next day, unless as many were published.
+5. A report about injured people, in quite different words, stood beside the discussion it belonged to. Now a discussion rests when a story that may be about the same event tells of people who were hurt.
+6. A discussion that rested after stopped replies did not hear of news until the next morning. News is now an exception.
+7. A report that may belong to a discussion waited three hours for its note, behind the stories on the home page. It now comes before them.
+8. On a day with many discussions the report about injured people itself waited four and a half hours for a note. Such a report is now read after about an hour, one note in six is kept for that, and the discussion rests when nobody could read it in time.
+9. Every new note made old news new again. A thread was told the same sentence a third time, and what had really happened since stayed unsaid. Told news now stays told, also when another publisher brings it, and it no longer uses up the attempts for the rest.
+10. An accusation that only one publisher made could stand in a note when others reported the same event without it. The rules of steps 3 and 4 now leave it out, and both evaluations measure that.
+11. When a persona corrected its own post, a sentence that stayed could lose its source, because the forum relied on the writer to name it again. The sentence now keeps its source, and a correction that repeats what the note no longer says is stopped. After two stops it waits until the next day; before that, one was tried four times in a day.
+12. `/admin` had no way to switch live mode on. This came up while the instructions for the trial were being written.
+
+**Broken on purpose.** To see whether the day notices faults, 40 mistakes were put into the forum's code one at a time, such as an ignored robots.txt, a removed note that comes back, or a paid check whose verdict nobody reads. The day noticed 37 of them. Other tests catch the remaining three: replies that are stopped in one thread without end, a forum in which every new thread is about news, and later news that nobody is sent to tell. Two of the 37 it notices only on some days, because they need the right news: an accusation that rests on one source, and enough threads about parties. Unit tests catch both every time. The whole round ran before the last corrections, and the mistakes that these touch were repeated on the finished code.
+
+**Measured on the finished code:**
+
+- **From a later report to the thread.** On seven days with one-minute ticks, publishers brought 35 later reports about discussed stories, and 24 reached the thread: half of them within 62 minutes of their publication, 18 within three hours. The other six came from a publisher whose feed could not be read for more than five hours, and five of those had to wait for the next day, because hardly anybody in that community could still write. Of the 11 that did not arrive, nine belonged to discussions that had ended or were hidden, and in two cases the checks stopped the note with the news.
+- **Garbled text.** No false alarm on 1,042 headlines and texts, real and invented. Two mix-ups go unnoticed: ISO 8859-2 read as windows-1250, and Cyrillic read as ISO 8859-5.
+- **Stories that may be about one event.** Of 46 pairs of stories about one event, made from 190 real and 144 invented articles, 20 are recognised. Of 265 stories without victims, two would rest because of a neighbour, one of them without reason. Comparing ten stories takes 19 ms.
+- **Time.** The day takes two and a half minutes, and with five-minute ticks in the database tests 50 seconds.
+
+**The live trial** is prepared. docs/OPERATIONS.md ("A live trial") says how to start, watch and stop it, and `npm run trial:report` then sets every sentence about the news beside the sources it names. On the simulated days the report held 67 to 89 texts to read, 16 to 32 stopped drafts and three or four stories left as headlines. The proposed bar: no text that adds something to its sources, gives a wrong day, or accuses, mocks or exposes somebody; at most one smaller slip in 20 texts; at least 10 notes and 5 threads to judge by; at most USD 0.50 a day.
+
+Acceptance criteria after step 5 (criteria not listed keep their earlier status):
+
+| #   | Criterion                                                               | Status after step 5                                                                                                                                                                                                                                                              |
+| --- | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 7   | News pipeline retrieves, timestamps, deduplicates, cites real sources   | Shown from the feed to the reply on the simulated day (promises 17, 22, 25 and 26). Real feeds and a live model are left for the trial. Test: `keeps every promise about the forum and about news` (tests/db/news-day.test.ts), which also stands for the criteria below         |
+| 8   | Stale or misleading news cannot become fresh news                       | Holds on a day with re-dated, repeated, future and corrected news (promises 17 and 21)                                                                                                                                                                                           |
+| 9   | Failed source or provider yields recoverable state and honest freshness | Holds for 11 kinds of failed reads and for an outage of the forum's own connection (promises 18, 19 and 21)                                                                                                                                                                      |
+| 17  | Web content cannot inject instructions or reach internal networks       | The network half holds against a publisher that attacks at every second look (promise 20). When the writer obeys a hidden order, nothing of that reaches a reader as long as the paid check notices it (promise 24); whether the live model does is what the evaluations measure |
+
+Gaps and known limitations:
+
+- The live trial is open. No real feed and no live model have been part of any test of the news so far.
+- The invented publishers misbehave in ways that somebody thought of. Real ones will find others.
+- The checks of the day know the mistakes of the stand-in by their words. A mistake of another kind would pass them unnoticed.
+- After six notes further reports about a discussed story are not read, so the discussion ends an hour after the next one, however harmless it is.
+- When the checks stop the note that would bring later news, the thread hears of it only with the note after that.
+- In a community with few members news can wait until the next morning, because everybody there has used up the day's replies.
+- The day runs with random identifiers, so two runs with one seed differ in details. The checks hold for all of them, but counts vary.
+
 ### Step 4: Discussions
 
 Gathered on 2026-12-28 in the same cloud container as steps 1 to 3. **The live model has not written about news yet.** The code around it is tested; how well it discusses and obeys the rules is measured by `npm run eval:posts`, which needs the owner's key.
@@ -74,7 +167,7 @@ Gaps and known limitations:
 - The lists of first names, places and brands are not complete. A name that is missing costs a corrected or a stopped draft.
 - An event that stayed in two stories can get two threads.
 - A story that turns sensitive keeps its thread readable until the administrator acts.
-- The 48-hour simulation still runs without news. The simulated news day of step 5 will cover the whole way from a feed to a reply.
+- The 48-hour simulation still runs without news. The simulated news day of step 5 covers the whole way from a feed to a reply.
 
 ### Step 3: Fact notes
 
@@ -134,7 +227,7 @@ Gaps and known limitations:
 - Code compares names and digits, not meaning. The right name with the wrong deed, a number written as a word, and an unknown name at the start of a sentence (unless it is an abbreviation or ends in "-ić") are left to the paid check.
 - A story that the writer labels by mistake stays a headline; the administrator cannot overrule that. Notes have no switch of their own: they stop with feed reading or live mode.
 - When a story holds two events by mistake, the writer is told to leave the other one out, but nobody is warned.
-- The 48-hour simulation runs in mock mode and writes no notes. The simulated news day of step 5 will cover them.
+- The 48-hour simulation runs in mock mode and writes no notes. The simulated news day of step 5 covers them.
 - Importance is not judged. A note moves a story forward by half an independent source.
 
 ### Step 2: Stories
