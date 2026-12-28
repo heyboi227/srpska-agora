@@ -1,4 +1,4 @@
-import type { EvidencedClaim, FactItem } from "@/lib/providers/types";
+import type { EvidencedClaim, FactItem, QuotedCitation } from "@/lib/providers/types";
 import { locateQuote, splitSentences } from "@/lib/serbian/sentences";
 import { cyrillicToLatin } from "@/lib/serbian/transliterate";
 import { findPeople, isEverydayName, nameKeys, type KnownNames } from "./names";
@@ -89,6 +89,19 @@ export function findClaimedSentence(body: string, quote: string): string | null 
   const sentences = splitSentences(body);
   const at = locateClaim(sentences, quote);
   return at && sentences.slice(at.from, at.to + 1).join(" ");
+}
+
+/** The sentences that rest on sources, as they stand in the post, each with all of its sources. */
+export function readClaims(
+  body: string,
+  citations: readonly QuotedCitation[],
+): EvidencedClaim[] {
+  const claims = new Map<string, Set<string>>();
+  for (const { source, sentence } of citations) {
+    const text = findClaimedSentence(body, sentence) ?? sentence;
+    claims.set(text, (claims.get(text) ?? new Set()).add(source));
+  }
+  return [...claims].map(([text, ids]) => ({ text, evidenceIds: [...ids] }));
 }
 
 /** Everything wrong with a post's facts that can be told without a model. */

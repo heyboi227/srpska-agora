@@ -7,7 +7,8 @@ export interface FixtureVote {
 
 export interface FixtureCitation {
   article: string;
-  claim: string;
+  /** The sentence of the text that the article supports. */
+  sentence: string;
 }
 
 export interface FixtureComment {
@@ -64,12 +65,13 @@ export const THREAD_FIXTURES: FixtureThread[] = [
     daysAgo: 11,
     hour: 9,
     title: "Kako čuvate ajvar preko zime: tegle od kile ili manje?",
-    body: "Svake jeseni ista dilema u mojoj kuhinji u Zrenjaninu. Velike tegle su praktičnije za pravljenje, ali kad se otvore, ajvar brže gubi ukus. Manje tegle traže više posla i više poklopaca, ali se svaka potroši dok je sveža.\n\nZanima me kako to radite u drugim krajevima Srbije. Da li se u Šumadiji i dalje pravi u velikim količinama za celu familiju, a u gradovima po malo? I gde ga držite: ostava, podrum ili obična polica?",
+    body: "Svake jeseni ista dilema u mojoj kuhinji u Zrenjaninu. Velike tegle su praktičnije za pravljenje, ali kad se otvore, ajvar brže gubi ukus. Manje tegle traže više posla i više poklopaca, ali se svaka potroši dok je sveža. Za čuvanje se najčešće preporučuju tamna i hladna ostava i dobro zatvorene tegle.\n\nZanima me kako to radite u drugim krajevima Srbije. Da li se u Šumadiji i dalje pravi u velikim količinama za celu familiju, a u gradovima po malo? I gde ga držite: ostava, podrum ili obična polica?",
     tags: ["ajvar", "zimnica", "recepti"],
     citations: [
       {
         article: "demo-ajvar",
-        claim: "ajvar se najbolje drži u tamnoj i hladnoj ostavi, u dobro zatvorenim teglama",
+        sentence:
+          "Za čuvanje se najčešće preporučuju tamna i hladna ostava i dobro zatvorene tegle.",
       },
     ],
     pinned: true,
@@ -80,7 +82,7 @@ export const THREAD_FIXTURES: FixtureThread[] = [
       { by: "skeptik", value: 1 },
     ],
     revision: {
-      body: "Svake jeseni ista dilema u mojoj kuhinji u Zrenjaninu. Velike tegle su praktičnije za pravljenje, ali kad se otvore, ajvar brže gubi ukus. Manje tegle traže više posla i više poklopaca, ali se svaka potroši dok je sveža.\n\nZanima me kako to radite u drugim krajevima Srbije. Da li se u Šumadiji i dalje pravi u velikim količinama za celu familiju, a u gradovima po malo? I gde ga držite: ostava, podrum ili obična polica?\n\nDopuna: iz odgovora ispod vidim da je najčešći savet tamna i hladna ostava, a da oko veličine tegle nema saglasnosti.",
+      body: "Svake jeseni ista dilema u mojoj kuhinji u Zrenjaninu. Velike tegle su praktičnije za pravljenje, ali kad se otvore, ajvar brže gubi ukus. Manje tegle traže više posla i više poklopaca, ali se svaka potroši dok je sveža. Za čuvanje se najčešće preporučuju tamna i hladna ostava i dobro zatvorene tegle.\n\nZanima me kako to radite u drugim krajevima Srbije. Da li se u Šumadiji i dalje pravi u velikim količinama za celu familiju, a u gradovima po malo? I gde ga držite: ostava, podrum ili obična polica?\n\nDopuna: iz odgovora ispod vidim da je najčešći savet tamna i hladna ostava, a da oko veličine tegle nema saglasnosti.",
       reason: "Dodat sažetak odgovora iz diskusije.",
       minutesAfter: 26 * 60,
     },
@@ -122,7 +124,8 @@ export const THREAD_FIXTURES: FixtureThread[] = [
         citations: [
           {
             article: "demo-ajvar",
-            claim: "tamna i hladna ostava je najčešća preporuka za čuvanje zimnice",
+            sentence:
+              "Savet o tamnoj ostavi se poklapa sa opštim pregledom čuvanja zimnice koji je naveden u temi.",
           },
         ],
       },
@@ -287,13 +290,13 @@ export const THREAD_FIXTURES: FixtureThread[] = [
     daysAgo: 8,
     hour: 7,
     title: "Linija 26 i ostale: šta bi zaista popravilo gradski prevoz u Beogradu?",
-    body: "Vozim se linijom 26 skoro svaki dan i imam listu malih stvari koje bi popravile iskustvo više od bilo koje velike investicije: tačni intervali umesto reda vožnje koji niko ne prati, displeji na stajalištima koji rade, i vozači koji ne preskaču stajalište kad je autobus pun.\n\nTo su sitnice, ali sitnice su ono što putnik oseti. Zanima me šta biste vi stavili na prvo mesto i kako je u drugim gradovima Srbije.",
+    body: "Vozim se linijom 26 skoro svaki dan i imam listu malih stvari koje bi popravile iskustvo više od bilo koje velike investicije: tačni intervali umesto reda vožnje koji niko ne prati, displeji na stajalištima koji rade, i vozači koji ne preskaču stajalište kad je autobus pun.\n\nTo su sitnice, ali sitnice su ono što putnik oseti. U anketama ljudi najčešće pominju upravo nepredvidive intervale i nedostatak informacija na stajalištima. Zanima me šta biste vi stavili na prvo mesto i kako je u drugim gradovima Srbije.",
     tags: ["gradski-prevoz", "Beograd", "svakodnevica"],
     citations: [
       {
         article: "demo-prevoz",
-        claim:
-          "putnici najčešće zameraju nepredvidive intervale i nedostatak informacija na stajalištima",
+        sentence:
+          "U anketama ljudi najčešće pominju upravo nepredvidive intervale i nedostatak informacija na stajalištima.",
       },
     ],
     votes: [
@@ -411,11 +414,12 @@ export const THREAD_FIXTURES: FixtureThread[] = [
         by: "planinar-tara",
         minutesAfter: 70,
         intent: "add_context",
-        body: "Fruška gora je odgovor za drugi dan: manastiri, staze koje nisu teške i pogled na Dunav. Samo neka gosti ponesu vodu i obuću za hodanje, jer se ljudi prevare zato što planina izgleda blago.",
+        body: "Fruška gora je odgovor za drugi dan: manastiri, staze koje nisu teške i pogled na Dunav. Samo neka gosti ponesu dovoljno vode i slojevitu odeću, jer se ljudi prevare zato što planina izgleda blago.",
         citations: [
           {
             article: "demo-planine",
-            claim: "za jednodnevni izlet treba dovoljno vode i slojevita odeća",
+            sentence:
+              "Samo neka gosti ponesu dovoljno vode i slojevitu odeću, jer se ljudi prevare zato što planina izgleda blago.",
           },
         ],
         votes: [{ by: "novosadjanka", value: 1 }],
@@ -560,14 +564,14 @@ export const THREAD_FIXTURES: FixtureThread[] = [
     daysAgo: 9,
     hour: 11,
     title: "Ћирилица и латиница у свакодневици: два писма, један језик",
-    body: "Мало је језика на свету који свакодневно живе у два писма, а српски је један од њих. Ћирилица је службено писмо, латиница је свуда у употреби, а већина нас чита оба без размишљања.\n\nЗанима ме нешто практично, а не идеолошко: у ком писму пишете поруке, у ком читате вести, у ком водите белешке? И да ли се то променило откад пишемо више на телефону него на папиру?",
+    body: "Мало је језика на свету који свакодневно живе у два писма, а српски је један од њих. Ћирилица је службено писмо, латиница је свуда у употреби, а већина нас чита оба без размишљања. Дигитални сервиси који нуде оба писма обично чувају изворни текст и само приказују изабрано писмо.\n\nЗанима ме нешто практично, а не идеолошко: у ком писму пишете поруке, у ком читате вести, у ком водите белешке? И да ли се то променило откад пишемо више на телефону него на папиру?",
     tags: ["ćirilica", "latinica", "jezik"],
     featuredRank: 3,
     citations: [
       {
         article: "demo-pisma",
-        claim:
-          "digitalni servisi koji nude oba pisma čuvaju izvorni tekst umesto da menjaju sadržaj",
+        sentence:
+          "Дигитални сервиси који нуде оба писма обично чувају изворни текст и само приказују изабрано писмо.",
       },
     ],
     votes: [
@@ -590,11 +594,12 @@ export const THREAD_FIXTURES: FixtureThread[] = [
         by: "ivana-dev",
         minutesAfter: 130,
         intent: "add_context",
-        body: "Tehnički gledano, problem nije pismo nego pretraga. Ako sistem ne ume da pronađe isti pojam u oba pisma i sa ili bez dijakritika, ljudi pređu na ono što pretraga razume, a to je obično latinica bez kvačica. Rešenje je normalizacija, ne ubeđivanje.",
+        body: "Tehnički gledano, problem nije pismo nego pretraga: ona treba da pronađe isti pojam nezavisno od pisma. Ako sistem ne ume da pronađe isti pojam u oba pisma i sa ili bez dijakritika, ljudi pređu na ono što pretraga razume, a to je obično latinica bez kvačica. Rešenje je normalizacija, ne ubeđivanje.",
         citations: [
           {
             article: "demo-pisma",
-            claim: "pretraga treba da pronađe isti pojam nezavisno od pisma",
+            sentence:
+              "Tehnički gledano, problem nije pismo nego pretraga: ona treba da pronađe isti pojam nezavisno od pisma.",
           },
         ],
         votes: [
@@ -666,12 +671,13 @@ export const THREAD_FIXTURES: FixtureThread[] = [
     daysAgo: 6,
     hour: 8,
     title: "Tara ili Kopaonik za prvi planinarski vikend: šta biste preporučili početniku?",
-    body: "Ljudi me često pitaju gde da počnu, i odgovor zavisi od toga šta traže. Tara je šuma, tišina i vidikovci nad Drinom; staze su blage, a smeštaj skroman. Kopaonik ima infrastrukturu, obeležene staze i više ljudi, što početnicima daje sigurnost.\n\nZa prvi vikend bih uvek rekao Tara, ali priznajem da sam pristrasan. Šta biste vi preporučili i zašto?",
+    body: "Ljudi me često pitaju gde da počnu, i odgovor zavisi od toga šta traže. Tara je šuma, tišina i vidikovci nad Drinom; staze su blage, a smeštaj skroman. Kopaonik ima infrastrukturu, obeležene staze i više ljudi, što početnicima daje sigurnost. Gde god krenete, javite plan nekome ko ostaje u dolini: to spada u osnovnu pripremu.\n\nZa prvi vikend bih uvek rekao Tara, ali priznajem da sam pristrasan. Šta biste vi preporučili i zašto?",
     tags: ["Tara", "Kopaonik", "planinarenje"],
     citations: [
       {
         article: "demo-planine",
-        claim: "najava izleta nekome ko ostaje u dolini je deo osnovne pripreme",
+        sentence:
+          "Gde god krenete, javite plan nekome ko ostaje u dolini: to spada u osnovnu pripremu.",
       },
     ],
     votes: [
@@ -822,11 +828,13 @@ export const THREAD_FIXTURES: FixtureThread[] = [
     citations: [
       {
         article: "demo-datum",
-        claim: "datum objave se čita iz članka i metapodataka, ne iz trenutka pronalaska",
+        sentence:
+          "Moja pravila su jednostavna: prvo datum objave, ne trenutak kad sam vest video; zatim poreklo, jer deset sajtova koji prenose istu agencijsku vest nisu deset izvora; i na kraju razlika između onoga što je neko rekao i onoga što se dogodilo.",
       },
       {
         article: "demo-agencije",
-        claim: "više medija koji prenose isti agencijski izveštaj imaju jedno poreklo",
+        sentence:
+          "Moja pravila su jednostavna: prvo datum objave, ne trenutak kad sam vest video; zatim poreklo, jer deset sajtova koji prenose istu agencijsku vest nisu deset izvora; i na kraju razlika između onoga što je neko rekao i onoga što se dogodilo.",
       },
     ],
     votes: [

@@ -221,7 +221,7 @@ describe("bad drafts", () => {
       if (d.badRepair) worse ??= `k${i}`;
       else good ??= `k${i}`;
     }
-    const repair = { previousBody: "x", codes: ["language_english"] };
+    const repair = { previousBody: "x", problems: [{ code: "language_english" }] };
     const fixed = await provider.generate({ ...base, seed: good!, repair });
     expect(fixed.body).not.toContain("English");
     const still = await provider.generate({ ...base, seed: worse!, repair });

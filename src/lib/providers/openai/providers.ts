@@ -99,7 +99,10 @@ export class OpenAIGenerationProvider implements TextGenerationProvider {
       ...(request.purpose === "thread" && title ? { title } : {}),
       body: out.body.trim(),
       script: out.script,
-      evidenceIds: out.evidenceIds.map((id) => id.trim()).filter(Boolean),
+      citations: out.citations.map(({ source, sentence }) => ({
+        source: source.trim(),
+        sentence: sentence.trim(),
+      })),
       ...(memoryNote ? { memoryNote } : {}),
       usage,
       provider: "openai",

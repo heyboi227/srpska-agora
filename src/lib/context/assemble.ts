@@ -1,6 +1,7 @@
 import { and, desc, eq, notInArray } from "drizzle-orm";
 import type { DbOrTx } from "@/lib/db/client";
 import { comments, communities, personas, threads } from "@/lib/db/schema";
+import type { Discussion } from "@/lib/domain/discussions";
 import { DomainError } from "@/lib/domain/errors";
 import { getLatestSummary } from "@/lib/domain/summaries";
 import type {
@@ -10,7 +11,7 @@ import type {
   PersonaBrief,
 } from "@/lib/providers/types";
 import { clip, fitContextSections, sectionSizes, type ContextSections } from "./budget";
-import { loadThreadFacts } from "./facts";
+import { loadThreadFacts, presentFacts, type FactNames } from "./facts";
 import { CONTEXT_LIMITS, type ContextLimits } from "./limits";
 import { selectPersonaMemories } from "./memory";
 
@@ -27,13 +28,17 @@ export interface AssembleParams {
   targetId?: string | null;
   revisionReason?: string | null;
   topicHint?: string | null;
+  /**
+   * Set in a thread about a news story, whose facts then take the place of all
+   * others. They come on top of the budget; the limits of the note bound them.
+   */
+  discussion?: Discussion | null;
 }
 
 export interface AssembledContext {
   persona: PersonaBrief;
   context: GenerationRequest["context"];
-  /** Ids of the facts given to the model; the gate checks claimed evidence against them. */
-  offeredFactIds: string[];
+  factNames: FactNames;
   stats: { sections: Record<string, number>; totalChars: number; trimmed: string[] };
 }
 
@@ -185,7 +190,9 @@ export async function assembleGenerationContext(
       }))
       .reverse();
 
-    facts = await loadThreadFacts(db, threadId, limits.facts, limits.factSummaryChars);
+    if (!params.discussion) {
+      facts = await loadThreadFacts(db, threadId, limits.facts, limits.factSummaryChars);
+    }
   }
 
   const memory = await selectPersonaMemories(
@@ -230,7 +237,9 @@ export async function assembleGenerationContext(
   if (s.threadSummary) context.threadSummary = s.threadSummary;
   if (s.parentChain.length > 0) context.parentChain = s.parentChain;
   if (s.recentComments.length > 0) context.recentComments = s.recentComments;
-  if (s.facts.length > 0) context.facts = s.facts;
+  const { names, facts: named, story } = presentFacts(s.facts, params.discussion);
+  if (story) context.story = story;
+  if (named && named.length > 0) context.facts = named;
   if (s.memory.length > 0) context.memory = s.memory;
   if (s.currentBody) context.currentBody = s.currentBody;
   if (s.revisionReason) context.revisionReason = s.revisionReason;
@@ -239,7 +248,7 @@ export async function assembleGenerationContext(
   return {
     persona,
     context,
-    offeredFactIds: s.facts.map((fact) => fact.id),
+    factNames: names,
     stats: {
       sections,
       totalChars: Object.values(sections).reduce((sum, size) => sum + size, 0),

@@ -14,7 +14,7 @@ import { isDomainError } from "@/lib/domain/errors";
 import { createPersona, getPersonaBySlug, type PersonaRow } from "@/lib/domain/personas";
 import { reviseOwnContent } from "@/lib/domain/revisions";
 import { summarizeThread } from "@/lib/domain/summaries";
-import { createThread, getThreadById, type CitationInput } from "@/lib/domain/threads";
+import { createThread, getThreadById } from "@/lib/domain/threads";
 import { castVote } from "@/lib/domain/votes";
 import { getEnv } from "@/lib/env";
 import { COMMUNITY_FIXTURES } from "@/fixtures/communities";
@@ -28,6 +28,7 @@ import {
 import { hashContent } from "@/lib/news/items";
 import { syncSourceRegistry } from "@/lib/news/registry";
 import { createProviders } from "@/lib/providers";
+import type { QuotedCitation } from "@/lib/providers/types";
 import { belgradeHour } from "@/lib/time";
 
 /**
@@ -173,11 +174,11 @@ async function ensureSources(
 function mapCitations(
   list: FixtureCitation[] | undefined,
   articleIdByKey: Map<string, string>,
-): CitationInput[] {
-  return (list ?? []).map((item) => {
-    const articleId = articleIdByKey.get(item.article);
-    if (!articleId) throw new Error(`Unknown fixture article "${item.article}".`);
-    return { articleId, claimExcerpt: item.claim };
+): QuotedCitation[] {
+  return (list ?? []).map(({ article, sentence }) => {
+    const source = articleIdByKey.get(article);
+    if (!source) throw new Error(`Unknown fixture article "${article}".`);
+    return { source, sentence };
   });
 }
 

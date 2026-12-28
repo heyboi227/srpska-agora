@@ -23,9 +23,15 @@ import {
 } from "@/lib/eval/summary";
 import { getEnv, loadDotEnv } from "@/lib/env";
 import { runFreeChecks, type GateInput } from "@/lib/gates/publication-gate";
+import { readClaims } from "@/lib/news/post-checks";
 import { createProviders } from "@/lib/providers";
 import type { ReasoningEffort } from "@/lib/providers/openai";
-import type { GenerationRequest, ProviderSet, ValidationRequest } from "@/lib/providers/types";
+import type {
+  GenerationRequest,
+  GenerationResult,
+  ProviderSet,
+  ValidationRequest,
+} from "@/lib/providers/types";
 import { VALIDATION_CORPUS } from "@/fixtures/validation-corpus";
 
 /**
@@ -138,11 +144,12 @@ async function findReplyTarget(
 
 function gateInputFor(
   purpose: EvalPurpose,
-  draft: { title?: string; body: string; evidenceIds: string[] },
+  draft: GenerationResult,
   ctx: Awaited<ReturnType<typeof assembleGenerationContext>>,
   seed: string,
 ): GateInput {
   const community = ctx.context.community;
+  const claims = readClaims(draft.body, draft.citations);
   return {
     kind: purpose === "thread" ? "thread" : "comment",
     title: draft.title,
@@ -155,7 +162,8 @@ function gateInputFor(
       parentExcerpt: ctx.context.parentChain?.at(-1)?.body.slice(0, 300),
     },
     evidence: ctx.context.facts,
-    claimedEvidenceIds: draft.evidenceIds,
+    claimedEvidenceIds: [...new Set(claims.flatMap(({ evidenceIds }) => evidenceIds))],
+    claims,
     seed,
   };
 }
@@ -240,7 +248,7 @@ async function runSample(
   };
   let current = check(draft, `${tag}:c1`);
   sample.firstCodes = current.free.codes;
-  sample.firstPass = current.free.blocking.length === 0;
+  sample.firstPass = current.free.problems.length === 0;
   sample.detectedScript = current.free.script;
 
   if (!sample.firstPass) {
@@ -251,7 +259,7 @@ async function runSample(
       repair: {
         previousTitle: draft.title,
         previousBody: draft.body,
-        codes: current.free.blocking,
+        problems: current.free.problems,
       },
     };
     const repair = await runner.call("repair", generation, repairRequest, () =>
@@ -268,7 +276,7 @@ async function runSample(
   sample.title = draft.title;
   sample.body = draft.body;
   sample.finalCodes = current.free.codes;
-  sample.finalPass = current.free.blocking.length === 0;
+  sample.finalPass = current.free.problems.length === 0;
   sample.scriptOk = current.free.script === expectedScript;
   sample.dialect = dialectAdherence(
     expectedDialect(persona.vocabularyNotes),
@@ -286,6 +294,7 @@ async function runSample(
       heuristics: { language: current.free.language, topical: current.free.topical },
       evidence: input.evidence ?? [],
       claimedEvidenceIds: input.claimedEvidenceIds ?? [],
+      claims: input.claims,
       now: now.toISOString(),
       seed: `${tag}:v`,
       maxOutputTokens: 1500,

@@ -1,7 +1,7 @@
 import { and, asc, eq } from "drizzle-orm";
 import type { DbOrTx } from "@/lib/db/client";
 import { comments, communities, contentRevisions, threads } from "@/lib/db/schema";
-import { runPublicationGate } from "@/lib/gates/publication-gate";
+import type { QuotedCitation } from "@/lib/providers/types";
 import {
   beginAction,
   finishAction,
@@ -13,8 +13,16 @@ import {
 } from "./actions";
 import { requirePersona, type Actor } from "./actors";
 import { assertNotPaused, type ServiceContext } from "./context";
+import { loadDiscussion } from "./discussions";
 import { DomainError } from "./errors";
 import { rememberParticipation, requireActivePersona } from "./personas";
+import {
+  loadCitations,
+  reviewPost,
+  storeCitations,
+  type CorrectDraft,
+  type PostDraft,
+} from "./posts";
 import { excerpt, searchTextFor } from "./text";
 
 export interface ReviseOwnContentParams {
@@ -26,8 +34,11 @@ export interface ReviseOwnContentParams {
   expectedRevision: number;
   title?: string;
   body: string;
+  /** They replace the earlier ones. When left out, those stay and have to fit the new text. */
+  citations?: QuotedCitation[];
   /** Serbian, public: shown in the revision history. */
   reason: string;
+  correct?: CorrectDraft;
 }
 
 /**
@@ -67,6 +78,13 @@ export async function reviseOwnContent(
     throw new DomainError("invalid", "A revision needs a public reason.");
   }
 
+  const { targetType, targetId } = params;
+  const isThread = targetType === "thread";
+  const written: PostDraft = {
+    title: isThread ? params.title : undefined,
+    body: params.body,
+    citations: params.citations ?? (await loadCitations(ctx.db, { targetType, targetId })),
+  };
   const { row: action } = await beginAction(ctx.db, {
     actionKey: params.actionKey,
     actionType: "revise",
@@ -74,40 +92,40 @@ export async function reviseOwnContent(
     actorAccountId: persona.accountId,
     communityId: target.communityId,
     threadId: target.threadId,
-    targetId: params.targetId,
+    targetId,
     intent: "correct_earlier",
     payload: {
-      targetType: params.targetType,
+      ...written,
+      targetType,
       expectedRevision: params.expectedRevision,
-      title: params.title ?? null,
-      body: params.body,
       reason: params.reason,
     },
   });
   const replay = replayResult(action);
   if (replay) return replay;
 
-  const isThread = params.targetType === "thread";
-  const report = await runPublicationGate(
+  const discussion = await loadDiscussion(
+    ctx.db,
+    ctx.config,
+    { id: target.threadId, storyId: target.storyId },
+    persona.displayName,
+  );
+  const { draft, input, report } = await reviewPost(
     {
+      action,
       kind: isThread ? "revision_thread" : "revision_comment",
-      title: isThread ? (params.title ?? target.title ?? "") : undefined,
-      body: params.body,
+      draft: written,
       notes: [params.reason],
       context: {
         communitySlug: target.communitySlug,
         communityName: target.communityName,
-        inheritsTopic: !isThread,
+        inheritsTopic: !isThread || discussion !== null,
         threadTitle: target.threadTitle,
       },
-      seed: params.actionKey,
+      discussion,
+      correct: params.correct,
     },
-    {
-      config: ctx.config,
-      validator: ctx.providers.validation,
-      now: ctx.now(),
-      transientValidatorErrors: ctx.transientValidatorErrors,
-    },
+    ctx,
   );
 
   return ctx.db.transaction(async (tx) => {
@@ -138,11 +156,11 @@ export async function reviseOwnContent(
     }
 
     const nextRevision = params.expectedRevision + 1;
-    const body = params.body.trim();
+    const body = draft.body.trim();
     let updatedCount = 0;
     let storedTitle: string | null = null;
     if (isThread) {
-      const title = (params.title ?? target.title ?? "").trim();
+      const title = (draft.title ?? target.threadTitle).trim();
       storedTitle = title;
       const updated = await tx
         .update(threads)
@@ -196,6 +214,7 @@ export async function reviseOwnContent(
       reason: params.reason.trim(),
       createdAt: now,
     });
+    await storeCitations(tx, { targetType, targetId }, input.claims ?? [], now);
     await rememberParticipation(
       tx,
       {
@@ -224,9 +243,9 @@ interface RevisionTarget {
   authorPersonaId: string;
   status: string;
   revision: number;
-  title: string | null;
   threadId: string;
   threadTitle: string;
+  storyId: string | null;
   communityId: string;
   communitySlug: string;
   communityName: string;
@@ -243,9 +262,9 @@ async function loadTargetForRevision(
         authorPersonaId: threads.authorPersonaId,
         status: threads.status,
         revision: threads.revision,
-        title: threads.title,
         threadId: threads.id,
         threadTitle: threads.title,
+        storyId: threads.storyId,
         communityId: communities.id,
         communitySlug: communities.slug,
         communityName: communities.name,
@@ -263,6 +282,7 @@ async function loadTargetForRevision(
       revision: comments.revision,
       threadId: threads.id,
       threadTitle: threads.title,
+      storyId: threads.storyId,
       communityId: communities.id,
       communitySlug: communities.slug,
       communityName: communities.name,
@@ -272,8 +292,7 @@ async function loadTargetForRevision(
     .innerJoin(communities, eq(communities.id, threads.communityId))
     .where(eq(comments.id, targetId))
     .limit(1);
-  const row = rows[0];
-  return row ? { ...row, title: null } : null;
+  return rows[0] ?? null;
 }
 
 export async function listRevisions(

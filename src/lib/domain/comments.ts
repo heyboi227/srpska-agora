@@ -1,16 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import type { DbOrTx } from "@/lib/db/client";
-import {
-  citations,
-  comments,
-  communities,
-  contentRevisions,
-  personas,
-  threads,
-} from "@/lib/db/schema";
-import { runPublicationGate } from "@/lib/gates/publication-gate";
-import type { Intent } from "@/lib/providers/types";
+import { comments, communities, contentRevisions, personas, threads } from "@/lib/db/schema";
+import type { Intent, QuotedCitation } from "@/lib/providers/types";
 import {
   beginAction,
   finishAction,
@@ -22,10 +14,11 @@ import {
 } from "./actions";
 import { requirePersona, type Actor } from "./actors";
 import { assertNotPaused, type ServiceContext } from "./context";
+import { loadDiscussion } from "./discussions";
 import { DomainError } from "./errors";
 import { rememberParticipation, requireActivePersona } from "./personas";
+import { reviewPost, storeCitations, type CorrectDraft, type PostDraft } from "./posts";
 import { excerpt, searchTextFor } from "./text";
-import { loadEvidence, type CitationInput } from "./threads";
 
 export type CommentRow = typeof comments.$inferSelect;
 
@@ -37,7 +30,9 @@ export interface AddCommentParams {
   parentCommentId?: string | null;
   body: string;
   intent?: Intent;
-  citations?: CitationInput[];
+  /** Sentences of the body with the ids of the articles that support them. */
+  citations?: QuotedCitation[];
+  correct?: CorrectDraft;
 }
 
 /**
@@ -59,6 +54,7 @@ export async function addComment(
       id: threads.id,
       title: threads.title,
       status: threads.status,
+      storyId: threads.storyId,
       communityId: threads.communityId,
       communitySlug: communities.slug,
       communityName: communities.name,
@@ -119,9 +115,7 @@ export async function addComment(
     };
   }
 
-  const citationInputs = params.citations ?? [];
-  const claimedIds = [...new Set(citationInputs.map((item) => item.articleId))];
-
+  const written: PostDraft = { body: params.body, citations: params.citations ?? [] };
   const { row: action } = await beginAction(ctx.db, {
     actionKey: params.actionKey,
     actionType: "reply",
@@ -131,20 +125,16 @@ export async function addComment(
     threadId: thread.id,
     targetId: parent?.id ?? null,
     intent: params.intent ?? (parent ? "add_context" : "ask_question"),
-    payload: {
-      body: params.body,
-      parentCommentId: parent?.id ?? null,
-      citations: citationInputs,
-    },
+    payload: { ...written, parentCommentId: parent?.id ?? null },
   });
   const replay = replayResult(action);
   if (replay) return replay;
 
-  const evidence = await loadEvidence(ctx.db, claimedIds);
-  const report = await runPublicationGate(
+  const { draft, input, report } = await reviewPost(
     {
+      action,
       kind: "comment",
-      body: params.body,
+      draft: written,
       context: {
         communitySlug: thread.communitySlug,
         communityName: thread.communityName,
@@ -152,16 +142,10 @@ export async function addComment(
         threadTitle: thread.title,
         parentExcerpt: parent ? excerpt(parent.body, 300) : undefined,
       },
-      evidence,
-      claimedEvidenceIds: claimedIds,
-      seed: params.actionKey,
+      discussion: await loadDiscussion(ctx.db, ctx.config, thread, persona.displayName),
+      correct: params.correct,
     },
-    {
-      config: ctx.config,
-      validator: ctx.providers.validation,
-      now: ctx.now(),
-      transientValidatorErrors: ctx.transientValidatorErrors,
-    },
+    ctx,
   );
 
   return ctx.db.transaction(async (tx) => {
@@ -192,7 +176,7 @@ export async function addComment(
     }
 
     const commentId = randomUUID();
-    const body = params.body.trim();
+    const body = draft.body.trim();
     await tx.insert(comments).values({
       id: commentId,
       threadId: thread.id,
@@ -215,17 +199,8 @@ export async function addComment(
       editedByAccountId: persona.accountId,
       createdAt: now,
     });
-    if (citationInputs.length > 0) {
-      await tx.insert(citations).values(
-        citationInputs.map((item) => ({
-          targetType: "comment" as const,
-          targetId: commentId,
-          articleId: item.articleId,
-          claimExcerpt: excerpt(item.claimExcerpt, 400),
-          createdAt: now,
-        })),
-      );
-    }
+    const post = { targetType: "comment", targetId: commentId } as const;
+    await storeCitations(tx, post, input.claims ?? [], now);
     await tx
       .update(threads)
       .set({

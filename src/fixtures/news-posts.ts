@@ -836,8 +836,6 @@ export function storyRecordOf(id: string, communityId = "community"): StoryRecor
       publishedAt: new Date(publishedAt),
       publishedDateOnly: false,
       contentHash: name,
-      retrievedAt: new Date(publishedAt),
-      contentChangedAt: null,
     };
   });
   const [first, ...others] = articles;

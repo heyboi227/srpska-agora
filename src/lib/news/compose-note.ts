@@ -6,7 +6,12 @@ import {
   type GateInput,
   type GateReport,
 } from "@/lib/gates/publication-gate";
-import type { NewsSource, StoryNoteProvider, StoryNoteRequest } from "@/lib/providers/types";
+import type {
+  DraftProblem,
+  NewsSource,
+  StoryNoteProvider,
+  StoryNoteRequest,
+} from "@/lib/providers/types";
 import { checkNote } from "./note-checks";
 import { HEADLINE_ONLY, headlineReasons, tidyDraft, type StoryNoteDraft } from "./notes";
 
@@ -107,11 +112,11 @@ export function findNoteProblems(
   draft: StoryNoteDraft,
   brief: NoteBrief,
   config: AgoraConfig,
-): { code: string; detail?: string }[] {
+): DraftProblem[] {
   if (isHeadlineOnly(draft, brief)) return [];
   return [
     ...checkNote(draft, new Map(brief.sources.map((source) => [source.id, source]))),
-    ...runFreeChecks(gateInput(draft, brief), config).blocking.map((code) => ({ code })),
+    ...runFreeChecks(gateInput(draft, brief), config).problems,
   ];
 }
 

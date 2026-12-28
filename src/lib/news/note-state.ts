@@ -22,8 +22,6 @@ export interface ArticleRecord extends ArticleOrigin {
   publishedAt: Date;
   publishedDateOnly: boolean;
   contentHash: string;
-  retrievedAt: Date;
-  contentChangedAt: Date | null;
 }
 
 export interface StoryRecord {

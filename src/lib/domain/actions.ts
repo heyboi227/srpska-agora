@@ -163,6 +163,7 @@ export function gateReportForStorage(report: GateReport): Record<string, unknown
   return {
     outcome: report.outcome,
     codes: report.codes,
+    problems: report.problems,
     script: report.script,
     language: {
       outcome: report.language.outcome,

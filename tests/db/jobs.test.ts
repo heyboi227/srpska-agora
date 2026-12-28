@@ -313,7 +313,7 @@ describe("executeActionJob: repair and quarantine", () => {
     h.gen.script = (request) => {
       const base = {
         script: "Latin" as const,
-        evidenceIds: [],
+        citations: [],
         usage: {
           inputTokens: 10,
           outputTokens: 10,
@@ -330,7 +330,7 @@ describe("executeActionJob: repair and quarantine", () => {
     const out = await executeActionJob(payload, h.deps());
     expect(out.outcome).toBe("published");
     expect(h.gen.requests).toHaveLength(2);
-    expect(h.gen.requests[1]?.repair?.codes.length).toBeGreaterThan(0);
+    expect(h.gen.requests[1]?.repair?.problems.length).toBeGreaterThan(0);
     const purposes = (
       await db.select({ purpose: providerRequests.purpose }).from(providerRequests)
     )
@@ -344,7 +344,7 @@ describe("executeActionJob: repair and quarantine", () => {
     h.gen.script = () => ({
       body: ENGLISH_COMMENT,
       script: "Latin",
-      evidenceIds: [],
+      citations: [],
       usage: {
         inputTokens: 10,
         outputTokens: 10,
@@ -368,7 +368,7 @@ describe("executeActionJob: repair and quarantine", () => {
     h.gen.script = () => ({
       body: SERBIAN_COMMENT,
       script: "Latin",
-      evidenceIds: ["00000000-0000-4000-8000-0000000000aa"],
+      citations: [{ source: "S1", sentence: SERBIAN_COMMENT }],
       usage: {
         inputTokens: 10,
         outputTokens: 10,
@@ -571,7 +571,7 @@ describe("executeActionJob: repair limit and re-checks", () => {
     h.gen.script = () => ({
       body: ENGLISH_COMMENT,
       script: "Latin",
-      evidenceIds: [],
+      citations: [],
       usage,
       provider: "mock",
       model: "mock-deterministic-v1",

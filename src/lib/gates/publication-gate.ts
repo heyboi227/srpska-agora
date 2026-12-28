@@ -5,6 +5,7 @@ import { checkPost, type NewsThread } from "@/lib/news/post-checks";
 import {
   ProviderCallError,
   ProviderNotConfiguredError,
+  type DraftProblem,
   type EvidencedClaim,
   type FactItem,
   type GateKind,
@@ -58,16 +59,10 @@ export interface GateInput {
   seed: string;
 }
 
-/** A code with the words it is about, where a check can name them. They stay data. */
-export interface GateProblem {
-  code: string;
-  detail?: string;
-}
-
 export interface GateReport {
   outcome: GateOutcome;
   codes: string[];
-  problems: GateProblem[];
+  problems: DraftProblem[];
   /** Script the text will be stored under; null when it could not be determined. */
   script: "Latin" | "Cyrillic" | null;
   language: LanguageAssessment;
@@ -133,10 +128,8 @@ function bodyLimit(kind: GateKind, config: AgoraConfig): number {
 
 export interface FreeChecks {
   codes: string[];
-  /** The words behind some of the codes. */
-  problems: GateProblem[];
-  /** Codes that block publication on their own (everything except soft codes). */
-  blocking: string[];
+  /** What blocks publication, with the words at fault where a check can name them. */
+  problems: DraftProblem[];
   script: "Latin" | "Cyrillic" | null;
   language: LanguageAssessment;
   topical: TopicalCheck;
@@ -144,7 +137,7 @@ export interface FreeChecks {
 }
 
 /** What a post says against what it cites; for a summary, which cites as a whole, less of it. */
-function checkFacts(input: GateInput): GateProblem[] {
+function checkFacts(input: GateInput): DraftProblem[] {
   const { kind, title, body, claims = [], evidence = [], news } = input;
   if (POST_KINDS.has(kind)) {
     return checkPost(
@@ -222,8 +215,8 @@ export function runFreeChecks(input: GateInput, config: AgoraConfig): FreeChecks
   if (claimed.some((id) => !offered.has(id))) codes.push("invented_citation");
 
   // 6. What a post says must stand in what it cites.
-  const problems = checkFacts(input);
-  codes.push(...new Set(problems.map(({ code }) => code)));
+  const wrongFacts = checkFacts(input);
+  codes.push(...new Set(wrongFacts.map(({ code }) => code)));
 
   // 7. A new thread must not repeat a recent one.
   if ((input.similarThreads ?? []).length > 0) codes.push("near_duplicate_thread");
@@ -233,8 +226,13 @@ export function runFreeChecks(input: GateInput, config: AgoraConfig): FreeChecks
 
   const limits = { maxTitle, maxBody };
   // Soft codes are recorded but do not block on their own.
-  const blocking = codes.filter((code) => !SOFT_CODES.has(code));
-  return { codes, problems, blocking, script, language, topical, limits };
+  const problems = codes
+    .filter((code) => !SOFT_CODES.has(code))
+    .flatMap((code) => {
+      const details = wrongFacts.filter((problem) => problem.code === code);
+      return details.length > 0 ? details : [{ code }];
+    });
+  return { codes, problems, script, language, topical, limits };
 }
 
 export async function runPublicationGate(
@@ -242,14 +240,14 @@ export async function runPublicationGate(
   deps: GateDependencies,
 ): Promise<GateReport> {
   const { config } = deps;
-  const { blocking, ...free } = runFreeChecks(input, config);
+  const free = runFreeChecks(input, config);
   const { codes, language, topical } = free;
   const report = (outcome: GateOutcome, validator: ValidationVerdict | null): GateReport => ({
     ...free,
     outcome,
     validator,
   });
-  if (blocking.length > 0) return report("quarantine", null);
+  if (free.problems.length > 0) return report("quarantine", null);
 
   // 9. Structured validation, bounded and only after the cheap checks pass.
   let validator: ValidationVerdict | null = null;

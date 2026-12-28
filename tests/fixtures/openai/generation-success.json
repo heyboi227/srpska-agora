@@ -19,7 +19,7 @@
       "content": [
         {
           "type": "output_text",
-          "text": "{\"title\":\"  Kafana u Nisu  \",\"body\":\"  Danas sam setao kroz Nis i pomislio na staru kafanu.  \",\"script\":\"Latin\",\"evidenceIds\":[\"a1\"],\"memoryNote\":\"Volim stare kafane.\"}",
+          "text": "{\"title\":\"  Kafana u Nisu  \",\"body\":\"  Danas sam setao kroz Nis i pomislio na staru kafanu.  \",\"script\":\"Latin\",\"citations\":[{\"source\":\" S1 \",\"sentence\":\" Danas sam setao kroz Nis i pomislio na staru kafanu. \"}],\"memoryNote\":\"Volim stare kafane.\"}",
           "annotations": []
         }
       ]

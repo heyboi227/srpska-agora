@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, gt, isNull, max } from "drizzle-orm";
 import { clip } from "@/lib/context/budget";
-import { loadThreadFacts } from "@/lib/context/facts";
+import { loadThreadFacts, presentFacts, translateCitations } from "@/lib/context/facts";
 import { CONTEXT_LIMITS } from "@/lib/context/limits";
 import type { DbOrTx } from "@/lib/db/client";
 import {
@@ -24,6 +24,7 @@ import {
   type ActionResult,
 } from "./actions";
 import { assertNotPaused, type ServiceContext } from "./context";
+import { loadDiscussion } from "./discussions";
 import { DomainError } from "./errors";
 
 export const SUMMARY_MAX_CHARACTERS = 1500;
@@ -119,6 +120,7 @@ export async function summarizeThread(
       body: threads.body,
       script: threads.script,
       status: threads.status,
+      storyId: threads.storyId,
       commentCount: threads.commentCount,
       communityId: threads.communityId,
       communitySlug: communities.slug,
@@ -153,6 +155,7 @@ export async function summarizeThread(
     }
   }
 
+  const discussion = await loadDiscussion(ctx.db, ctx.config, thread);
   const { row: action } = await beginAction(ctx.db, {
     actionKey: params.actionKey,
     actionType: "summarize",
@@ -188,12 +191,15 @@ export async function summarizeThread(
   recent.reverse();
   const lastCommentAt = recent.at(-1)?.createdAt ?? previous?.lastCommentAt ?? null;
 
-  const facts = await loadThreadFacts(
-    ctx.db,
-    thread.id,
-    CONTEXT_LIMITS.facts,
-    CONTEXT_LIMITS.factSummaryChars,
-  );
+  const facts =
+    discussion?.brief.facts ??
+    (await loadThreadFacts(
+      ctx.db,
+      thread.id,
+      CONTEXT_LIMITS.facts,
+      CONTEXT_LIMITS.factSummaryChars,
+    ));
+  const { names, ...offered } = presentFacts(facts, discussion);
 
   const generateSummary = async () => {
     const generated = await ctx.providers.generation.generate({
@@ -213,7 +219,7 @@ export async function summarizeThread(
           author: row.author,
           body: clip(row.body.replace(/\s+/g, " ").trim(), SUMMARY_COMMENT_CHARS),
         })),
-        facts,
+        ...offered,
         memory: [],
       },
       now: ctx.now().toISOString(),
@@ -221,17 +227,14 @@ export async function summarizeThread(
       maxOutputTokens: ctx.config.budget.generationMaxBilledOutputTokens,
       maxBodyCharacters: SUMMARY_MAX_CHARACTERS,
     });
+    // A summary cites its sources as a whole.
+    const cited = translateCitations(generated.citations, names).map(({ source }) => source);
+    const draft = { body: generated.body, evidenceIds: [...new Set(cited)] };
     await ctx.db
       .update(agentActions)
-      .set({
-        payload: {
-          ...action.payload,
-          body: generated.body,
-          evidenceIds: generated.evidenceIds,
-        },
-      })
+      .set({ payload: { ...action.payload, ...draft } })
       .where(eq(agentActions.id, action.id));
-    return generated;
+    return draft;
   };
 
   // A retry after a transient validator failure reuses the draft stored on the proposed row.
@@ -257,6 +260,7 @@ export async function summarizeThread(
       },
       evidence: facts,
       claimedEvidenceIds: result.evidenceIds,
+      news: discussion?.thread,
       seed: params.actionKey,
     },
     {
@@ -301,7 +305,7 @@ export async function summarizeThread(
       script: report.script,
       coversCommentCount,
       lastCommentAt,
-      sourceArticleIds: [...new Set(result.evidenceIds)],
+      sourceArticleIds: result.evidenceIds,
       actionId: action.id,
       createdAt: now,
     });

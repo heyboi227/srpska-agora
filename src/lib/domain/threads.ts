@@ -1,17 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { eq, inArray, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { DbOrTx } from "@/lib/db/client";
-import {
-  articles,
-  citations,
-  communities,
-  contentRevisions,
-  sources,
-  threads,
-} from "@/lib/db/schema";
-import { runPublicationGate } from "@/lib/gates/publication-gate";
-import { publicationTime } from "@/lib/news/dates";
-import type { FactItem, Intent } from "@/lib/providers/types";
+import { communities, contentRevisions, threads } from "@/lib/db/schema";
+import { hasRoomForPartyPolitics, isPartyPolitical } from "@/lib/news/party-politics";
+import type { Intent, QuotedCitation } from "@/lib/providers/types";
 import {
   beginAction,
   finishAction,
@@ -24,17 +16,14 @@ import {
 import { requirePersona, type Actor } from "./actors";
 import { getCommunityBySlug } from "./communities";
 import { assertNotPaused, type ServiceContext } from "./context";
+import { countRecentThreads, lockStoryForThread, openDiscussion } from "./discussions";
 import { DomainError } from "./errors";
 import { rememberParticipation, requireActivePersona } from "./personas";
+import { reviewPost, storeCitations, type CorrectDraft, type PostDraft } from "./posts";
 import { findSimilarThreads } from "./similar-threads";
 import { excerpt, searchTextFor } from "./text";
 
 export type ThreadRow = typeof threads.$inferSelect;
-
-export interface CitationInput {
-  articleId: string;
-  claimExcerpt: string;
-}
 
 export interface CreateThreadParams {
   actor: Actor;
@@ -45,36 +34,17 @@ export interface CreateThreadParams {
   body: string;
   tags?: string[];
   intent?: Intent;
-  citations?: CitationInput[];
+  /** Sentences of the body with the ids of the articles that support them. */
+  citations?: QuotedCitation[];
+  /** The news story it is about. A story has one thread at most. */
+  storyId?: string | null;
   /**
-   * Quarantine the thread when a recent one already covers its topic. Set for
-   * generated threads; the seed's hand-picked ones are published as written.
+   * Hold the thread to the limits on topics: none that a recent thread covers,
+   * and not too much party politics. The seed's hand-picked ones are published
+   * as written.
    */
-  rejectNearDuplicates?: boolean;
-}
-
-/** Loads the articles a caller cites so the gate can verify the claimed ids. */
-export async function loadEvidence(db: DbOrTx, articleIds: string[]): Promise<FactItem[]> {
-  if (articleIds.length === 0) return [];
-  const rows = await db
-    .select({
-      id: articles.id,
-      publisher: sources.publisherName,
-      title: articles.title,
-      summary: articles.summary,
-      publishedAt: articles.publishedAt,
-      publishedDateOnly: articles.publishedDateOnly,
-    })
-    .from(articles)
-    .innerJoin(sources, eq(sources.id, articles.sourceId))
-    .where(inArray(articles.id, articleIds));
-  return rows.map(({ id, publisher, title, summary, ...time }) => ({
-    id,
-    publisher,
-    title,
-    summary,
-    publishedAt: publicationTime(time),
-  }));
+  limitTopics?: boolean;
+  correct?: CorrectDraft;
 }
 
 /**
@@ -97,48 +67,66 @@ export async function createThread(
     );
   }
 
+  const { title, body, citations = [], storyId = null } = params;
+  const written: PostDraft = { title, body, citations };
   const tags = normalizeTags(params.tags ?? []);
-  const citationInputs = params.citations ?? [];
-  const claimedIds = [...new Set(citationInputs.map((item) => item.articleId))];
-
   const { row: action } = await beginAction(ctx.db, {
     actionKey: params.actionKey,
     actionType: "create_thread",
     personaId: persona.id,
     actorAccountId: persona.accountId,
     communityId: community.id,
+    targetId: storyId,
     intent: params.intent ?? "introduce_topic",
-    payload: { title: params.title, body: params.body, tags, citations: citationInputs },
+    payload: { ...written, tags },
   });
   const replay = replayResult(action);
   if (replay) return replay;
 
-  const evidence = await loadEvidence(ctx.db, claimedIds);
-  const similarThreads = params.rejectNearDuplicates
-    ? await findSimilarThreads(ctx.db, params, ctx.now())
-    : [];
-  const report = await runPublicationGate(
+  const discussion = storyId
+    ? await openDiscussion(ctx.db, ctx.config, {
+        storyId,
+        writer: persona.displayName,
+        now: ctx.now(),
+      })
+    : null;
+  const isAboutParties = (post: PostDraft) =>
+    (discussion?.brief.isPartyPolitical ?? false) ||
+    isPartyPolitical([post.title ?? "", post.body]);
+  const { draft, input, report } = await reviewPost(
     {
+      action,
       kind: "thread",
-      title: params.title,
-      body: params.body,
+      draft: written,
       context: {
         communitySlug: community.slug,
         communityName: community.name,
-        inheritsTopic: false,
+        // A story is tied to Serbia before anybody may discuss it.
+        inheritsTopic: discussion !== null,
       },
-      evidence,
-      claimedEvidenceIds: claimedIds,
-      similarThreads,
-      seed: params.actionKey,
+      discussion,
+      checkTopic: params.limitTopics
+        ? async (post) => ({
+            // Stories are told apart by their articles: one thread each.
+            similarThreads: discussion
+              ? []
+              : await findSimilarThreads(
+                  ctx.db,
+                  { title: post.title ?? "", body: post.body },
+                  ctx.now(),
+                ),
+            exceedsPartyPolitics:
+              isAboutParties(post) &&
+              !hasRoomForPartyPolitics(
+                await countRecentThreads(ctx.db, community.id, ctx.now()),
+              ),
+          })
+        : undefined,
+      correct: params.correct,
     },
-    {
-      config: ctx.config,
-      validator: ctx.providers.validation,
-      now: ctx.now(),
-      transientValidatorErrors: ctx.transientValidatorErrors,
-    },
+    ctx,
   );
+  const { similarThreads = [], claims = [] } = input;
 
   return ctx.db.transaction(async (tx) => {
     const now = ctx.now();
@@ -171,18 +159,19 @@ export async function createThread(
       };
     }
 
+    if (storyId) await lockStoryForThread(tx, storyId);
     const threadId = randomUUID();
-    const title = params.title.trim();
-    const body = params.body.trim();
+    const text = { title: (draft.title ?? "").trim(), body: draft.body.trim() };
     await tx.insert(threads).values({
       id: threadId,
       communityId: community.id,
       authorPersonaId: persona.id,
-      title,
-      body,
+      ...text,
       script: report.script,
       tags,
-      searchText: searchTextFor(title, body),
+      storyId,
+      isPartyPolitical: isAboutParties(draft),
+      searchText: searchTextFor(text.title, text.body),
       lastActivityAt: now,
       createdAt: now,
       updatedAt: now,
@@ -191,23 +180,12 @@ export async function createThread(
       targetType: "thread",
       targetId: threadId,
       revision: 1,
-      title,
-      body,
+      ...text,
       editorKind: "persona",
       editedByAccountId: persona.accountId,
       createdAt: now,
     });
-    if (citationInputs.length > 0) {
-      await tx.insert(citations).values(
-        citationInputs.map((item) => ({
-          targetType: "thread" as const,
-          targetId: threadId,
-          articleId: item.articleId,
-          claimExcerpt: excerpt(item.claimExcerpt, 400),
-          createdAt: now,
-        })),
-      );
-    }
+    await storeCitations(tx, { targetType: "thread", targetId: threadId }, claims, now);
     await tx
       .update(communities)
       .set({ threadCount: sql`${communities.threadCount} + 1`, updatedAt: now })
@@ -217,7 +195,7 @@ export async function createThread(
       {
         personaId: persona.id,
         threadId,
-        content: `Nova tema „${excerpt(title, 80)}“ u zajednici ${community.name}.`,
+        content: `Nova tema „${excerpt(text.title, 80)}“ u zajednici ${community.name}.`,
       },
       now,
     );

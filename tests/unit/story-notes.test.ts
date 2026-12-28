@@ -41,7 +41,7 @@ function freeCodes(note: NoteText, sources: readonly NewsSource[]): string[] {
     },
     STANDARD_PRESET,
   );
-  return [...checkNote(note, byId(sources)).map(({ code }) => code), ...gate.blocking];
+  return [...checkNote(note, byId(sources)), ...gate.problems].map(({ code }) => code);
 }
 
 const source = (title: string, excerpt = ""): SourceText => ({
