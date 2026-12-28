@@ -24,6 +24,12 @@ export const MAX_REVISION_NUMBER = 3;
 /** After this many failed notes or threads about one story in a day, the next story gets its turn. */
 export const MAX_FAILURES_PER_STORY = 2;
 
+/**
+ * A thread where so many replies were stopped today, and no fewer than were
+ * published, rests until tomorrow: every further attempt would be paid for.
+ */
+export const MIN_STOPPED_REPLIES = 3;
+
 /** So many replies may be planned to bring one piece of news into a thread. */
 export const MAX_REPLIES_WITH_NEWS = 2;
 

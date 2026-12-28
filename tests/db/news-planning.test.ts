@@ -241,6 +241,29 @@ describe("what may belong to a story that is discussed", () => {
   });
 });
 
+describe("what became of the replies planned in a thread", () => {
+  it("is counted for one day: those that readers got and those that were stopped", async () => {
+    const plan = async (outcome: "published" | "quarantined" | "skipped" | "failed") => {
+      const { decisionId } = await h.plan("reply", {
+        threadId: h.threadId,
+        targetType: "thread",
+        targetId: h.threadId,
+      });
+      await db
+        .update(schedulerDecisions)
+        .set({ outcome })
+        .where(eq(schedulerDecisions.id, decisionId));
+    };
+    for (const outcome of ["published", "quarantined", "skipped", "failed", "quarantined"]) {
+      await plan(outcome as Parameters<typeof plan>[0]);
+    }
+    const counted = async () => (await snapshot()).repliesToday.get(h.threadId);
+    expect(await counted()).toEqual({ published: 1, stopped: 2 });
+    h.clock.advance(24 * HOUR);
+    expect(await counted()).toBeUndefined();
+  });
+});
+
 describe("what the scheduler remembers of the threads about news", () => {
   it("the day's own, the one still being written, and those that came to nothing", async () => {
     const { storyId } = await addBridge();

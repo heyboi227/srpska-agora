@@ -10,7 +10,7 @@ import {
   type SnapshotComment,
   type SnapshotThread,
 } from "./snapshot";
-import { MAX_FAILURES_PER_STORY, MAX_REVISION_NUMBER } from "./weights";
+import { MAX_FAILURES_PER_STORY, MAX_REVISION_NUMBER, MIN_STOPPED_REPLIES } from "./weights";
 
 /** Why a candidate was removed. Tests assert these codes. */
 export type IneligibleReason =
@@ -38,6 +38,7 @@ export type IneligibleReason =
   | "note_in_flight"
   | "note_failed_today"
   | "story_closed"
+  | "replies_stopped_today"
   | "thread_in_flight"
   | "thread_failed_today"
   | "news_share"
@@ -144,6 +145,11 @@ export function replyReason(
 ): IneligibleReason | null {
   const { thread } = target;
   if (thread.story === "closed") return "story_closed";
+  // Something new is told all the same: it may take away what the replies were stopped for.
+  const { published = 0, stopped = 0 } = snap.repliesToday.get(thread.id) ?? {};
+  if (thread.story !== "moved_on" && stopped >= MIN_STOPPED_REPLIES && stopped >= published) {
+    return "replies_stopped_today";
+  }
   if (!persona.affinity.has(thread.communityId)) return "not_member";
   const targetId = target.type === "thread" ? thread.id : target.comment.id;
   if (snap.queuedReplyTargets.has(targetId)) return "reply_in_flight";

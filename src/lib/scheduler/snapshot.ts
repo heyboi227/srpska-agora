@@ -114,6 +114,8 @@ export interface SchedulerSnapshot extends NewsSnapshot {
   queuedThreadStories: Set<string>;
   /** `${kind}:${storyId}` -> notes and threads about the story that came to nothing. */
   failuresToday: Map<string, number>;
+  /** By thread, what became of the replies planned today. */
+  repliesToday: Map<string, { published: number; stopped: number }>;
   /** The part of `usedToday.thread` that is about news. */
   newsThreadsToday: number;
   sizes: Record<string, number>;
@@ -368,6 +370,7 @@ export async function loadSnapshot(
     queuedNoteStories: new Set(),
     queuedThreadStories: new Set(),
     failuresToday: new Map(),
+    repliesToday: new Map(),
     newsThreadsToday: 0,
     sizes: {},
   };
@@ -502,6 +505,12 @@ export async function loadSnapshot(
       d.outcome === "failed" || (d.kind === "thread" && d.outcome === "quarantined");
     if (isFailure && d.targetId && d.createdAt >= dayStart) {
       bump(snap.failuresToday, `${d.kind}:${d.targetId}`);
+    }
+    if (d.kind === "reply" && d.threadId && d.createdAt >= dayStart) {
+      const replies = snap.repliesToday.get(d.threadId) ?? { published: 0, stopped: 0 };
+      if (d.outcome === "published") replies.published += 1;
+      if (d.outcome === "quarantined") replies.stopped += 1;
+      snap.repliesToday.set(d.threadId, replies);
     }
     if (d.outcome === "queued" && d.notAfter > now && d.kind === "summary" && d.threadId) {
       snap.queuedSummaryThreads.add(d.threadId);

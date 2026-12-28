@@ -143,6 +143,7 @@ function snapshot(over: Partial<SchedulerSnapshot> = {}): SchedulerSnapshot {
     queuedNoteStories: new Set(),
     queuedThreadStories: new Set(),
     failuresToday: new Map(),
+    repliesToday: new Map(),
     newsThreadsToday: 0,
     sizes: {},
     ...over,
@@ -399,6 +400,20 @@ describe("eligibility", () => {
     s.threadContributions.clear();
     s.queuedReplyTargets.add("fresh");
     expect(replyReason(s, cfg, a, target(fresh))).toBe("reply_in_flight");
+  });
+
+  it("lets a thread rest for the day when no fewer replies were stopped than published", () => {
+    const s = snapshot();
+    const reason = (published: number, stopped: number) => {
+      s.repliesToday.set("t1", { published, stopped });
+      return replyReason(s, cfg, s.personas[0]!, { type: "thread", thread: s.threads[0]! });
+    };
+    expect(reason(0, 2)).toBeNull();
+    expect(reason(0, 3)).toBe("replies_stopped_today");
+    expect(reason(3, 3)).toBe("replies_stopped_today");
+    expect(reason(4, 3)).toBeNull();
+    s.threads[0]!.story = "moved_on";
+    expect(reason(0, 3)).toBeNull();
   });
 
   it("filters thread, revision and vote candidates", () => {
