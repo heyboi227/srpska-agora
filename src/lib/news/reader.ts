@@ -24,9 +24,14 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
+/** How often the worker looks for feeds that are due. */
+export const READING_SCHEDULE = "*/5 * * * *";
 /** A read planned within the next minute counts as due, so a tick that runs early is not wasted. */
 const DUE_TOLERANCE_MS = MINUTE;
-const MAX_BACKOFF_MS = 6 * HOUR;
+const LONGEST_WAIT_MS = 6 * HOUR;
+/** No server answered. A longer wait would spare nobody, and the fault may be our own connection. */
+const NOT_REACHED: ReadonlySet<FeedErrorCode> = new Set(["dns", "network"]);
+const LONGEST_WAIT_NOT_REACHED_MS = HOUR;
 const ROBOTS_VALID_MS = DAY;
 /** How long an earlier "allowed" still counts while robots.txt does not answer. */
 const ROBOTS_GRACE_MS = 30 * DAY;
@@ -87,10 +92,21 @@ export function readIntervalMs(source: Pick<SourceRow, "fetchPolicy">, config: A
   return Math.max(source.fetchPolicy.intervalMinutes, config.news.rssPollMinutes) * MINUTE;
 }
 
-/** Doubles with every failure in a row, up to six hours, unless the publisher asks for longer. */
-export function backoffMs(intervalMs: number, failures: number, retryAfterMs = 0): number {
-  const doubled = intervalMs * 2 ** Math.min(Math.max(failures, 1) - 1, 10);
-  return Math.max(Math.min(doubled, MAX_BACKOFF_MS), retryAfterMs);
+/** Twice the wait before, up to a limit, unless the publisher asks for longer. */
+export function waitAfterFailure(
+  { code, retryAfterMs = 0 }: Pick<FeedError, "code" | "retryAfterMs">,
+  { intervalMs, previousMs }: { intervalMs: number; previousMs: number | null },
+): number {
+  const longest = NOT_REACHED.has(code) ? LONGEST_WAIT_NOT_REACHED_MS : LONGEST_WAIT_MS;
+  const doubled = previousMs === null ? intervalMs : previousMs * 2;
+  return Math.max(Math.min(doubled, longest), intervalMs, retryAfterMs);
+}
+
+/** How long the reader waited after the last read, if that one failed. */
+function previousWaitMs(source: SourceRow): number | null {
+  const { consecutiveFailures, lastAttemptAt, nextFetchAt } = source;
+  if (consecutiveFailures === 0 || !lastAttemptAt || !nextFetchAt) return null;
+  return nextFetchAt.getTime() - lastAttemptAt.getTime();
 }
 
 interface RobotsState {
@@ -239,8 +255,10 @@ export async function readSource(source: SourceRow, deps: ReaderDeps): Promise<F
     });
   } catch (error) {
     const failure = asFeedError(error);
-    const failures = source.consecutiveFailures + 1;
-    const wait = backoffMs(interval, failures, failure.retryAfterMs);
+    const wait = waitAfterFailure(failure, {
+      intervalMs: interval,
+      previousMs: previousWaitMs(source),
+    });
     await db.transaction(async (tx) => {
       await tx
         .update(sources)
@@ -248,7 +266,7 @@ export async function readSource(source: SourceRow, deps: ReaderDeps): Promise<F
           ...robots,
           lastAttemptAt: startedAt,
           nextFetchAt: new Date(startedAt.getTime() + wait),
-          consecutiveFailures: failures,
+          consecutiveFailures: source.consecutiveFailures + 1,
           lastErrorCode: failure.code,
           lastError: failure.message.slice(0, 500),
         })
