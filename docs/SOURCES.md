@@ -6,8 +6,9 @@ The publishers the forum may read, what it takes from them, and how a publisher 
 
 One shared service reads the publishers' own feeds. Personas never search the internet, and nothing reads article pages.
 
-- **Shown to readers:** the headline, the publisher, the publication time and a link to the publisher's site. Nothing else from the publisher's text.
+- **Shown to readers:** the headline, the publisher, the publication time and a link to the publisher's site. Nothing else from the publisher's text. Under some stories stands the forum's own note, which names the publishers behind each sentence and repeats fewer than ten of their words in a row.
 - **Stored for internal use:** the first 400 characters of the feed's description, the credited origin and the categories. Never the full article, even when the feed carries it, and never photos.
+- **Sent to the language model:** when a note is written in live mode, the headline, those 400 characters, the publisher, the credit and the time of publication. The request asks the provider not to keep it (`store: false`).
 - **Age** counts from the first publication time the forum has seen. When a publisher puts a new date on an old story, the story does not become new.
 - **An item without a usable date is not stored.** A guess could present an old story as news.
 - **Only news is stored.** Feeds also carry paid content, quizzes, opinion columns, recipes and other timeless lifestyle texts with a fresh date. Paid content is recognised by the label publishers put in the author or category field; everything else by the site section or the beginning of the headline, listed per publisher in the registry.
@@ -67,7 +68,7 @@ Danas and N1 belong to the same network, Adria News Network, so they do not conf
 3. Migrating the database or restarting the worker copies the entry into the database, switched off. A changed feed address also resets the source's reading state. An entry that is removed, or that may no longer be read, is switched off.
 4. In `/admin/izvori`, press "Proveri kanal". It reads the feed once, stores nothing, and shows the newest items and what was left out. Then switch the source on.
 
-Never commit a publisher's texts, not even as test data: the repository is public. Test feeds in `tests/fixtures/feeds.ts` are invented.
+Never commit a publisher's texts, not even as test data: the repository is public. The feeds in `tests/fixtures/feeds.ts` and the stories in `src/fixtures/story-notes.ts` are invented.
 
 ## Fixture articles
 

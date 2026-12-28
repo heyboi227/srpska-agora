@@ -274,7 +274,8 @@ export function checkNote(
     if (days.length > 0) add("relative_day", list(days.map(({ raw }) => raw)));
     const address = plain.filter(({ folded }) => ADDRESS.test(folded));
     if (address.length > 0) add("addresses_reader", list(address.map(({ raw }) => raw)));
-    const link = LINK.exec(text);
+    // "28.decembra" has the shape of an address, "021.rs" of a date.
+    const link = LINK.exec(text.replace(DATE, " "));
     if (link) add("link_in_note", link[0]);
   }
   return problems;

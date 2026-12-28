@@ -75,7 +75,7 @@ export default async function AdminStoriesPage() {
       <Section
         id="na-pocetnoj"
         title="Na početnoj strani"
-        note={`Najviše ${maxFeaturedStories}, ne starije od ${featuredFreshnessHours} h. Napred idu vesti koje prenosi više nezavisnih izvora i novije vesti, a svaka sledeća vest istog izdavača ide malo niže.`}
+        note={`Najviše ${maxFeaturedStories}, ne starije od ${featuredFreshnessHours} h. Napred idu vesti koje prenosi više nezavisnih izvora, novije vesti i vesti sa beleškom, a svaka sledeća vest istog izdavača ide malo niže.`}
         empty="Na početnoj strani trenutno nema stvarnih vesti."
         stories={shown}
         communityNames={communityNames}

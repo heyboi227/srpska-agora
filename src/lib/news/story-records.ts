@@ -5,7 +5,7 @@ import type { StoryRecord } from "./note-state";
 
 /**
  * Stories with everything the forum keeps about them, the publishers' texts
- * included, so the result must not leave the server. Pages read stories through
+ * included, which no page may show. Pages read stories through
  * `queries/stories.ts`. Only articles from sources that are on count: a story
  * can lose its lead, or disappear, when a source is switched off.
  */

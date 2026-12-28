@@ -239,6 +239,10 @@ describe("the other free checks", () => {
     expect(codes("Most je zatvoren.", ["S1"], text)).toContain(code);
   });
 
+  it("know a date without its space from an address", () => {
+    expect(codes("Most je zatvoren od 28.decembra.")).toEqual([]);
+  });
+
   it("know the newspaper Danas from today", () => {
     const danas = byId([{ ...sourcesOf(noteCase("most"))[0]!, title: "Novinari lista Danas" }]);
     const point = { text: "Protestuju novinari lista Danas.", sourceIds: ["S1"] };

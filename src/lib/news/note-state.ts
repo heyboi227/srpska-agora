@@ -15,7 +15,7 @@ import { sensitiveWords, type Sensitivity } from "./sensitivity";
 
 export type NoteRow = typeof storyNotes.$inferSelect;
 
-/** An article with the publisher's text, which stays inside the server. */
+/** An article with the publisher's text, which no page shows. */
 export interface ArticleRecord extends ArticleOrigin {
   id: string;
   canonicalUrl: string;
