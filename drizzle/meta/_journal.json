@@ -43,6 +43,13 @@
       "when": 1798452873614,
       "tag": "0005_phase3_story_notes",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798456781296,
+      "tag": "0006_phase3_story_threads",
+      "breakpoints": true
     }
   ]
 }

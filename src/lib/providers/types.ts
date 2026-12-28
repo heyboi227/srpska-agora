@@ -208,6 +208,11 @@ export interface ValidationRequest {
   claimedEvidenceIds: string[];
   /** Which evidence stands behind which passage, where the text says so. */
   claims?: EvidencedClaim[];
+  /** Set when a post is about a news story, which `evidence` then holds in full. */
+  news?: {
+    /** What the story leaves open, in the forum's own words. */
+    unclear: string | null;
+  };
   /** The moment of the check (ISO). */
   now: string;
   seed: string;

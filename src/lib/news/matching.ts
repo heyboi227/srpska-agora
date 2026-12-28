@@ -70,18 +70,20 @@ const ENDINGS = words(`
   a e i o u
 `);
 
+export function dropEnding(word: string): string {
+  for (const ending of ENDINGS) {
+    if (word.length - ending.length >= 3 && word.endsWith(ending)) {
+      return word.slice(0, -ending.length);
+    }
+  }
+  return word;
+}
+
 /**
  * A crude stem: the case ending goes, then all but the first five letters.
  * "Krušik", "Krušiku" and "Крушика" meet, and so do "izbori" and "izborima".
  */
-export function stem(word: string): string {
-  for (const ending of ENDINGS) {
-    if (word.length - ending.length >= 3 && word.endsWith(ending)) {
-      return word.slice(0, -ending.length).slice(0, STEM_CHARS);
-    }
-  }
-  return word.slice(0, STEM_CHARS);
-}
+export const stem = (word: string): string => dropEnding(word).slice(0, STEM_CHARS);
 
 /** "16.00" is an hour and "1.200" a thousand; a dot or a comma may mark decimals. */
 export function plainNumber(raw: string): string {

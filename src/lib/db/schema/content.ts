@@ -26,7 +26,7 @@ import {
   voteTargetEnum,
 } from "./enums";
 import { personas } from "./personas";
-import { articles } from "./sources";
+import { articles, stories } from "./sources";
 
 export const threads = pgTable(
   "threads",
@@ -54,6 +54,10 @@ export const threads = pgTable(
     featuredRank: smallint(),
     featuredUntil: timestamp({ withTimezone: true }),
     tags: text().array().notNull().default([]),
+    /** The news story it was opened about. A story has one thread for good, even a hidden one. */
+    storyId: uuid().references(() => stories.id, { onDelete: "restrict" }),
+    /** Counts towards the limit on party politics among new threads. */
+    isPartyPolitical: boolean().notNull().default(false),
     /** Derived: normalised Latin, diacritics folded (see serbian/normalize.ts). */
     searchText: text().notNull(),
     lastActivityAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
@@ -67,6 +71,7 @@ export const threads = pgTable(
     index("threads_score_idx").on(table.score, table.createdAt),
     index("threads_author_idx").on(table.authorPersonaId, table.createdAt),
     index("threads_featured_idx").on(table.featuredRank),
+    uniqueIndex("threads_story_idx").on(table.storyId),
     index("threads_search_trgm_idx").using("gin", sql`${table.searchText} gin_trgm_ops`),
     check("threads_revision_positive", sql`${table.revision} >= 1`),
   ],

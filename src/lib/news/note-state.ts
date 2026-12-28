@@ -1,10 +1,10 @@
 import type { storyNotes } from "@/lib/db/schema";
 import { lacksVerdict } from "@/lib/gates/publication-gate";
 import { publicationTime } from "./dates";
-import { findUnknownFacts, type SourceText } from "./note-checks";
 import { headlineReasons } from "./notes";
 import { countIndependentSources, type ArticleOrigin } from "./origins";
 import { sensitiveWords, type Sensitivity } from "./sensitivity";
+import { findUnknownFacts, type SourceText } from "./text-checks";
 
 /**
  * What the notes of a story are worth now. Publishers change their texts,
@@ -22,6 +22,8 @@ export interface ArticleRecord extends ArticleOrigin {
   publishedAt: Date;
   publishedDateOnly: boolean;
   contentHash: string;
+  retrievedAt: Date;
+  contentChangedAt: Date | null;
 }
 
 export interface StoryRecord {

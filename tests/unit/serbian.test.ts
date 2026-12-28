@@ -3,6 +3,7 @@ import { assessSerbian, isAcceptableLanguage } from "@/lib/serbian/detect";
 import { latinToCyrillic } from "@/lib/serbian/latin-to-cyrillic";
 import { normalizeForSearch, tokenizeWords } from "@/lib/serbian/normalize";
 import { analyzeScript, findEncodingIssues } from "@/lib/serbian/script";
+import { locateQuote, splitSentences } from "@/lib/serbian/sentences";
 import { findTopicalMarkers } from "@/lib/serbian/topics";
 import { cyrillicToLatin } from "@/lib/serbian/transliterate";
 
@@ -165,5 +166,56 @@ describe("findTopicalMarkers", () => {
       "lepenski vir",
       "đerdap",
     ]);
+  });
+  it.each(["Vikend u Čačku", "Put do Šapca", "Vino iz Vršca", "Šetnja po Novom Pazaru"])(
+    "knows the town in every case form: %s",
+    (text) => {
+      expect(findTopicalMarkers(text).hit).toBe(true);
+    },
+  );
+});
+
+describe("splitSentences", () => {
+  it("ends a sentence where the next one begins, and at a line break", () => {
+    expect(splitSentences("Prvi red. Drugi! „Treći?“ Da...\nПети, без тачке")).toEqual([
+      "Prvi red.",
+      "Drugi!",
+      "„Treći?“",
+      "Da...",
+      "Пети, без тачке",
+    ]);
+  });
+
+  it.each([
+    "Zatvara se 28. decembra u 22 časa.",
+    "Rok je 28. 12. 2026. godine.",
+    "Prof. Ilić i dr. Perić pišu o tome, npr. Beograd i ul. Gavrila Principa.",
+    "Проф. Илић и Ђ. Балашевић су ту.",
+    "„Da li ide?“ pita ona.",
+  ])("keeps together: %s", (sentence) => {
+    expect(splitSentences(sentence)).toEqual([sentence]);
+  });
+
+  it("a number can end a sentence too", () => {
+    expect(splitSentences("Potpisao je do 2029. Tako kažu u klubu.")).toEqual([
+      "Potpisao je do 2029.",
+      "Tako kažu u klubu.",
+    ]);
+  });
+});
+
+describe("locateQuote", () => {
+  const sentences = ["Most je zatvoren.", "Kola idu na Gazelu.", "Kola idu dalje."];
+
+  it("finds the words in a row, whatever their script, case and punctuation", () => {
+    expect(locateQuote(sentences, "Кола иду на Газелу")).toEqual({ from: 1, to: 1 });
+    expect(locateQuote(sentences, "kola idu dalje!")).toEqual({ from: 2, to: 2 });
+    expect(locateQuote(sentences, "je zatvoren. Kola idu")).toEqual({ from: 0, to: 1 });
+  });
+
+  it("does not find other words, another order, or a scrap", () => {
+    expect(locateQuote(sentences, "Kola idu na Adu")).toBeNull();
+    expect(locateQuote(sentences, "na Gazelu idu kola")).toBeNull();
+    expect(locateQuote(sentences, "Kola idu")).toBeNull();
   });
 });

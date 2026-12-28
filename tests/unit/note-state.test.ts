@@ -28,6 +28,7 @@ const TEXTS = {
 let hour = 0;
 function article(publisher: keyof typeof TEXTS, over: Partial<ArticleRecord> = {}) {
   hour += 1;
+  const publishedAt = new Date(Date.UTC(2026, 11, 28, hour % 24));
   return {
     id: `article-${publisher}`,
     sourceId: `source-${publisher}`,
@@ -35,9 +36,11 @@ function article(publisher: keyof typeof TEXTS, over: Partial<ArticleRecord> = {
     ownershipGroup: null,
     originCredit: null,
     canonicalUrl: `https://www.${publisher}.example/most`,
-    publishedAt: new Date(Date.UTC(2026, 11, 28, hour % 24)),
+    publishedAt,
     publishedDateOnly: false,
     contentHash: `hash-${publisher}`,
+    retrievedAt: publishedAt,
+    contentChangedAt: null,
     ...TEXTS[publisher],
     ...over,
   } satisfies ArticleRecord;
