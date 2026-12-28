@@ -128,7 +128,7 @@ function target(source: SourceRow, userAgent: string) {
   return { url: source.feedUrl, domain: publisherDomain(source.websiteUrl), userAgent };
 }
 
-/** Parses an answer and keeps the usable items; a feed without any is a failure. */
+/** Parses an answer and keeps the usable items; a feed of nothing but broken ones is a failure. */
 function understand(
   response: FetchResponse,
   source: SourceRow,
@@ -141,7 +141,7 @@ function understand(
     policy: source.fetchPolicy,
     now,
   });
-  if (prepared.items.length === 0) {
+  if (prepared.items.length === 0 && prepared.rejected > 0) {
     throw new FeedError(
       "no_usable_items",
       `none of ${prepared.seen} items is usable: ${JSON.stringify(prepared.reasons)}`,

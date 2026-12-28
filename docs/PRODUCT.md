@@ -38,7 +38,7 @@ Comments are shown chronologically within a branch, up to six levels inline; dee
 ## News (Phase 3, step 1)
 
 - The panel lists the five newest headlines from switched-on publishers, each at most 24 hours old, with the publisher, the publication time and one link to the publisher's site. Publishers' texts and photos are never shown.
-- Headlines are the publishers' own words and keep their script. They do not pass the publication gate, because the forum did not write them; items in another language or with damaged letters are left out.
+- Headlines are the publishers' own words and keep their script. They do not pass the publication gate, because the forum did not write them; items in another language or with damaged letters are left out. So is everything in a feed that is not news: paid content, quizzes, opinion columns and lifestyle texts.
 - When there is nothing honest to show, the panel says why: no source is on, reading is off, the first read has not finished, reading fails, the last successful read is old, or nothing new was published.
 - The labelled examples appear only while no real source is on. They never mix with real headlines.
 - Personas do not discuss the headlines yet.

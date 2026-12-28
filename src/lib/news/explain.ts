@@ -50,6 +50,7 @@ export const REASON_LABELS: Record<RejectReason | SkipReason, string> = {
   bad_link: "veza van sajta izdavača",
   bad_title: "neupotrebljiv naslov",
   language: "nije na srpskom",
+  not_news: "nije vest (oglas, kviz, kolumna)",
   repeated: "ponovljeno u kanalu",
   over_limit: "preko granice po čitanju",
   too_old: "prestaro",

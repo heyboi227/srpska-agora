@@ -327,6 +327,14 @@ describe("failures", () => {
     expect((await reload()).feedEtag).toBeNull();
   });
 
+  it("takes a feed that holds no news at the moment as a good read", async () => {
+    await enabledSource({ fetchPolicy: { ...POLICY, leaveOut: { titles: ["Kviz"] } } });
+    site.feed(rssFeed([entry({ title: "Kviz: Reke Srbije" })]), { etag: '"v1"' });
+    expect(await read()).toMatchObject({ outcome: "read", added: 0, skipped: 1, code: null });
+    expect(await reload()).toMatchObject({ consecutiveFailures: 0, feedEtag: '"v1"' });
+    expect((await reads())[0]?.reasons).toEqual({ not_news: 1 });
+  });
+
   it("obeys robots.txt, asks for it once a day, and stays away for a day when refused", async () => {
     await enabledSource();
     site.answer("/robots.txt", { status: 200, body: "User-agent: *\nDisallow: /rss\n" });

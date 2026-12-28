@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { and, eq, notInArray } from "drizzle-orm";
 import type { DbOrTx } from "@/lib/db/client";
 import { sources, type FetchPolicy } from "@/lib/db/schema";
@@ -52,7 +53,18 @@ export const SOURCE_REGISTRY: readonly RegisteredSource[] = [
     verifiedAt: "2026-12-27",
     accessNotes:
       "Kanal i uslovi su provereni. Dozvoljeno je prenošenje najviše 600 znakova od početka teksta, uz navođenje izvora ispod naslova i vezu ka celom tekstu; fotografije traže posebnu saglasnost. Forum prikazuje samo naslov, izvor, vreme i vezu.",
-    fetchPolicy: HALF_HOURLY,
+    fetchPolicy: {
+      ...HALF_HOURLY,
+      leaveOut: {
+        paths: [
+          "/info/misljenja-i-intervjui/",
+          "/zivot/",
+          "/zabava/poznati/",
+          "/zabava/zanimljivosti/",
+        ],
+        titles: ["Dnevni kviz", "Osmosmerka"],
+      },
+    },
   },
   {
     slug: "danas",
@@ -68,7 +80,10 @@ export const SOURCE_REGISTRY: readonly RegisteredSource[] = [
     verifiedAt: "2026-12-27",
     accessNotes:
       "Kanal je proveren. Posebni uslovi prenošenja nisu pronađeni na sajtu, pa važi opšte autorsko pravo: forum prikazuje samo naslov, izvor, vreme i vezu. Danas i N1 pripadaju istoj medijskoj grupi, čija je prodaja u decembru 2026. bila predmet postupka pred Komisijom za zaštitu konkurencije.",
-    fetchPolicy: HALF_HOURLY,
+    fetchPolicy: {
+      ...HALF_HOURLY,
+      leaveOut: { paths: ["/dijalog/", "/kolumna/", "/podkast/", "/zivot/"] },
+    },
   },
   {
     slug: "rzs",
@@ -252,12 +267,7 @@ export async function syncSourceRegistry(
 }
 
 function matches(row: SourceRow, facts: Omit<RegisteredSource, "slug">): boolean {
-  const { fetchPolicy, ...plain } = facts;
-  const keys = Object.keys(plain) as (keyof typeof plain)[];
-  if (keys.some((key) => row[key] !== plain[key])) return false;
-  // PostgreSQL returns jsonb keys in its own order, so compare value by value.
-  const stored = row.fetchPolicy as unknown as Record<string, unknown>;
-  const wanted = fetchPolicy as unknown as Record<string, unknown>;
-  const names = new Set([...Object.keys(stored), ...Object.keys(wanted)]);
-  return [...names].every((name) => stored[name] === wanted[name]);
+  const keys = Object.keys(facts) as (keyof typeof facts)[];
+  // PostgreSQL returns jsonb keys in its own order, which this comparison ignores.
+  return keys.every((key) => isDeepStrictEqual(row[key], facts[key]));
 }

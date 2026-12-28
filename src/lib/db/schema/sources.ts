@@ -21,6 +21,13 @@ export interface FetchPolicy {
   storeExcerptsOnly: true;
   /** "link" when only the item's link holds a usable date (YYYYMMDD); absent means the feed's own field. */
   dateSource?: "feed" | "link";
+  /** Regular parts of the feed that are not news: opinion, lifestyle, quizzes. */
+  leaveOut?: {
+    /** How the link's path begins: "/kolumna/". */
+    paths?: string[];
+    /** How the headline begins, in either script and any case: "Osmosmerka". */
+    titles?: string[];
+  };
 }
 
 /**

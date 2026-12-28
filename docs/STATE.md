@@ -30,6 +30,7 @@ Decisions added during implementation:
 - A story keeps its earliest publication time. A later date from the publisher goes to `updated_at_source`.
 - The same words from the same publisher within 72 hours are one article, even under a new link.
 - Headline and excerpt are judged together for language, because a Serbian headline may quote an English title. Doubtful items stay, since the publisher is Serbian.
+- Paid content, quizzes, opinion columns and lifestyle sections are left out. The feeds of 021.rs and Danas carry them among the news, and a timeless text with a fresh date would pass as news.
 - A lone `&`, the most common mistake in feeds, is repaired before parsing; otherwise the parser loses whole items.
 - robots.txt: a missing file allows reading. A server error stops it, unless the file allowed reading within the last 30 days.
 - A failed read doubles the pause up to 6 hours. Failures never remove headlines; those disappear when they are 24 hours old.

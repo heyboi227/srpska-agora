@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { FetchPolicy } from "@/lib/db/schema";
 import { assessSerbian, type LanguageOutcome } from "@/lib/serbian/detect";
+import { normalizeForSearch } from "@/lib/serbian/normalize";
 import { findEncodingIssues } from "@/lib/serbian/script";
 import { parseFeedDate, parseLinkDate, type FeedDate } from "./dates";
 import type { ParsedFeed, RawFeedItem } from "./feed";
@@ -9,13 +10,14 @@ import { canonicalArticleUrl } from "./url";
 
 /**
  * Decides which feed items the forum can use. An item needs a real publication
- * date, a link on the publisher's own site and a readable Serbian headline.
+ * date, a link on the publisher's own site and a readable Serbian headline, and
+ * it must be news: paid content is not, nor are the sections the registry names.
  * Whatever is left out is counted by reason, so a feed that changed its format
  * shows up in the admin area instead of failing quietly.
  */
 
 export type RejectReason = "no_date" | "future_date" | "bad_link" | "bad_title" | "language";
-export type SkipReason = "repeated" | "over_limit" | "too_old" | "duplicate";
+export type SkipReason = "not_news" | "repeated" | "over_limit" | "too_old" | "duplicate";
 
 export interface PreparedItem {
   canonicalUrl: string;
@@ -64,6 +66,40 @@ const FOREIGN: ReadonlySet<LanguageOutcome> = new Set([
   "other_language_markers",
 ]);
 
+/** How publishers mark paid content in the author or category field, normalised. */
+const PAID_LABELS: ReadonlySet<string> = new Set([
+  "zakupljen prostor",
+  "zakup prostora",
+  "oglas",
+  "oglasi",
+  "placeni oglas",
+  "placeni sadrzaj",
+  "sponzorisano",
+  "sponzorisani sadrzaj",
+  "promo",
+  "promotivni tekst",
+  "promotivni sadrzaj",
+  "pr",
+  "pr clanak",
+  "pr tekst",
+  "advertorial",
+]);
+
+function isNews(
+  item: Pick<PreparedItem, "canonicalUrl" | "title" | "originCredit" | "categories">,
+  policy: FetchPolicy,
+): boolean {
+  const labels = [item.originCredit ?? "", ...item.categories];
+  if (labels.some((label) => PAID_LABELS.has(normalizeForSearch(label)))) return false;
+  const path = new URL(item.canonicalUrl).pathname;
+  const title = `${normalizeForSearch(item.title)} `;
+  const { paths = [], titles = [] } = policy.leaveOut ?? {};
+  return (
+    !paths.some((start) => path.startsWith(start)) &&
+    !titles.some((start) => title.startsWith(`${normalizeForSearch(start)} `))
+  );
+}
+
 /** Same words mean the same content, whatever the case, spacing or quotation marks. */
 export function hashContent(title: string, excerpt: string): string {
   const words = `${title}\n${excerpt}`.toLowerCase().match(/[\p{L}\p{N}\n]+/gu) ?? [];
@@ -76,7 +112,10 @@ function publicationDate(raw: RawFeedItem, link: string, policy: FetchPolicy): F
   return parseFeedDate(raw.published) ?? parseFeedDate(raw.updated);
 }
 
-function prepareItem(raw: RawFeedItem, rules: ItemRules): PreparedItem | RejectReason {
+function prepareItem(
+  raw: RawFeedItem,
+  rules: ItemRules,
+): PreparedItem | RejectReason | "not_news" {
   const canonicalUrl = canonicalArticleUrl(
     raw.link || (raw.guidIsLink ? raw.guid : ""),
     rules.websiteUrl,
@@ -107,7 +146,7 @@ function prepareItem(raw: RawFeedItem, rules: ItemRules): PreparedItem | RejectR
   const categories = raw.categories
     .map((name) => toPlainText(name))
     .filter((name) => name.length > 0 && name.length <= MAX_CATEGORY_CHARS);
-  return {
+  const item: PreparedItem = {
     canonicalUrl,
     guid: guid.length > 0 && guid.length <= MAX_GUID_CHARS ? guid : null,
     title,
@@ -120,6 +159,7 @@ function prepareItem(raw: RawFeedItem, rules: ItemRules): PreparedItem | RejectR
       updated && updated.at > date.at && updated.at.getTime() <= latest ? updated.at : null,
     contentHash: hashContent(title, excerpt),
   };
+  return isNews(item, rules.policy) ? item : "not_news";
 }
 
 export function prepareItems(feed: ParsedFeed, rules: ItemRules): PreparedFeed {
@@ -134,7 +174,8 @@ export function prepareItems(feed: ParsedFeed, rules: ItemRules): PreparedFeed {
   for (const raw of feed.items) {
     const item = prepareItem(raw, rules);
     if (typeof item === "string") {
-      rejected += 1;
+      if (item === "not_news") skipped += 1;
+      else rejected += 1;
       count(item);
       continue;
     }

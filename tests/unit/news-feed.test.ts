@@ -6,6 +6,7 @@ import { describeReasons, explainFeedError } from "@/lib/news/explain";
 import { decodeFeed, parseFeed } from "@/lib/news/feed";
 import { hashContent, prepareItems } from "@/lib/news/items";
 import { newsNotice, newsState, type NewsFacts, type NewsState } from "@/lib/news/panel";
+import { SOURCE_REGISTRY } from "@/lib/news/registry";
 import { decodeEntities, stripTags, toExcerpt, toPlainText } from "@/lib/news/text";
 import {
   ATOM_FEED,
@@ -435,6 +436,46 @@ describe("which items are usable", () => {
       reasons: { repeated: 2, over_limit: 1 },
       newestItemAt: new Date(NOW.getTime() - 5 * 60_000),
     });
+  });
+
+  it("leaves out paid content and the parts of a feed that are not news", () => {
+    const prepared = prepare(
+      rssFeed([
+        entry(),
+        entry({ link: "/a", guid: "a", extra: "<dc:creator>Zakupljen prostor</dc:creator>" }),
+        entry({ link: "/b", guid: "b", extra: "<category>ПЛАЋЕНИ САДРЖАЈ</category>" }),
+        entry({ link: "/kolumna/petar-proba/most", guid: "c" }),
+        entry({ link: "/grad/d", guid: "d", title: "ОСМОСМЕРКА: Зимске радости" }),
+        entry({
+          link: "/grad/kolumna/e",
+          guid: "e",
+          title: "Osmosmerke u Kikindi: počeo turnir",
+        }),
+      ]),
+      { leaveOut: { paths: ["/kolumna/"], titles: ["Osmosmerka"] } },
+    );
+    expect(prepared.items.map((item) => item.guid)).toEqual(["4001", "e"]);
+    expect(prepared).toMatchObject({ rejected: 0, skipped: 4, reasons: { not_news: 4 } });
+  });
+
+  it.each([
+    ["021", "/info/srbija/1/voz", "Voz za Suboticu ide češće", true],
+    ["021", "/info/srbija/2/kviz", "DNEVNI KVIZ: Reke Srbije", false],
+    ["021", "/info/misljenja-i-intervjui/3/most", "Šta nam govori novi most", false],
+    ["021", "/zivot/recepti/4/kiflice", "Kiflice sa džemom od šljiva", false],
+    ["danas", "/vesti/drustvo/voz/", "Voz za Suboticu ide češće", true],
+    ["danas", "/kolumna/petar-proba/most/", "Šta nam govori novi most", false],
+    ["danas", "/zivot/kviz/reke/", "Kviz o rekama Srbije", false],
+  ])("%s %s (%s) is news: %s", (slug, path, title, isNews) => {
+    const source = SOURCE_REGISTRY.find((entry) => entry.slug === slug);
+    if (!source) throw new Error(`no source ${slug}`);
+    const link = new URL(path, source.websiteUrl).href;
+    const { items } = prepareItems(parseFeed(rssFeed([entry({ link, title })])), {
+      websiteUrl: source.websiteUrl,
+      policy: source.fetchPolicy,
+      now: NOW,
+    });
+    expect(items).toHaveLength(isNews ? 1 : 0);
   });
 
   it("treats the same words as the same content", () => {

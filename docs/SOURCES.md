@@ -10,6 +10,7 @@ One shared service reads the publishers' own feeds. Personas never search the in
 - **Stored for internal use:** the first 400 characters of the feed's description, the credited origin and the categories. Never the full article, even when the feed carries it, and never photos.
 - **Age** counts from the first publication time the forum has seen. When a publisher puts a new date on an old story, the story does not become new.
 - **An item without a usable date is not stored.** A guess could present an old story as news.
+- **Only news is stored.** Feeds also carry paid content, quizzes, opinion columns, recipes and other timeless lifestyle texts with a fresh date. Paid content is recognised by the label publishers put in the author or category field; everything else by the site section or the beginning of the headline, listed per publisher in the registry.
 - Two sites that republish one wire story count as one origin, and so do publishers with the same owner. An official announcement proves that the institution announced something, not that every claim in it is true.
 
 ## Registry
@@ -37,7 +38,7 @@ Danas and N1 belong to the same network, Adria News Network, so they do not conf
 
 ### What is unusual about each feed
 
-- **021.rs** carries only the 10 newest items, in no strict order, with the credited origin in `dc:creator` and the full text in `content:encoded`, which the reader ignores. On a busy day items could leave the feed between two reads.
+- **021.rs** carries only the 10 newest items, in no strict order, with the credited origin in `dc:creator` and the full text in `content:encoded`, which the reader ignores. On a busy day items could leave the feed between two reads. Paid content is credited to "zakupljen prostor", and a daily quiz and a word puzzle sit among the home news.
 - **Danas** is a WordPress feed of about 47 items that cover some 8 hours. Every description starts with an image and ends with "The post … appeared first on …"; both are removed.
 - **RZS** lists about 130 items in Cyrillic, in editorial order. `pubDate` holds a time without a day, so the day comes from the link (`/vesti/20261223-…`), and the forum shows a day instead of a time. The site has no robots.txt.
 
@@ -51,7 +52,7 @@ Danas and N1 belong to the same network, Adria News Network, so they do not conf
 ## Adding or changing a publisher
 
 1. Find the feed on the publisher's own pages. Read the terms of use, the imprint and robots.txt.
-2. Add the publisher to `SOURCE_REGISTRY` with the status, the terms link, the owner, today's date in `verifiedAt` and a Serbian note for `/izvori`.
+2. Add the publisher to `SOURCE_REGISTRY` with the status, the terms link, the owner, today's date in `verifiedAt` and a Serbian note for `/izvori`. Name the parts of its feed that are not news in `leaveOut`.
 3. Migrating the database or restarting the worker copies the entry into the database, switched off. A changed feed address also resets the source's reading state. An entry that is removed, or that may no longer be read, is switched off.
 4. In `/admin/izvori`, press "Proveri kanal". It reads the feed once, stores nothing, and shows the newest items and what was left out. Then switch the source on.
 
