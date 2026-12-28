@@ -17,7 +17,7 @@ import {
 } from "@/fixtures/story-variants";
 import { findPeople, isEverydayName, nameKeys } from "@/lib/news/names";
 import { checkNote } from "@/lib/news/note-checks";
-import { sourceTextOf } from "@/lib/news/note-state";
+import { sourceTextOf, type NoteRow } from "@/lib/news/note-state";
 import { hasRoomForPartyPolitics, isPartyPolitical } from "@/lib/news/party-politics";
 import { checkPost, findClaimedSentence } from "@/lib/news/post-checks";
 import { newFacts, storyBrief, type StoryBrief } from "@/lib/news/story-brief";
@@ -82,6 +82,17 @@ describe("what a persona gets to know about a story", () => {
   it("a headline that no sentence rests on is left out", () => {
     // The third article is about trams in Sarajevo, another event.
     expect(briefOf("tramvaj").facts.map(({ id }) => id)).toEqual(["tramvaj-S1", "tramvaj-S2"]);
+  });
+
+  it("it counts as party politics by the mark of the note or by its words", () => {
+    const story = storyRecordOf("most");
+    const isAboutParties = (over: Partial<NoteRow>) =>
+      storyBrief({ ...story, notes: story.notes.map((note) => ({ ...note, ...over })) })
+        ?.isPartyPolitical;
+    const say = (text: string) => ({ points: [{ text, articleIds: ["most-S1"] }] });
+    expect(isAboutParties({})).toBe(false);
+    expect(isAboutParties({ isPartyPolitical: true })).toBe(true);
+    expect(isAboutParties(say("Opozicija traži ostavku zbog mosta."))).toBe(true);
   });
 
   it("there is nothing to know while the forum may not talk about the story", () => {
@@ -204,6 +215,14 @@ describe("posts about news, checked without a model", () => {
     expect(titled("Šta traži Perišin?")).toEqual([]);
     expect(titled("Šta traži Vesna Gradić?")).toEqual(["person_without_source"]);
     expect(titled("Zašto baš 8 odsto?")).toEqual(["unknown_number"]);
+    expect(titled("Da li to piše i Kurir?")).toEqual(["unknown_name"]);
+  });
+
+  it("a year is a memory, not a statistic", () => {
+    const remember = (what: string) =>
+      codesOf(aboutBridge({ body: `Tako je bilo i ${what}.`, citations: [] }));
+    expect(remember("2019, kad smo svi išli preko Ade")).toEqual([]);
+    expect(remember("sa 3019 kola")).toEqual(["unknown_number"]);
   });
 
   it("reads Cyrillic the same way", () => {
@@ -227,6 +246,15 @@ describe("posts about news, checked without a model", () => {
       }).map(({ code }) => code);
     expect(check([])).toEqual(["unknown_number"]);
     expect(check(["Čitao sam da ih je 45.000."])).toEqual([]);
+
+    const greet = (authors: string[]) =>
+      checkPost(
+        { body: "Slažem se, kako kaže Vidrak, da je sve navika.", claims: [] },
+        briefOf("most").facts,
+        { unclear: null, texts: [], authors },
+      ).map(({ code }) => code);
+    expect(greet([])).toEqual(["unknown_name"]);
+    expect(greet(["Vidrak iz Bora"])).toEqual([]);
   });
 
   it("the site's name of a publisher is no link", () => {

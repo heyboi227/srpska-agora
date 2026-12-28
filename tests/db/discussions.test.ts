@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   agentActions,
   citations,
+  comments,
   communities,
   threads,
   threadSummaries,
@@ -84,16 +85,6 @@ const written = (
   provider: "mock",
   model: "mock-deterministic-v1",
 });
-
-/** Something else happens while the validator reads the text. */
-function duringTheCheck(happen: () => Promise<unknown>): void {
-  const validate = h.val.validate.bind(h.val);
-  h.val.validate = async (request, signal) => {
-    h.val.validate = validate;
-    await happen();
-    return validate(request, signal);
-  };
-}
 
 const QUESTION = "Kuda vi idete dok most ne proradi?";
 const opening = (extra = "") =>
@@ -288,14 +279,13 @@ describe("a thread about a story", () => {
   it("is dropped when the administrator hides the story while the text is checked", async () => {
     const { storyId } = await addBridge();
     const before = await db.$count(threads);
-    duringTheCheck(() =>
+    h.val.meanwhile = () =>
       setStoryHidden(db, {
         storyId,
         hidden: true,
         accountId: h.people.personaA.accountId,
         now: h.clock.now(),
-      }),
-    );
+      });
     h.gen.script = () => opening();
     expect(await run(planThread(storyId))).toMatchObject({
       outcome: "skipped",
@@ -306,7 +296,7 @@ describe("a thread about a story", () => {
 
   it("is dropped when another one about the story comes first", async () => {
     const { storyId, first } = await addBridge();
-    duringTheCheck(() =>
+    h.val.meanwhile = () =>
       createThread(
         {
           actor: h.people.personaA,
@@ -318,14 +308,21 @@ describe("a thread about a story", () => {
           storyId,
         },
         services(),
-      ),
-    );
+      );
     h.gen.script = () => opening();
     expect(await run(planThread(storyId))).toMatchObject({
       outcome: "skipped",
       code: "story_has_thread",
     });
     expect(await db.$count(threads, eq(threads.storyId, storyId))).toBe(1);
+  });
+
+  it("may sound like an ordinary thread, because the story has only this one", async () => {
+    const { storyId } = await addBridge();
+    await publishThread("fx:alike", "Most kod Kanjiže u Srbiji: kuda sada?");
+    h.gen.script = () => opening();
+    expect(await run(planThread(storyId))).toMatchObject({ outcome: "published" });
+    expect(h.gen.requests).toHaveLength(1);
   });
 
   it("is corrected once, with the words at fault, and the corrected text counts", async () => {
@@ -356,6 +353,27 @@ describe("a thread about a story", () => {
     expect((await actionOf(actionId))?.gateReport).toMatchObject({
       problems: [{ code: "unknown_number", detail: "45000" }],
     });
+  });
+
+  it("is not corrected while paid corrections are off", async () => {
+    const { storyId } = await addBridge();
+    h.config.runtime.maxPaidContentRepairs = 0;
+    h.gen.script = () => opening(" Prelazi 45.000 vozila.");
+    expect(await run(planThread(storyId))).toMatchObject({ outcome: "quarantined" });
+    expect(h.gen.requests).toHaveLength(1);
+  });
+
+  it("is judged as it is when the correction cannot be written", async () => {
+    const { storyId } = await addBridge();
+    h.gen.script = ({ repair }) => {
+      if (repair) throw new ProviderCallError("busy", "not_billed", true, { status: 503 });
+      return opening(" Prelazi 45.000 vozila.");
+    };
+    expect(await run(planThread(storyId))).toMatchObject({
+      outcome: "quarantined",
+      code: "unknown_number",
+    });
+    expect(h.gen.requests).toHaveLength(2);
   });
 
   it("a retry goes on with the corrected text and pays for no other", async () => {
@@ -448,6 +466,34 @@ describe("a reply under a story", () => {
       outcome: "quarantined",
       code: "person_without_source",
     });
+  });
+
+  it("may take up what others have said there, but not what has been hidden", async () => {
+    const { storyId } = await addBridge();
+    const threadId = await openThread(storyId);
+    const said = await addComment(
+      {
+        actor: h.people.personaB,
+        actionKey: "fx:said",
+        threadId,
+        body: "Kod nas se to rešava splavom, pa ko stigne.",
+      },
+      services(),
+    );
+    // Without a source this number would not get into the thread today.
+    const set = (values: Partial<typeof comments.$inferInsert>) =>
+      db
+        .update(comments)
+        .set(values)
+        .where(eq(comments.id, said.status === "published" ? said.id : ""));
+    await set({ body: "Preko njega dnevno prođe 45.000 vozila.", status: "hidden" });
+    h.gen.script = () => written("Meni 45.000 vozila zvuči kao previše za naš kraj.", []);
+    expect(await run(planReply(threadId))).toMatchObject({
+      outcome: "quarantined",
+      code: "unknown_number",
+    });
+    await set({ status: "published" });
+    expect(await run(planReply(threadId))).toMatchObject({ outcome: "published" });
   });
 
   it("learns what is new since the thread began, until somebody has said it", async () => {

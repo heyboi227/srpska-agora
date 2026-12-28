@@ -144,12 +144,69 @@ describe("what the scheduler knows about the news", () => {
       [storyId, true],
       [market.storyId, false],
     ]);
-    // Nobody waits for a note under a hidden thread, and an old story is over.
+    // Nobody waits for a note under a hidden thread or about a hidden story, and an old one is over.
     await db.update(threads).set({ status: "hidden" }).where(eq(threads.id, threadId));
     expect(await waiting()).toEqual([[market.storyId, false]]);
     await db.update(threads).set({ status: "published" }).where(eq(threads.id, threadId));
+    const setHidden = (hidden: boolean) =>
+      setStoryHidden(db, {
+        storyId,
+        hidden,
+        accountId: h.people.personaA.accountId,
+        now: h.clock.now(),
+      });
+    await setHidden(true);
+    expect(await waiting()).toEqual([[market.storyId, false]]);
+    await setHidden(false);
     h.clock.advance(33 * HOUR);
     expect((await waiting()).map(([id]) => id)).not.toContain(storyId);
+  });
+});
+
+describe("what the scheduler remembers of the threads about news", () => {
+  it("the day's own, the one still being written, and those that came to nothing", async () => {
+    const { storyId } = await addBridge();
+    await h.plan("thread", { threadId: null });
+    const { decisionId } = await h.plan("thread", { threadId: null, targetId: storyId });
+    const today = async () => {
+      const snap = await snapshot();
+      return {
+        threads: snap.usedToday.thread,
+        aboutNews: snap.newsThreadsToday,
+        beingWritten: [...snap.queuedThreadStories],
+        failed: [...snap.failuresToday],
+      };
+    };
+    expect(await today()).toEqual({
+      threads: 2,
+      aboutNews: 1,
+      beingWritten: [storyId],
+      failed: [],
+    });
+    await db
+      .update(schedulerDecisions)
+      .set({ outcome: "quarantined" })
+      .where(eq(schedulerDecisions.id, decisionId));
+    expect(await today()).toEqual({
+      threads: 2,
+      aboutNews: 1,
+      beingWritten: [],
+      failed: [[`thread:${storyId}`, 1]],
+    });
+  });
+
+  it("a week of readable threads, by community, for the limit on party politics", async () => {
+    const recent = async () => [...(await snapshot()).recentThreads];
+    const setThread = (values: Partial<typeof threads.$inferInsert>) =>
+      db.update(threads).set(values).where(eq(threads.id, h.threadId));
+    await setThread({ isPartyPolitical: true });
+    expect(await recent()).toEqual([[h.communityId, { total: 1, partyPolitical: 1 }]]);
+    await setThread({ status: "hidden" });
+    expect(await recent()).toEqual([]);
+    await setThread({ status: "published", createdAt: hoursAgo(7 * 24 - 1) });
+    expect(await recent()).toHaveLength(1);
+    await setThread({ createdAt: hoursAgo(7 * 24 + 1) });
+    expect(await recent()).toEqual([]);
   });
 });
 

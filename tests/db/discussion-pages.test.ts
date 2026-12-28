@@ -201,6 +201,15 @@ describe("hiding a story", () => {
     expect(await statusOf(threadId)).toBe("published");
   });
 
+  it("the thread stays hidden when the story is hidden again while it is checked", async () => {
+    const threadId = await openThread();
+    await hide(WHY);
+    await restoreStory();
+    h.val.meanwhile = () => hide();
+    expect(await refusal(restoreThread(threadId))).toBe("story_hidden");
+    expect(await statusOf(threadId)).toBe("hidden");
+  });
+
   it("a thread that is published at the last moment is not left behind", async () => {
     let hiding: Promise<unknown> | undefined;
     await db.transaction(async (tx) => {

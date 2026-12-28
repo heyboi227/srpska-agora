@@ -74,6 +74,8 @@ export class ScriptedValidation {
   reject = false;
   /** When set, every call throws it until the test clears it. */
   failWith: Error | null = null;
+  /** Happens once, while the next text is being read. */
+  meanwhile: (() => Promise<unknown>) | null = null;
   calls = 0;
   readonly requests: ValidationRequest[] = [];
 
@@ -83,6 +85,9 @@ export class ScriptedValidation {
     this.calls += 1;
     this.requests.push(request);
     if (this.failWith) throw this.failWith;
+    const happen = this.meanwhile;
+    this.meanwhile = null;
+    await happen?.();
     const verdict = await this.inner.validate(request, signal);
     if (!this.reject) return verdict;
     return { ...verdict, verdict: "reject", reasons: ["validator:off_topic"] };

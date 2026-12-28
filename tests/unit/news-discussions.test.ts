@@ -127,6 +127,30 @@ describe("a story as the writer gets it", () => {
   });
 });
 
+describe("the summary of a discussion about news", () => {
+  it("cites as a whole, and only then may it name the people of the report", () => {
+    const discussion = discussionOf("minimalac");
+    const codesOf = (body: string, claimedEvidenceIds: string[]) =>
+      runFreeChecks(
+        {
+          kind: "summary",
+          body,
+          context: { communitySlug: "v", communityName: "V", inheritsTopic: true },
+          evidence: discussion.brief.facts,
+          claimedEvidenceIds,
+          news: discussion.thread,
+          seed: "summary",
+        },
+        STANDARD_PRESET,
+      ).codes;
+    const named = "Jedni veruju računici koju iznosi Dragan Perišin, drugi čekaju prvu platu.";
+    expect(codesOf(named, ["minimalac-S2"])).toEqual([]);
+    expect(codesOf(named, [])).toEqual(["person_without_source"]);
+    const invented = "Jedni veruju Radetu Kostiću, drugi čekaju prvu platu.";
+    expect(codesOf(invented, ["minimalac-S2"])).toEqual(["unknown_name"]);
+  });
+});
+
 /**
  * The mock never gets real news, but the tests of the services rely on its
  * posts: they have to pass the same checks as anybody's.
