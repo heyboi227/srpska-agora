@@ -12,17 +12,12 @@ import {
   type ActionResult,
 } from "./actions";
 import { requirePersona, type Actor } from "./actors";
+import type { CorrectDraft, PostDraft } from "./compose-post";
 import { assertNotPaused, type ServiceContext } from "./context";
 import { loadDiscussion } from "./discussions";
 import { DomainError } from "./errors";
 import { rememberParticipation, requireActivePersona } from "./personas";
-import {
-  loadCitations,
-  reviewPost,
-  storeCitations,
-  type CorrectDraft,
-  type PostDraft,
-} from "./posts";
+import { loadCitations, reviewPost, storeCitations } from "./posts";
 import { excerpt, searchTextFor } from "./text";
 
 export interface ReviseOwnContentParams {

@@ -2,7 +2,6 @@ import { and, count, desc, eq, gte, inArray, ne, or } from "drizzle-orm";
 import type { Clock } from "@/lib/clock";
 import type { AgoraConfig } from "@/lib/config/schema";
 import { assembleGenerationContext } from "@/lib/context/assemble";
-import { translateCitations } from "@/lib/context/facts";
 import { BudgetRefusedError, getBudgetStatus, safeErrorText } from "@/lib/costs/gateway";
 import type { Db } from "@/lib/db/client";
 import {
@@ -21,11 +20,16 @@ import {
   type ActionResult,
 } from "@/lib/domain/actions";
 import { addComment } from "@/lib/domain/comments";
+import {
+  writePost,
+  type CorrectDraft,
+  type PostDraft,
+  type StoppedDraft,
+} from "@/lib/domain/compose-post";
 import type { ServiceContext } from "@/lib/domain/context";
 import { loadDiscussion, openDiscussion, type Discussion } from "@/lib/domain/discussions";
 import { DomainError } from "@/lib/domain/errors";
 import { rememberView } from "@/lib/domain/personas";
-import type { CorrectDraft, PostDraft, Refusal } from "@/lib/domain/posts";
 import { reviseOwnContent } from "@/lib/domain/revisions";
 import { isSummaryDue, summarizeThread } from "@/lib/domain/summaries";
 import { writeStoryNote } from "@/lib/domain/story-notes";
@@ -435,16 +439,11 @@ async function runContentAction(
   };
 
   let memoryNote: string | undefined;
-  const write = async (stopped?: { draft: PostDraft; why: Refusal }): Promise<PostDraft> => {
-    const written = await ctx.providers.generation.generate(
-      stopped ? repairRequest(request, stopped) : request,
-    );
+  const write = async (stopped?: StoppedDraft): Promise<PostDraft> => {
+    const { generation } = ctx.providers;
+    const written = await writePost(generation, request, assembled.factNames, stopped);
     memoryNote = written.memoryNote;
-    return {
-      title: written.title,
-      body: written.body,
-      citations: translateCitations(written.citations, assembled.factNames),
-    };
+    return { title: written.title, body: written.body, citations: written.citations };
   };
   const correct: CorrectDraft = async (draft, why) => {
     if (config.runtime.maxPaidContentRepairs < 1) return null;
@@ -469,25 +468,6 @@ async function runContentAction(
   );
   const opened = result.status === "published" ? result.id : null;
   return { result, threadId: kind === "thread" ? opened : threadId, memoryNote };
-}
-
-function repairRequest(
-  request: GenerationRequest,
-  { draft, why }: { draft: PostDraft; why: Refusal },
-): GenerationRequest {
-  const similar = why.similarThreads.map(({ title }) => title);
-  return {
-    ...request,
-    // The hint led to the repeated topic; the repair is free to leave it.
-    context:
-      similar.length > 0 ? { ...request.context, topicHint: undefined } : request.context,
-    repair: {
-      previousTitle: draft.title,
-      previousBody: draft.body,
-      problems: why.problems,
-      ...(similar.length > 0 ? { similarThreadTitles: similar } : {}),
-    },
-  };
 }
 
 /** The draft an earlier attempt stored on this key's still-proposed action row, if any. */

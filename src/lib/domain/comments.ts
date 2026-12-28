@@ -13,11 +13,12 @@ import {
   type ActionResult,
 } from "./actions";
 import { requirePersona, type Actor } from "./actors";
+import type { CorrectDraft, PostDraft } from "./compose-post";
 import { assertNotPaused, type ServiceContext } from "./context";
 import { loadDiscussion } from "./discussions";
 import { DomainError } from "./errors";
 import { rememberParticipation, requireActivePersona } from "./personas";
-import { reviewPost, storeCitations, type CorrectDraft, type PostDraft } from "./posts";
+import { reviewPost, storeCitations } from "./posts";
 import { excerpt, searchTextFor } from "./text";
 
 export type CommentRow = typeof comments.$inferSelect;
