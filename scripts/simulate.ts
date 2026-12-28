@@ -7,18 +7,25 @@ import {
   consoleSummary,
   defaultScenario,
   markdownSummary,
+  newsDayScenario,
   runSimulation,
 } from "@/lib/simulation";
 
 /**
- * The simulated 48-hour run: the real scheduler, job handler, cost gateway,
- * domain services and cleanup against the TEST database, on a manual clock.
- * It empties that database first, so it refuses any name without "_test".
+ * Days of the forum in a few minutes: the real scheduler, job handler, cost
+ * gateway, domain services and cleanup against the TEST database, on a manual
+ * clock. It empties that database first, so it refuses any name without "_test".
  *
- * Usage: npm run sim:48h
+ * Usage: npm run sim:48h, or npm run sim:news for the day with invented publishers
  */
+const SCENARIOS = { "48h": defaultScenario, news: newsDayScenario };
+
 async function main(): Promise<void> {
   loadDotEnv();
+  const wanted = process.argv[2];
+  if (wanted !== "48h" && wanted !== "news") {
+    throw new Error(`Name a scenario: ${Object.keys(SCENARIOS).join(" or ")}.`);
+  }
   const url = process.env.DATABASE_URL_TEST;
   if (!url) throw new Error("DATABASE_URL_TEST must point at a test database.");
   const name = new URL(url).pathname.replace(/^\//, "");
@@ -26,7 +33,7 @@ async function main(): Promise<void> {
     throw new Error(`Refusing to run on database "${name}": its name must contain "_test".`);
   }
 
-  const scenario = defaultScenario();
+  const scenario = SCENARIOS[wanted]();
   const handle = createDb(url, { max: 4 });
   try {
     let lastHour = -1;
@@ -43,11 +50,12 @@ async function main(): Promise<void> {
     console.log(consoleSummary(report));
 
     const stamp = new Date().toISOString().replaceAll(":", "-").replace(/\..*$/, "");
+    const file = `${scenario.name}-${stamp}`;
     const dir = path.resolve("sim-reports");
     await mkdir(dir, { recursive: true });
-    await writeFile(path.join(dir, `sim-${stamp}.json`), JSON.stringify(report, null, 2));
-    await writeFile(path.join(dir, `sim-${stamp}.md`), markdownSummary(report));
-    console.log(`Reports written to sim-reports/sim-${stamp}.json and .md`);
+    await writeFile(path.join(dir, `${file}.json`), JSON.stringify(report, null, 2));
+    await writeFile(path.join(dir, `${file}.md`), markdownSummary(report));
+    console.log(`Reports written to sim-reports/${file}.json and .md`);
     if (report.violations.length > 0) process.exitCode = 1;
   } finally {
     await handle.close();
