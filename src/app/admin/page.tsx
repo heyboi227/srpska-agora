@@ -17,6 +17,7 @@ import {
 import { formatMicrosUsd } from "@/lib/queries/costs";
 import { getSchedulerSummary, RUN_STATE_LABELS } from "@/lib/queries/scheduler";
 import { getReadingStatus } from "@/lib/queries/sources";
+import { storyHref } from "@/lib/queries/stories";
 import { formatBelgradeDateTime, formatRelative } from "@/lib/time";
 import { requireAdmin } from "@/server/auth";
 import { applyPresetAction, setPauseAction } from "./actions";
@@ -353,6 +354,8 @@ export default async function AdminDashboard() {
                       </Link>
                     ) : action.status === "quarantined" ? (
                       <Link href="/admin/karantin">karantin</Link>
+                    ) : action.actionType === "write_note" && action.targetId ? (
+                      <Link href={storyHref(action.targetId)}>vest</Link>
                     ) : (
                       "—"
                     )}

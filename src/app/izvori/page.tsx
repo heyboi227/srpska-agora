@@ -3,6 +3,7 @@ import { Badge } from "@/components/ui/badge";
 import { getActiveConfig } from "@/lib/config/service";
 import { getDb } from "@/lib/db/client";
 import { explainFeedError, obstacleLabel } from "@/lib/news/explain";
+import { writesNotes } from "@/lib/news/notes";
 import { newsNotice, type NewsState } from "@/lib/news/panel";
 import { readingObstacle } from "@/lib/news/registry";
 import { getNewsOverview, listSources, type SourceListItem } from "@/lib/queries/sources";
@@ -51,6 +52,19 @@ export default async function SourcesPage() {
           jedan izvor. Spajanje je automatsko, po zajedničkim rečima u naslovu i na početku
           teksta, pa ponekad može i da pogreši.
         </p>
+        <p className="mt-2 max-w-3xl text-text-muted">
+          Uz neke vesti stoji i kratka AI beleška: šta izdavači javljaju, ko od njih to kaže i
+          šta još nije jasno. Piše je jezički model po naslovu i početku teksta, a ne po celom
+          članku. Pre objave program proverava da li svako ime i svaki broj stoje u tekstu
+          izdavača na koga se rečenica poziva, a zatim belešku čita i odvojena AI provera.
+          Greška ipak može da promakne, pa je merodavan tekst na sajtu izdavača.
+        </p>
+        <p className="mt-2 max-w-3xl text-text-muted">
+          O nekim događajima forum ne piše ni belešku: o stradalima, nestalima i povređenima, o
+          deci, o samoubistvu, o zdravlju ljudi koji nisu javne ličnosti i o onima koji su
+          osumnjičeni ili optuženi, a nisu osuđeni. Isto važi za optužbu koju prenosi samo jedan
+          izvor. Tada ostaju naslov i veza ka izdavaču.
+        </p>
       </header>
 
       <section className="rounded-lg border border-border bg-surface p-4 text-sm">
@@ -65,6 +79,12 @@ export default async function SourcesPage() {
             {status.lastSuccessAt
               ? formatBelgradeDateTime(status.lastSuccessAt)
               : "još nijedno"}
+          </dd>
+          <dt className="text-text-muted">AI beleške uz vesti</dt>
+          <dd>
+            {writesNotes(config)
+              ? `pišu se, najviše ${config.content.maxStoryNotesPerDay} dnevno`
+              : "trenutno se ne pišu"}
           </dd>
           <dt className="text-text-muted">Sadržaj vesti</dt>
           <dd>

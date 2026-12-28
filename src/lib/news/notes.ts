@@ -65,10 +65,13 @@ export function chooseNoteArticles<T extends { publisher: string; publishedAt: D
   return byTime.filter((article) => chosen.has(article));
 }
 
-/** An accusation needs a second independent source; every other label is final. */
-export function staysHeadline(
+/**
+ * The labels that keep a story a headline. An accusation does so only until a
+ * second independent source carries it; every other label is final.
+ */
+export function headlineReasons(
   sensitivity: readonly Sensitivity[],
   independentSources: number,
-): boolean {
-  return sensitivity.some((reason) => reason !== "accusation" || independentSources < 2);
+): Sensitivity[] {
+  return sensitivity.filter((reason) => reason !== "accusation" || independentSources < 2);
 }

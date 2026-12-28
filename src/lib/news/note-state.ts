@@ -2,7 +2,7 @@ import type { storyNotes } from "@/lib/db/schema";
 import { lacksVerdict } from "@/lib/gates/publication-gate";
 import { publicationTime } from "./dates";
 import { findUnknownFacts, type SourceText } from "./note-checks";
-import { staysHeadline } from "./notes";
+import { headlineReasons } from "./notes";
 import { countIndependentSources, type ArticleOrigin } from "./origins";
 import { sensitiveWords, type Sensitivity } from "./sensitivity";
 
@@ -67,15 +67,12 @@ export function noteState(story: StoryRecord): NoteState {
   const [latest] = story.notes;
   // A failed attempt says nothing against the note before it.
   const note = story.notes.find(({ status }) => status !== "rejected");
-  const reasons = [
-    ...new Set([
-      ...sensitiveWords(story.articles.flatMap(({ title, excerpt }) => [title, excerpt])),
-      ...(note?.sensitivity ?? []),
-    ]),
-  ];
-  if (staysHeadline(reasons, countIndependentSources(story.articles))) {
-    return { kind: "headline", reasons };
-  }
+  const labels = new Set([
+    ...sensitiveWords(story.articles.flatMap(({ title, excerpt }) => [title, excerpt])),
+    ...(note?.sensitivity ?? []),
+  ]);
+  const reasons = headlineReasons([...labels], countIndependentSources(story.articles));
+  if (reasons.length > 0) return { kind: "headline", reasons };
   if (story.noteRemovedAt) return { kind: "removed" };
   // "Headline only" ends when a second source confirms an accusation.
   if (!note || note.status === "headline_only") {

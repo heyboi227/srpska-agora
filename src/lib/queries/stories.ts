@@ -8,6 +8,10 @@ import {
 import { countIndependentSources } from "@/lib/news/origins";
 import { loadStories } from "@/lib/news/story-records";
 
+/** A story's place on the administrator's page, which lists the latest ones. */
+export const storyAnchor = (storyId: string) => `vest-${storyId}`;
+export const storyHref = (storyId: string) => `/admin/vesti#${storyAnchor(storyId)}`;
+
 export interface StoryArticle {
   id: string;
   title: string;

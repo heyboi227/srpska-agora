@@ -12,6 +12,7 @@ import {
 import type { ScoreBreakdown } from "@/lib/db/schema/scheduler";
 import type { ActionKind } from "@/lib/jobs/types";
 import { belgradeDayStart } from "@/lib/time";
+import { storyHref } from "./stories";
 
 export const INTENT_LABELS: Record<string, string> = {
   introduce_topic: "otvara temu",
@@ -54,9 +55,6 @@ export interface TargetInfo {
   label: string;
   href: string | null;
 }
-
-/** Where the administrator finds a story, as long as the page lists it. */
-export const storyHref = (storyId: string) => `/admin/vesti#vest-${storyId}`;
 
 /** Thread titles, comment excerpts and headlines for a set of (thread, target) references. */
 export async function resolveTargets(

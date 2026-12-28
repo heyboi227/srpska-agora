@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { explainMissingNote } from "@/lib/news/explain";
 import {
   needsNote,
   noteState,
@@ -248,5 +249,21 @@ describe("the administrator's word", () => {
       needs: false,
     });
     expect(judge({ ...removed })).toEqual({ state: { kind: "removed" }, needs: false });
+  });
+});
+
+describe("what the administrator reads about a story without a note", () => {
+  it("names the reasons for a headline only", () => {
+    expect(explainMissingNote({ kind: "headline", reasons: ["victims", "children"] })).toBe(
+      "Ostaje samo naslov: stradali, povređeni ili nestali; deca.",
+    );
+  });
+
+  it.each<[Parameters<typeof explainMissingNote>[0], RegExp]>([
+    [{ kind: "rejected", codes: ["copied_text"] }, /nije prošao proveru/],
+    [{ kind: "removed" }, /uklonjena/],
+    [{ kind: "outdated" }, /promenio tekst/],
+  ])("%o", (state, text) => {
+    expect(explainMissingNote(state)).toMatch(text);
   });
 });

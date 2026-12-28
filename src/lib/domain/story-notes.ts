@@ -12,7 +12,7 @@ import { needsNote, sourceTextOf, type StoryRecord } from "@/lib/news/note-state
 import {
   chooseNoteArticles,
   HEADLINE_ONLY,
-  staysHeadline,
+  headlineReasons,
   tidyDraft,
   writesNotes,
   type StoryNoteDraft,
@@ -145,7 +145,7 @@ export async function writeStoryNote(
     seed: actionKey,
   });
   const isHeadlineOnly = (draft: StoryNoteDraft) =>
-    staysHeadline(draft.sensitivity, independentSources);
+    headlineReasons(draft.sensitivity, independentSources).length > 0;
   const problemsOf = (draft: StoryNoteDraft) =>
     isHeadlineOnly(draft)
       ? []

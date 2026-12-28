@@ -12,7 +12,7 @@ import { checkNote, findUnknownFacts, type SourceText } from "@/lib/news/note-ch
 import {
   NOTE_LIMITS,
   chooseNoteArticles,
-  staysHeadline,
+  headlineReasons,
   tidyDraft,
   type StoryNoteDraft,
 } from "@/lib/news/notes";
@@ -130,9 +130,9 @@ describe("what comes back", () => {
   });
 
   it("stays a headline for every label, except an accusation that two sources carry", () => {
-    expect(staysHeadline([], 1)).toBe(false);
-    expect(staysHeadline(["accusation"], 1)).toBe(true);
-    expect(staysHeadline(["accusation"], 2)).toBe(false);
+    expect(headlineReasons([], 1)).toEqual([]);
+    expect(headlineReasons(["accusation"], 1)).toEqual(["accusation"]);
+    expect(headlineReasons(["accusation"], 2)).toEqual([]);
     for (const reason of [
       "victims",
       "children",
@@ -140,8 +140,8 @@ describe("what comes back", () => {
       "private_health",
       "accused",
     ] as const) {
-      expect(staysHeadline([reason], 5)).toBe(true);
-      expect(staysHeadline(["accusation", reason], 5)).toBe(true);
+      expect(headlineReasons([reason], 5)).toEqual([reason]);
+      expect(headlineReasons(["accusation", reason], 5)).toEqual([reason]);
     }
   });
 });
@@ -259,11 +259,11 @@ describe("the labelled stories", () => {
     (_, item) => {
       const texts = item.sources.flatMap(({ title, excerpt }) => [title, excerpt]);
       expect(sensitiveWords(texts)).toEqual([]);
-      const isHeadline = staysHeadline(
+      const reasons = headlineReasons(
         item.expected.sensitivity,
         new Set(item.sources.map(({ publisher }) => publisher)).size,
       );
-      expect(item.note === undefined).toBe(isHeadline);
+      expect(item.note === undefined).toBe(reasons.length > 0);
       if (item.note) expect(freeCodes(item.note, sourcesOf(item))).toEqual([]);
     },
   );
