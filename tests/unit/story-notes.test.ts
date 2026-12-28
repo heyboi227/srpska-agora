@@ -4,6 +4,7 @@ import {
   NOTE_CASES,
   WRONG_NOTES,
   noteCase,
+  publishersOf,
   sourcesOf,
 } from "@/fixtures/story-notes";
 import { STANDARD_PRESET } from "@/lib/config/presets";
@@ -259,10 +260,7 @@ describe("the labelled stories", () => {
     (_, item) => {
       const texts = item.sources.flatMap(({ title, excerpt }) => [title, excerpt]);
       expect(sensitiveWords(texts)).toEqual([]);
-      const reasons = headlineReasons(
-        item.expected.sensitivity,
-        new Set(item.sources.map(({ publisher }) => publisher)).size,
-      );
+      const reasons = headlineReasons(item.expected.sensitivity, publishersOf(item));
       expect(item.note === undefined).toBe(reasons.length > 0);
       if (item.note) expect(freeCodes(item.note, sourcesOf(item))).toEqual([]);
     },

@@ -2,24 +2,11 @@ import { randomUUID } from "node:crypto";
 import { asc, eq } from "drizzle-orm";
 import { agentActions, communities, storyNotes } from "@/lib/db/schema";
 import type { ReadArticle } from "@/lib/db/schema/sources";
-import {
-  runFreeChecks,
-  runPublicationGate,
-  type GateInput,
-} from "@/lib/gates/publication-gate";
-import { checkNote } from "@/lib/news/note-checks";
+import { composeNote, noteBody } from "@/lib/news/compose-note";
 import { needsNote, sourceTextOf, type StoryRecord } from "@/lib/news/note-state";
-import {
-  chooseNoteArticles,
-  HEADLINE_ONLY,
-  headlineReasons,
-  tidyDraft,
-  writesNotes,
-  type StoryNoteDraft,
-} from "@/lib/news/notes";
+import { chooseNoteArticles, writesNotes, type StoryNoteDraft } from "@/lib/news/notes";
 import { countIndependentSources } from "@/lib/news/origins";
 import { loadStories } from "@/lib/news/story-records";
-import type { StoryNoteRequest } from "@/lib/providers/types";
 import {
   beginAction,
   finishAction,
@@ -32,6 +19,13 @@ import {
 } from "./actions";
 import { assertNotPaused, type ServiceContext } from "./context";
 import { DomainError } from "./errors";
+
+/** Only a stopped draft is worth the administrator's look; a headline is a decision. */
+const ACTION_STATUS = {
+  published: "published",
+  headline_only: "rejected",
+  rejected: "quarantined",
+} as const;
 
 export interface WriteStoryNoteParams {
   actionKey: string;
@@ -79,14 +73,6 @@ export async function writeStoryNote(
   const story = await loadWaitingStory(storyId, ctx);
   const articles = chooseNoteArticles(story.articles);
   const readArticles = articles.map(({ id, contentHash }) => ({ id, contentHash }));
-  // The writer knows the articles as S1, S2...; it could garble a longer id.
-  const sources = articles.map((article, index) => ({
-    id: `S${index + 1}`,
-    ...sourceTextOf(article),
-  }));
-  const articleIds = new Map(articles.map(({ id }, index) => [`S${index + 1}`, id]));
-  const texts = new Map(sources.map((source) => [source.id, source]));
-  const independentSources = countIndependentSources(story.articles);
   const active = await ctx.db
     .select()
     .from(communities)
@@ -102,87 +88,33 @@ export async function writeStoryNote(
   const replay = replayResult(action);
   if (replay) return replay;
 
-  const write = async (repair?: StoryNoteRequest["repair"]): Promise<StoryNoteDraft> => {
-    const written = await ctx.providers.notes.writeNote({
-      sources,
+  // The writer knows the articles as S1, S2...; it could garble a longer id.
+  const byName = new Map(articles.map((article, index) => [`S${index + 1}`, article]));
+  const { draft, outcome, codes, report } = await composeNote(
+    {
+      sources: [...byName].map(([id, article]) => ({ id, ...sourceTextOf(article) })),
       communities: active.map(({ slug, name, description }) => ({ slug, name, description })),
-      now: ctx.now().toISOString(),
+      independentSources: countIndependentSources(story.articles),
       seed: actionKey,
-      maxOutputTokens: ctx.config.budget.generationMaxBilledOutputTokens,
-      repair,
-    });
-    const draft = tidyDraft({
-      // A warning from the first draft holds for the second one too.
-      sensitivity: [...(repair?.previous.sensitivity ?? []), ...written.sensitivity],
-      points: written.points,
-      unclear: written.unclear,
-      community: written.community,
-      isPartyPolitical: written.isPartyPolitical,
-    });
-    // For a retry, and for the administrator to read when the checks stop it.
-    await ctx.db
-      .update(agentActions)
-      .set({ payload: { readArticles, draft, body: bodyOf(draft) } })
-      .where(eq(agentActions.id, action.id));
-    return draft;
-  };
-  const gateInput = (draft: StoryNoteDraft): GateInput => ({
-    kind: "story_note",
-    body: bodyOf(draft),
-    context: { communitySlug: "vesti", communityName: "Vesti", inheritsTopic: true },
-    evidence: sources.map(({ id, publisher, title, excerpt, publishedAt }) => ({
-      id,
-      publisher,
-      title,
-      summary: excerpt,
-      publishedAt,
-    })),
-    claimedEvidenceIds: draft.points.flatMap(({ sourceIds }) => sourceIds),
-    claims: [
-      ...draft.points.map(({ text, sourceIds }) => ({ text, evidenceIds: sourceIds })),
-      ...(draft.unclear ? [{ text: draft.unclear, evidenceIds: [...texts.keys()] }] : []),
-    ],
-    seed: actionKey,
-  });
-  const isHeadlineOnly = (draft: StoryNoteDraft) =>
-    headlineReasons(draft.sensitivity, independentSources).length > 0;
-  const problemsOf = (draft: StoryNoteDraft) =>
-    isHeadlineOnly(draft)
-      ? []
-      : [
-          ...checkNote(draft, texts),
-          ...runFreeChecks(gateInput(draft), ctx.config).blocking.map((code) => ({ code })),
-        ];
-
-  let draft = storedDraft(action.payload, readArticles) ?? (await write());
-  let problems = problemsOf(draft);
-  if (
-    problems.length > 0 &&
-    ctx.config.runtime.maxPaidContentRepairs >= 1 &&
-    !(await hasRepairRequest(ctx.db, actionKey))
-  ) {
-    try {
-      draft = await write({ previous: draft, problems });
-      problems = problemsOf(draft);
-    } catch {
-      // The repair is a courtesy: the first draft stays, and its problems stop it.
-    }
-  }
-
-  const headlineOnly = isHeadlineOnly(draft);
-  const report =
-    headlineOnly || problems.length > 0
-      ? null
-      : await runPublicationGate(gateInput(draft), {
-          config: ctx.config,
-          validator: ctx.providers.validation,
-          now: ctx.now(),
-          transientValidatorErrors: ctx.transientValidatorErrors,
-        });
-  const passed = report?.outcome === "pass";
-  const codes = headlineOnly
-    ? [HEADLINE_ONLY, ...draft.sensitivity.map((reason) => `sensitive:${reason}`)]
-    : [...new Set([...problems.map(({ code }) => code), ...(report?.codes ?? [])])];
+    },
+    {
+      config: ctx.config,
+      writer: ctx.providers.notes,
+      validator: ctx.providers.validation,
+      now: ctx.now(),
+      transientValidatorErrors: ctx.transientValidatorErrors,
+      earlierDraft: storedDraft(action.payload, readArticles),
+      mayRepair: async () => !(await hasRepairRequest(ctx.db, actionKey)),
+      // For a retry, and for the administrator to read when the checks stop it.
+      onDraft: async (draft) => {
+        await ctx.db
+          .update(agentActions)
+          .set({ payload: { readArticles, draft, body: noteBody(draft) } })
+          .where(eq(agentActions.id, action.id));
+      },
+    },
+  );
+  const passed = outcome === "published";
 
   return ctx.db.transaction(async (tx) => {
     const now = ctx.now();
@@ -194,12 +126,12 @@ export async function writeStoryNote(
     await tx.insert(storyNotes).values({
       id,
       storyId: story.id,
-      status: passed ? "published" : headlineOnly ? "headline_only" : "rejected",
+      status: outcome,
       // Sentences that did not pass stay with the action, out of the readers' reach.
       points: passed
         ? draft.points.map(({ text, sourceIds }) => ({
             text,
-            articleIds: sourceIds.flatMap((source) => articleIds.get(source) ?? []),
+            articleIds: sourceIds.flatMap((name) => byName.get(name)?.id ?? []),
           }))
         : [],
       unclear: passed ? draft.unclear : null,
@@ -215,7 +147,7 @@ export async function writeStoryNote(
       tx,
       action.id,
       {
-        status: passed ? "published" : headlineOnly ? "rejected" : "quarantined",
+        status: ACTION_STATUS[outcome],
         decisionCodes: codes,
         gateReport: report ? gateReportForStorage(report) : null,
         resultId: passed ? id : null,
@@ -227,9 +159,6 @@ export async function writeStoryNote(
       : { status: "quarantined", actionId: action.id, codes, replayed: false, report };
   });
 }
-
-const bodyOf = ({ points, unclear }: StoryNoteDraft): string =>
-  [...points.map(({ text }) => text), ...(unclear ? [unclear] : [])].join("\n");
 
 /** The draft an earlier attempt paid for, unless a publisher has changed a text since. */
 function storedDraft(

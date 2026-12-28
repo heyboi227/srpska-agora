@@ -393,7 +393,27 @@ describe("a draft with faults", () => {
     expect(h.notes.requests).toHaveLength(1);
   });
 
-  it("is stopped by the language check as well", async () => {
+  it("is not corrected again when that was paid for before", async () => {
+    h.notes.script = () => WRONG;
+    const { storyId } = await addBridge();
+    const payload = await h.plan("note", { personaId: null, targetId: storyId });
+    // The worker went down between the paid correction and its result.
+    await db.insert(providerRequests).values({
+      actionKey: payload.actionKey,
+      purpose: "repair",
+      origin: "scheduler",
+      provider: "mock",
+      model: "mock-deterministic-v1",
+      status: "succeeded",
+      estimatedInputTokens: 0,
+      maxOutputTokens: 0,
+      estimatedMicros: 0,
+    });
+    expect((await executeActionJob(payload, h.deps())).outcome).toBe("quarantined");
+    expect(h.notes.requests).toHaveLength(1);
+  });
+
+  it("is corrected and stopped by the language check as well", async () => {
     h.notes.script = () => ({
       points: [
         { text: "The bridge is closed because of a crack in the girder.", sourceIds: ["S1"] },
@@ -403,6 +423,7 @@ describe("a draft with faults", () => {
     const { storyId } = await addBridge();
     const { outcome } = await writeNote(storyId);
     expect(outcome.outcome).toBe("quarantined");
+    expect(h.notes.requests[1]?.repair?.problems).toContainEqual({ code: "language_english" });
     expect((await rows(storyId))[0]?.codes).toContain("language_english");
     expect(h.val.calls).toBe(0);
   });
@@ -455,6 +476,8 @@ describe("when something goes wrong on the way", () => {
     });
     expect((await executeActionJob(payload, h.deps())).outcome).toBe("published");
     expect(h.notes.requests).toHaveLength(2);
+    // A new draft from the new text, not a correction of the old one.
+    expect(h.notes.requests[1]?.repair).toBeUndefined();
     expect((await shown(storyId))?.note).toMatchObject({ textsChanged: false });
   });
 
@@ -558,11 +581,19 @@ describe("after a note is written", () => {
   it("the administrator takes it off the page and brings it back", async () => {
     const { storyId } = await addBridge();
     await writeNote(storyId);
-    const accountId = h.people.personaA.accountId;
-    const remove = (removed: boolean) =>
+    const { personaA, personaB } = h.people;
+    const remove = (removed: boolean, { accountId } = personaA) =>
       setNoteRemoved(db, { storyId, removed, accountId, now: h.clock.now() });
+    const removal = async () => {
+      const [story] = await db.select().from(stories).where(eq(stories.id, storyId));
+      return [story?.noteRemovedAt, story?.noteRemovedByAccountId];
+    };
 
     await remove(true);
+    const first = [h.clock.now(), personaA.accountId];
+    h.clock.advance(HOUR);
+    await remove(true, personaB);
+    expect(await removal()).toEqual(first);
     expect(await shown(storyId)).toMatchObject({ note: null, noteState: { kind: "removed" } });
     await addSource(db, "radio");
     await addArticle(db, {
@@ -575,8 +606,7 @@ describe("after a note is written", () => {
 
     await remove(false);
     expect((await shown(storyId))?.note).not.toBeNull();
-    const [story] = await db.select().from(stories).where(eq(stories.id, storyId));
-    expect([story?.noteRemovedAt, story?.noteRemovedByAccountId]).toEqual([null, null]);
+    expect(await removal()).toEqual([null, null]);
   });
 
   it("goes with its story", async () => {

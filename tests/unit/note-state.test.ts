@@ -7,6 +7,7 @@ import {
   type NoteRow,
   type StoryRecord,
 } from "@/lib/news/note-state";
+import { toNewsStory } from "@/lib/queries/stories";
 
 /** One invented event, as three publishers tell it. */
 const TEXTS = {
@@ -249,6 +250,24 @@ describe("the administrator's word", () => {
       needs: false,
     });
     expect(judge({ ...removed })).toEqual({ state: { kind: "removed" }, needs: false });
+  });
+});
+
+describe("what readers get of a note", () => {
+  it("names a publisher once beside a sentence, however many of its texts say so", () => {
+    const articles: StoryRecord["articles"] = [
+      article("dnevnik"),
+      article("dnevnik", { id: "article-later", contentHash: "hash-later" }),
+      article("portal"),
+    ];
+    const [point] = note().points;
+    const written = note({
+      points: [{ ...point!, articleIds: articles.map(({ id }) => id) }],
+      readArticles: articles.map(({ id, contentHash }) => ({ id, contentHash })),
+    });
+    expect(toNewsStory(story({ articles, notes: [written] })).note?.points).toEqual([
+      { text: point?.text, publishers: ["dnevnik", "portal"] },
+    ]);
   });
 });
 

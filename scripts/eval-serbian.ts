@@ -5,19 +5,11 @@ import { systemClock } from "@/lib/clock";
 import { getActiveConfig } from "@/lib/config/service";
 import type { AgoraConfig } from "@/lib/config/schema";
 import { assembleGenerationContext } from "@/lib/context/assemble";
-import {
-  BudgetRefusedError,
-  CostGateway,
-  PRICE_TABLE,
-  actualCostMicros,
-  estimateInputTokens,
-  estimateUpperBoundMicros,
-  findPrice,
-  meterProviders,
-} from "@/lib/costs";
+import { CostGateway, meterProviders } from "@/lib/costs";
 import { createDb } from "@/lib/db/client";
 import { comments, communityMemberships, personas, threads } from "@/lib/db/schema";
 import { dialectAdherence, detectDialect, expectedDialect } from "@/lib/eval/dialect";
+import { CappedRunner, StopRun } from "@/lib/eval/runner";
 import {
   evaluateBar,
   summarizeCorpus,
@@ -33,13 +25,7 @@ import { getEnv, loadDotEnv } from "@/lib/env";
 import { runFreeChecks, type GateInput } from "@/lib/gates/publication-gate";
 import { createProviders } from "@/lib/providers";
 import type { ReasoningEffort } from "@/lib/providers/openai";
-import {
-  ProviderCallError,
-  type GenerationRequest,
-  type ProviderSet,
-  type Usage,
-  type ValidationRequest,
-} from "@/lib/providers/types";
+import type { GenerationRequest, ProviderSet, ValidationRequest } from "@/lib/providers/types";
 import { VALIDATION_CORPUS } from "@/fixtures/validation-corpus";
 
 /**
@@ -91,81 +77,6 @@ function parseArgs(argv: string[]): Options {
     } else if (arg !== "--") throw new Error(`Unknown argument: ${arg}`);
   }
   return opts;
-}
-
-/** Thrown to end the run early (cap reached or the gateway refused). */
-class StopRun extends Error {}
-
-class Runner {
-  spentMicros = 0;
-  stoppedReason: string | null = null;
-
-  constructor(
-    private readonly capMicros: number,
-    private readonly providersFor: (effort: ReasoningEffort) => ProviderSet,
-  ) {}
-
-  /** Runs one metered call after checking the cap against its upper-bound estimate. */
-  async call<T extends { usage: Usage }>(
-    effort: ReasoningEffort,
-    purpose: CallRecord["purpose"],
-    request: GenerationRequest | ValidationRequest,
-  ): Promise<{ result?: T; record: CallRecord }> {
-    const providers = this.providersFor(effort);
-    const target = purpose === "validation" ? providers.validation : providers.generation;
-    const price = findPrice(PRICE_TABLE, target.name, target.model);
-    const estimate = price
-      ? estimateUpperBoundMicros(price, estimateInputTokens(request), request.maxOutputTokens)
-      : 0;
-    if (this.spentMicros + estimate > this.capMicros) {
-      this.stoppedReason = `the next call could cost up to USD ${(estimate / 1e6).toFixed(4)} and would pass the cap (spent USD ${(this.spentMicros / 1e6).toFixed(4)})`;
-      throw new StopRun(this.stoppedReason);
-    }
-    const priceMicros = (usage: Usage) => (price ? actualCostMicros(price, usage) : 0);
-    try {
-      const result = (await (purpose === "validation"
-        ? providers.validation.validate(request as ValidationRequest)
-        : providers.generation.generate(request as GenerationRequest))) as unknown as T;
-      const micros = priceMicros(result.usage);
-      this.spentMicros += micros;
-      return {
-        result,
-        record: { purpose, usage: result.usage, costUsd: micros / 1e6, incomplete: false },
-      };
-    } catch (error) {
-      if (error instanceof BudgetRefusedError) {
-        this.stoppedReason = `the cost gateway refused the call (${error.reason})`;
-        throw new StopRun(this.stoppedReason);
-      }
-      const details = error instanceof ProviderCallError ? error.details : {};
-      const usage: Usage = details.usage ?? {
-        inputTokens: 0,
-        cachedInputTokens: 0,
-        outputTokens: 0,
-        reasoningTokens: 0,
-        estimatedCostUsd: 0,
-      };
-      let micros = details.usage ? priceMicros(details.usage) : 0;
-      // An unknown outcome may have cost money: count the full estimate.
-      if (
-        error instanceof ProviderCallError
-          ? error.billing === "ambiguous" && !details.usage
-          : true
-      ) {
-        micros = estimate;
-      }
-      this.spentMicros += micros;
-      return {
-        record: {
-          purpose,
-          usage,
-          costUsd: micros / 1e6,
-          incomplete: details.code?.startsWith("incomplete:") ?? false,
-          error: error instanceof Error ? error.message.slice(0, 200) : "unknown error",
-        },
-      };
-    }
-  }
 }
 
 interface PersonaInput {
@@ -250,7 +161,8 @@ function gateInputFor(
 }
 
 async function runSample(
-  runner: Runner,
+  runner: CappedRunner,
+  { generation, validation }: ProviderSet,
   db: ReturnType<typeof createDb>["db"],
   config: AgoraConfig,
   persona: PersonaInput,
@@ -311,10 +223,8 @@ async function runSample(
     calls,
   };
 
-  const first = await runner.call<Awaited<ReturnType<ProviderSet["generation"]["generate"]>>>(
-    effort,
-    "generation",
-    baseRequest,
+  const first = await runner.call("generation", generation, baseRequest, () =>
+    generation.generate(baseRequest),
   );
   calls.push(first.record);
   sample.incomplete = first.record.incomplete;
@@ -344,8 +254,9 @@ async function runSample(
         codes: current.free.blocking,
       },
     };
-    const repair = await runner.call<typeof draft>(effort, "generation", repairRequest);
-    repair.record.purpose = "repair";
+    const repair = await runner.call("repair", generation, repairRequest, () =>
+      generation.generate(repairRequest),
+    );
     calls.push(repair.record);
     sample.incomplete ||= repair.record.incomplete;
     if (repair.result) {
@@ -379,9 +290,9 @@ async function runSample(
       seed: `${tag}:v`,
       maxOutputTokens: 1500,
     };
-    const verdict = await runner.call<
-      Awaited<ReturnType<ProviderSet["validation"]["validate"]>>
-    >(effort, "validation", request);
+    const verdict = await runner.call("validation", validation, request, () =>
+      validation.validate(request),
+    );
     calls.push(verdict.record);
     sample.incomplete ||= verdict.record.incomplete;
     if (verdict.result) {
@@ -393,9 +304,9 @@ async function runSample(
 }
 
 async function runCorpus(
-  runner: Runner,
+  runner: CappedRunner,
+  { validation }: ProviderSet,
   config: AgoraConfig,
-  effort: ReasoningEffort,
   runId: string,
 ) {
   const results: CorpusResult[] = [];
@@ -424,10 +335,8 @@ async function runCorpus(
       seed: input.seed,
       maxOutputTokens: 1500,
     };
-    const out = await runner.call<Awaited<ReturnType<ProviderSet["validation"]["validate"]>>>(
-      effort,
-      "validation",
-      request,
+    const out = await runner.call("validation", validation, request, () =>
+      validation.validate(request),
     );
     results.push({
       id: item.id,
@@ -539,7 +448,7 @@ async function main(): Promise<void> {
       return set;
     };
 
-    const runner = new Runner(Math.round(opts.maxUsd * 1e6), providersFor);
+    const runner = new CappedRunner(Math.round(opts.maxUsd * 1e6));
     const runId = Date.now().toString(36);
     const all = await loadPersonaInputs(db, opts.personas);
     if (all.length === 0)
@@ -554,6 +463,7 @@ async function main(): Promise<void> {
           for (const purpose of ["thread", "reply"] as const) {
             const sample = await runSample(
               runner,
+              providersFor(effort),
               db,
               config,
               persona,
@@ -578,7 +488,7 @@ async function main(): Promise<void> {
       : (opts.efforts[0] ?? "low");
     if (!runner.stoppedReason) {
       try {
-        corpusResults = await runCorpus(runner, config, corpusEffort, runId);
+        corpusResults = await runCorpus(runner, providersFor(corpusEffort), config, runId);
       } catch (error) {
         if (!(error instanceof StopRun)) throw error;
       }

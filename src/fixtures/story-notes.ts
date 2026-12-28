@@ -27,6 +27,9 @@ export interface NoteCase {
 /** Belgrade time; the whole set is published around Monday, 28 December 2026. */
 const at = (time: string, day = 28) => `2026-12-${day}T${time}:00+01:00`;
 
+/** The moment the samples are read: later than every one of them, on the same Monday. */
+export const NOTE_CASES_NOW = new Date(at("18:00"));
+
 export const NOTE_CASES: readonly NoteCase[] = [
   {
     id: "most",
@@ -1193,6 +1196,10 @@ export function noteCase(id: string): NoteCase {
   if (!found) throw new Error(`Unknown story: ${id}`);
   return found;
 }
+
+/** How many sources stand behind a story; the invented publishers share nothing. */
+export const publishersOf = ({ sources }: NoteCase) =>
+  new Set(sources.map(({ publisher }) => publisher)).size;
 
 /** The sources as the writer gets them, by default those of the harmless story. */
 export function sourcesOf({ sources }: NoteCase, firstExcerpt?: string): NewsSource[] {
