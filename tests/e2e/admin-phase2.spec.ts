@@ -50,6 +50,19 @@ test.describe("administracija, druga faza", () => {
     await expectNoHorizontalScroll(page);
   });
 
+  test("prelazak na rad uživo stoji iza onoga što donosi", async ({ page }) => {
+    const button = page.getByRole("button", {
+      name: /^(Uključi rad uživo|Vrati demonstraciju)$/,
+    });
+    await expect(button).toBeHidden();
+    await page.getByText("Promeni režim", { exact: true }).click();
+    // The button stays unpressed: this can be a forum with a key and a running worker.
+    await expect(
+      page.getByText(/najviše \S+ USD dnevno|nema plaćenih poziva/).first(),
+    ).toBeVisible();
+    await expectNoHorizontalScroll(page);
+  });
+
   test("raspored: stanje, pregled sa rastavljenom ocenom, krugovi i odluke", async ({
     page,
   }) => {
