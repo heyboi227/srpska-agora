@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
+import { TUNING_NEWS } from "@/fixtures/labelled-news";
 import { ManualClock } from "@/lib/clock";
 import { STANDARD_PRESET } from "@/lib/config/presets";
 import { accounts, articles, sources, stories } from "@/lib/db/schema";
@@ -7,7 +8,6 @@ import { runCleanup } from "@/lib/jobs/cleanup";
 import { groupArticles, setStoryHidden } from "@/lib/news/stories";
 import { getNewsOverview } from "@/lib/queries/sources";
 import { listStories } from "@/lib/queries/stories";
-import { TUNING_NEWS } from "../fixtures/stories";
 import { testDb } from "./helpers";
 import { addArticle, addSource } from "./news-fixture";
 

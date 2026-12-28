@@ -1,5 +1,6 @@
 import { asc, eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
+import { TUNING_NEWS, type InventedSource } from "@/fixtures/labelled-news";
 import { ManualClock } from "@/lib/clock";
 import { STANDARD_PRESET } from "@/lib/config/presets";
 import { getActiveConfig, listConfigRevisions, saveConfigRevision } from "@/lib/config/service";
@@ -31,9 +32,9 @@ import {
 import { setFeedReading, setPermissionNote, setSourceEnabled } from "@/lib/news/switches";
 import { getNewsOverview, listSources } from "@/lib/queries/sources";
 import { seedDemo } from "@/lib/seed/demo";
+import { rfc822, rssFeed, type FeedEntry } from "@/lib/simulation/news/rss";
 import { fakeSite, type FakeSite } from "../fixtures/fake-site";
-import { rfc822, rssFeed, STATISTICS_FEED, type FeedEntry } from "../fixtures/feeds";
-import { TUNING_NEWS, type InventedSource } from "../fixtures/stories";
+import { STATISTICS_FEED } from "../fixtures/feeds";
 import { testDb } from "./helpers";
 
 const db = testDb();

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { CONTROL_NEWS, TUNING_NEWS, type LabelledNews } from "@/fixtures/labelled-news";
 import { describeCoverage } from "@/lib/news/explain";
 import { countIndependentSources, type ArticleOrigin } from "@/lib/news/origins";
 import { rankStories } from "@/lib/news/ranking";
 import { assignStories, type GroupableArticle } from "@/lib/news/stories";
-import { CONTROL_NEWS, TUNING_NEWS, type LabelledNews } from "../fixtures/stories";
 
 const HOUR = 3_600_000;
 const START = Date.UTC(2026, 11, 28);

@@ -1,12 +1,5 @@
-import { EventEmitter } from "node:events";
-import { Readable } from "node:stream";
 import type { Network } from "@/lib/news/fetch";
-
-interface Answer {
-  status: number;
-  headers?: Record<string, string>;
-  body?: string;
-}
+import { networkOf, type Answer } from "@/lib/simulation/news/internet";
 
 export interface FakeSite {
   network: Network;
@@ -18,41 +11,25 @@ export interface FakeSite {
   count(path: string): number;
 }
 
-/** A publisher's site in memory, behind the same interface as node:https. */
+/** A publisher's site in memory. */
 export function fakeSite(): FakeSite {
   const answers = new Map<string, Answer>([["/robots.txt", { status: 404 }]]);
   const requests: FakeSite["requests"] = [];
-
-  const request = (
-    options: { path: string; headers: Record<string, string> },
-    onResponse: (response: unknown) => void,
-  ) => {
-    const call = Object.assign(new EventEmitter(), {
-      end() {
-        requests.push({ path: options.path, headers: options.headers });
-        const known = answers.get(options.path) ?? { status: 404 };
-        const etag = known.headers?.etag;
-        const fresh = etag !== undefined && options.headers["if-none-match"] === etag;
-        const body = fresh ? "" : (known.body ?? "");
-        const response = Object.assign(Readable.from([Buffer.from(body)]), {
-          statusCode: fresh ? 304 : known.status,
-          headers: { "content-type": "application/rss+xml", ...known.headers },
-        });
-        queueMicrotask(() => onResponse(response));
-      },
-    });
-    return call;
-  };
-
   return {
-    network: {
-      request: request as unknown as Network["request"],
-      lookup: () => {
-        throw new Error("the fake site needs no name lookup");
+    network: networkOf({
+      resolve: () => "93.184.216.34",
+      answer: ({ path, headers }) => {
+        requests.push({ path, headers });
+        const known = answers.get(path) ?? { status: 404 };
+        const etag = known.headers?.etag;
+        const fresh = etag !== undefined && headers["if-none-match"] === etag;
+        return {
+          status: fresh ? 304 : known.status,
+          headers: { "content-type": "application/rss+xml", ...known.headers },
+          body: fresh ? "" : known.body,
+        };
       },
-      isAllowedAddress: () => true,
-      port: 443,
-    },
+    }),
     requests,
     answer: (path, answer) => void answers.set(path, answer),
     feed: (body, options = {}) =>

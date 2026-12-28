@@ -8,15 +8,8 @@ import { hashContent, prepareItems } from "@/lib/news/items";
 import { newsNotice, newsState, type NewsFacts, type NewsState } from "@/lib/news/panel";
 import { SOURCE_REGISTRY } from "@/lib/news/registry";
 import { decodeEntities, stripTags, toExcerpt, toPlainText } from "@/lib/news/text";
-import {
-  ATOM_FEED,
-  CITY_FEED,
-  rfc822,
-  rssFeed,
-  STATISTICS_FEED,
-  WORDPRESS_FEED,
-  type FeedEntry,
-} from "../fixtures/feeds";
+import { rfc822, rssFeed, type FeedEntry } from "@/lib/simulation/news/rss";
+import { ATOM_FEED, CITY_FEED, STATISTICS_FEED, WORDPRESS_FEED } from "../fixtures/feeds";
 
 const NOW = new Date("2026-12-28T09:00:00Z");
 const POLICY: FetchPolicy = {
