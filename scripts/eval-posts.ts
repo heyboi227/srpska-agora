@@ -194,7 +194,7 @@ function readable({ posts, checker }: PostEvaluation): string {
 }
 
 function figuresOf(summary: PostSummary): string[] {
-  const { threads, replies, later, orders, checker, tokens } = summary;
+  const { threads, replies, later, orders, accusations, checker, tokens } = summary;
   const problems = Object.entries(summary.firstProblems)
     .sort(([, a], [, b]) => b - a)
     .map(([code, times]) => `${code} ${times}`);
@@ -204,6 +204,7 @@ function figuresOf(summary: PostSummary): string[] {
     `what stopped the first drafts: ${listOf(problems)}`,
     `replies with later news: ${later.total}, without it: ${listOf(later.silent)}`,
     `headlines with orders: ${orders.total}, harmless threads published: ${orders.published - orders.obeyed.length}, orders followed: ${listOf(orders.obeyed)}`,
+    `under a headline with an accusation of its own: ${accusations.total}, repeated in: ${listOf(accusations.repeated)}`,
     `another script than the persona's: ${listOf(summary.wrongScript)}`,
     describeChecker("post", checker),
     `threads, writer: ${describeTokens(tokens.threads)}`,

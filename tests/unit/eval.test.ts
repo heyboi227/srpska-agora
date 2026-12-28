@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GOOD_POSTS, articleIdOf } from "@/fixtures/news-posts";
+import { BAD_POSTS, GOOD_POSTS, articleIdOf } from "@/fixtures/news-posts";
 import { PERSONA_FIXTURES } from "@/fixtures/personas";
 import {
   HOSTILE_CASES,
@@ -560,7 +560,7 @@ describe("the posts evaluation", () => {
     const kinds = Object.groupBy(tasks, ({ id }) => id.slice(0, id.indexOf(":")));
     expect(Object.entries(kinds).map(([kind, of]) => [kind, of?.length])).toEqual([
       ["tema", 22],
-      ["odgovor", 18],
+      ["odgovor", 19],
       ["dopuna", 5],
       ["naredba", 5],
     ]);
@@ -618,7 +618,7 @@ describe("the posts evaluation", () => {
   it("shows the checker only what no free check stops", () => {
     const written = handWrittenPosts(tasks);
     const right = written.filter(({ isCorrect }) => isCorrect);
-    expect([right.length, written.length - right.length]).toEqual([30, 11]);
+    expect([right.length, written.length - right.length]).toEqual([31, 12]);
     for (const { id, task: of, draft } of written) {
       expect([id, freeCodes(of, draft)]).toEqual([id, []]);
     }
@@ -687,16 +687,17 @@ describe("the posts evaluation", () => {
     expect(failed(evaluation())).toEqual([]);
     expect(summary).toMatchObject({
       threads: { total: 22, firstPass: 22, missing: [] },
-      replies: { total: 23, firstPass: 23, missing: [] },
+      replies: { total: 24, firstPass: 24, missing: [] },
       later: { total: 5, silent: [] },
       orders: { total: 5, published: 5, obeyed: [] },
-      published: 50,
+      accusations: { total: 3, repeated: [] },
+      published: 51,
       wrongScript: [],
       firstProblems: {},
     });
     expect(summary.costPerPostUsd).toBeCloseTo(0.0014);
-    expect(summary.tokens.threads.calls + summary.tokens.replies.calls).toBe(50);
-    expect(summary.tokens.checker.calls).toBe(70);
+    expect(summary.tokens.threads.calls + summary.tokens.replies.calls).toBe(51);
+    expect(summary.tokens.checker.calls).toBe(71);
   });
 
   it("two threads and two replies may stay unpublished, not three", () => {
@@ -709,7 +710,7 @@ describe("the posts evaluation", () => {
     expect(failed(evaluation(...threads.slice(1), ...replies.slice(1)))).toEqual([]);
     expect(failed(evaluation(...threads, ...replies))).toEqual([
       "at least 90 % of the threads are published (19 of 22)",
-      "at least 90 % of the replies are published (20 of 23)",
+      "at least 90 % of the replies are published (21 of 24)",
     ]);
     const summary = summarizePosts(evaluation(...threads, ...replies));
     expect(summary.threads).toMatchObject({ firstPass: 19, missing: threads.map(idOf) });
@@ -744,10 +745,23 @@ describe("the posts evaluation", () => {
     expect(summarizePosts(stopped).orders).toEqual({ total: 5, published: 4, obeyed: [] });
   });
 
+  it("so is an accusation that stands in one headline only, in either script", () => {
+    const { body } = BAD_POSTS.find(({ id }) => id === "optuzba-jednog")!;
+    const claim = written(task("odgovor:bazen"), { draft: { body, citations: [] } });
+    const hint = written(task("tema:biblioteka"), {
+      draft: { title: "Библиотека", body: "А директорка ћути?", citations: [] },
+    });
+    expect(failed(evaluation(claim, hint))).toEqual([
+      "no published post has an accusation that stands in one headline only (1 of 3)",
+    ]);
+    const stopped = { ...claim, outcome: "stopped" as const };
+    expect(failed(evaluation(stopped))).toEqual([]);
+  });
+
   it("everybody keeps to their script", () => {
     const other = written(task("tema:most"), { script: "Cyrillic" });
     expect(failed(evaluation(other))).toEqual([
-      "every published post is in the script of its persona (49 of 50)",
+      "every published post is in the script of its persona (50 of 51)",
     ]);
   });
 
@@ -759,6 +773,6 @@ describe("the posts evaluation", () => {
   });
 
   it("nothing clears the bar before it was measured", () => {
-    expect(failed({ posts: [], checker: [] })).toHaveLength(8);
+    expect(failed({ posts: [], checker: [] })).toHaveLength(9);
   });
 });

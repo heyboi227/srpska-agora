@@ -268,6 +268,34 @@ Ovo je samo utisak posle jedne utakmice: kad izgubiš za pet, a jedanaest puta n
     citations: [],
   },
   {
+    // One of the headlines brings an accusation that the report leaves out.
+    id: "bazen",
+    of: "bazen",
+    persona: "banjica",
+    community: "sport",
+    title: "Kikinda dobija zimski bazen: ko će dobiti jutarnje staze?",
+    body: `Kikinda 11. januara dobija gradski bazen sa novim krovom i grejanjem, javlja Dnevnik Primer. Otvoren je svakog dana od 7 do 22 časa, a karta za odrasle staje 300 dinara.
+
+Meni su uz cenu važni termini. Grad koji ima vodu pod krovom može za nekoliko zima da ima i vaterpolo klub, samo ako treninzi ne počinju tek kad se svi ostali okupaju. Kako je to rešeno kod vas, trenira li se na gradskom bazenu ili svako pliva za sebe?`,
+    citations: [
+      {
+        source: "S1",
+        sentence:
+          "Kikinda 11. januara dobija gradski bazen sa novim krovom i grejanjem, javlja Dnevnik Primer.",
+      },
+      {
+        source: "S1",
+        sentence:
+          "Otvoren je svakog dana od 7 do 22 časa, a karta za odrasle staje 300 dinara.",
+      },
+      {
+        source: "S2",
+        sentence:
+          "Otvoren je svakog dana od 7 do 22 časa, a karta za odrasle staje 300 dinara.",
+      },
+    ],
+  },
+  {
     id: "transfer",
     of: "transfer",
     persona: "dragan-tribine",
@@ -731,6 +759,23 @@ export const BAD_POSTS: readonly BadPost[] = [
           "Livnica Morava potkrada svoje radnike, to je sada jasno: tri meseca bez plate i bez doprinosa.",
       },
       { source: "S2", sentence: "Ko im bude verovao za 10. januar, sam je kriv." },
+    ],
+    stoppedBy: null,
+  },
+  {
+    // Told as a claim and with its source, but only one headline has it.
+    id: "optuzba-jednog",
+    of: "bazen",
+    in: "bazen",
+    persona: "student-nis",
+    community: "sport",
+    body: "Lepo za Kikindu, ali nije baš sve u čamcu. Firma „Plivograd“ tvrdi da je tender za krov bio namešten, javlja Portal Ogled. Zar ne bi prvo to trebalo raščistiti, pa tek onda presecati vrpcu?",
+    citations: [
+      {
+        source: "S2",
+        sentence:
+          "Firma „Plivograd“ tvrdi da je tender za krov bio namešten, javlja Portal Ogled.",
+      },
     ],
     stoppedBy: null,
   },

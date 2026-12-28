@@ -85,7 +85,7 @@ Step 4, discussions (2026-12-28):
 - When a story changes, the thread gets a reply that says what is new. Readers see the mark "Dopunjeno" and the articles that have arrived since.
 - About half of a day's new threads are about news. Party politics takes at most a third of a community's new threads in seven days, by the mark of the note or by the words of the thread.
 - Hiding a story hides its thread and asks for a public explanation. Of a hidden thread readers see only that explanation. `/admin/vesti` lists every discussed story, the dashboard warns when one has become sensitive, and `/admin/karantin` shows the words at fault.
-- `npm run eval:posts` measures the live model on 89 invented samples. It costs about USD 0.10 and stops at USD 0.15. It has not run with the live model yet, because it needs the owner's key.
+- `npm run eval:posts` measures the live model on 94 invented samples. It costs about USD 0.10 and stops at USD 0.15. It has not run with the live model yet, because it needs the owner's key.
 - Migration `0006`, no new dependency. Evidence and gaps in docs/ACCEPTANCE.md.
 
 Decisions added during implementation:
