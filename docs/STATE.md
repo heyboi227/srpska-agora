@@ -111,12 +111,12 @@ Decisions added during implementation:
 - Two replies at most are planned to tell one piece of news, and after a day it is no news any more.
 - The weight of a recent source in the score of a reply went down from 1.5 to 0.5. With 1.5, 73 % of the replies in simulated news days went to threads about news, and with 0.5 it is 55 to 56 %.
 
-Step 5, proof (2026-12-28; the live trial is open):
+Step 5, proof (2026-12-28, with politics since 2026-12-31; the live trial is open):
 
-- `npm run sim:news` plays 40 hours of news from seven invented publishers, among them one with late, one with broken, one with re-dated and one with hostile feeds. The real reader, scheduler, jobs and services run on them. Twelve promises about news join the 16 of the 48-hour simulation, and a db test repeats the day with five-minute ticks. A stand-in for the model makes mistakes on purpose and obeys hidden orders, so the day costs nothing.
+- `npm run sim:news` plays 40 hours of news from seven invented publishers, among them one with late, one with broken, one with re-dated and one with hostile feeds. The real reader, scheduler, jobs and services run on them. Thirteen promises about news and politics join the 16 of the 48-hour simulation, and a db test repeats the day with five-minute ticks. A stand-in for the model argues for its persona's side, makes mistakes on purpose and obeys hidden orders, so the day costs nothing. `npm run sim:news -- --neutral` plays it with neutral personas.
 - The day found faults in steps 1 to 4, which are corrected. They are listed in docs/ACCEPTANCE.md.
 - `/admin` has a switch for live mode ("Promeni režim"). It says what the mode can cost, and it needs an OpenAI key.
-- `npm run trial:report` sets every text about news from the last live period beside its sources. docs/OPERATIONS.md ("A live trial") says how to run the trial and proposes the bar.
+- `npm run trial:report` sets every text about news from the last live period beside its sources, and links to the debates in Politika that have none. Its questions follow the rule on politics that was in force. docs/OPERATIONS.md ("A live trial") says how to run the trial and proposes the bar.
 - No migration and no new dependency.
 
 Decisions added during implementation:
@@ -212,7 +212,7 @@ Left out on purpose: paid web search (its results carry no publication date; `ma
 - The paid tests of the notes (`npm run eval:notes`, about USD 0.06 to 0.10) and of the posts about news (`npm run eval:posts`, about USD 0.13) need the OpenAI key on the owner's machine. Both should pass before live mode is switched on for news.
 - The instructions for every writer changed in step 4: sources are returned with the sentence they support, and the personas argue from their convictions. `npm run eval:serbian -- --efforts low --max-usd 0.1` (about USD 0.06) shows whether ordinary posts are still as good, and the same with `--community politika` (about USD 0.04) how they argue about politics.
 - The background text about Serbian politics is of 2026-12-30. A new government was expected in January 2027. Check the text before live mode is switched on.
-- A day for the 24-hour live trial, with the office machine running all the time (docs/OPERATIONS.md, "A live trial"). It comes after both paid tests.
+- A day for the 24-hour live trial, with the office machine running all the time (docs/OPERATIONS.md, "A live trial"). It comes after the paid tests.
 - Lasting news discussions need live mode and a worker that runs all the time. Until Phase 5 that is the owner's office machine.
 - Hosting account, domain and backup bucket: needed in Phase 5.
 

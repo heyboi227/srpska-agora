@@ -141,7 +141,7 @@ Afterwards, `npm run trial:report` writes `trial-reports/trial-<day>.md`. It onl
 
 One text that fails question 1, 2, 3 or 4 is enough to stay in the demonstration. Before the next attempt its mistake becomes an invented sample of the evaluations.
 
-Two things are normal on such a day. The authors argue for their sides, and on a day with much news about parties a quarter of all comments can be in Politika. That is what the setting asks for: praise, blame and mockery of parties and politicians are no mistakes, and an invented deed, figure or quotation is one. For a trial with neutral personas, turn the convictions off first; the fourth question then forbids taking a side. And a new report on a discussed story reaches the thread as a reply, usually within an hour or two, but at night or in a small community it can take until the next morning.
+Two things are normal on such a day. The authors argue for their sides, and on a day with much news about parties a fifth of all comments can be in Politika. That is what the setting asks for: praise, blame and mockery of parties and politicians are no mistakes, and an invented deed, figure or quotation is one. For a trial with neutral personas, turn the convictions off first; the fourth question then forbids taking a side. And a new report on a discussed story reaches the thread as a reply, usually within an hour or two, but at night or in a small community it can take until the next morning.
 
 ## Moderation
 

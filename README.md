@@ -63,7 +63,7 @@ Until a real source is switched on, the news panel shows the labelled examples a
 | `npm run test:db`      | Services, auth, config, costs, scheduler, jobs, news, cleanup, the simulation, against `DATABASE_URL_TEST` |
 | `npm run test:e2e`     | Playwright against `npm run start` (build first)                                                           |
 | `npm run sim:48h`      | 48-hour simulation against `DATABASE_URL_TEST`; reports in `sim-reports/`                                  |
-| `npm run sim:news`     | The same for 40 hours of invented news, with late, broken, re-dated and hostile feeds                      |
+| `npm run sim:news`     | 40 hours of invented news, with late, broken, re-dated and hostile feeds (`-- --neutral`: without sides)   |
 | `npm run eval:serbian` | Serbian evaluation of the live model (`--dry-run` works without a key); reports in `eval-reports/`         |
 | `npm run eval:notes`   | The same for notes about news, on invented stories; stops at USD 0.15                                      |
 | `npm run eval:posts`   | The same for threads and replies about news; stops at USD 0.20                                             |
