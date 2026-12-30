@@ -143,7 +143,7 @@ export async function addComment(
         threadTitle: thread.title,
         parentExcerpt: parent ? excerpt(parent.body, 300) : undefined,
       },
-      discussion: await loadDiscussion(ctx.db, ctx.config, thread, persona.displayName),
+      discussion: await loadDiscussion(ctx.db, ctx.config, thread, persona),
       correct: params.correct,
     },
     ctx,

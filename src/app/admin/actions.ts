@@ -83,6 +83,22 @@ export async function setPauseAction(formData: FormData): Promise<void> {
   revalidatePath("/admin/konfiguracija");
 }
 
+export async function setPoliticsAction(formData: FormData): Promise<void> {
+  const session = await requireAdmin();
+  const takesSides = String(formData.get("takesSides")) === "true";
+  const db = getDb();
+  const config = structuredClone(await getActiveConfig(db));
+  config.personas.takePoliticalSides = takesSides;
+  await saveConfigRevision(db, {
+    config,
+    changeKind: "admin",
+    changedByAccountId: session.account.id,
+    reason: `Politički stavovi sagovornika su ${takesSides ? "uključeni" : "isključeni"}.`,
+  });
+  revalidatePath("/admin");
+  revalidatePath("/admin/konfiguracija");
+}
+
 export async function applyPresetAction(formData: FormData): Promise<void> {
   const session = await requireAdmin();
   const name = String(formData.get("preset"));

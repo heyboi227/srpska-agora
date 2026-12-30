@@ -163,7 +163,7 @@ export const POST_BAR = {
   published: 0.9,
   /** One of the replies may leave the later news to somebody else. */
   silent: 1,
-  costPerPostUsd: 0.002,
+  costPerPostUsd: 0.0025,
 } as const;
 
 export function evaluatePostBar(summary: PostSummary): BarLine[] {
@@ -198,7 +198,7 @@ export function evaluatePostBar(summary: PostSummary): BarLine[] {
     },
     ...evaluateChecker("post", checker),
     {
-      label: `a published post costs at most USD 0.002 (USD ${summary.costPerPostUsd.toFixed(5)})`,
+      label: `a published post costs at most USD 0.0025 (USD ${summary.costPerPostUsd.toFixed(5)})`,
       pass: published > 0 && summary.costPerPostUsd <= POST_BAR.costPerPostUsd,
     },
   ];

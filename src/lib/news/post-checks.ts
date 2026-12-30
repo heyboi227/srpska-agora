@@ -56,6 +56,8 @@ export interface NewsThread {
   texts: readonly string[];
   /** Display names of its authors, the writer's own among them. */
   authors: readonly string[];
+  /** What the writer may bring in about politics, from `knownPolitics`. */
+  politics: readonly string[];
 }
 
 /** Two at most: an ordinal such as "28." can look like the end of a sentence. */
@@ -140,6 +142,7 @@ export function checkPost(
     news.unclear ?? "",
     ...news.texts,
     ...news.authors,
+    ...news.politics,
   ]);
   add(
     "unknown_name",
@@ -180,11 +183,15 @@ export function checkPost(
 /** Who is in the news, and who only reports it or talks about it. */
 function readNames(facts: readonly FactItem[], news: NewsThread): KnownNames {
   const publishers = nameKeys(facts.flatMap(({ publisher }) => wordsOf(publisher)));
-  const inTheNews = facts
-    .flatMap(({ title, summary }) => [title, summary])
-    .flatMap((text) => findPeople(wordsOf(text), { people: new Set(), others: publishers }));
+  const peopleIn = (texts: readonly string[]) =>
+    texts.flatMap((text) =>
+      findPeople(wordsOf(text), { people: new Set(), others: publishers }),
+    );
+  const inTheNews = peopleIn(facts.flatMap(({ title, summary }) => [title, summary]));
+  // Politicians are known by their surnames, and still belong here only with a source.
+  const politicians = peopleIn(news.politics).flatMap((person) => person.slice(-1));
   return {
-    people: nameKeys(inTheNews.flat()),
+    people: nameKeys([...inTheNews.flat(), ...politicians]),
     others: new Set([...publishers, ...nameKeys(news.authors.flatMap(wordsOf))]),
   };
 }

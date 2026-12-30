@@ -3,6 +3,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BAD_POSTS } from "@/fixtures/news-posts";
 import { resetEnvCache } from "@/lib/env";
+import { POLITICAL_BACKGROUND } from "@/lib/news/political-background";
 import { createProviders } from "@/lib/providers";
 import {
   OpenAIGenerationProvider,
@@ -565,7 +566,6 @@ describe("prompts", () => {
       );
       expect(input).not.toContain("Facts");
       expect(instructions).toContain("Name a person only in such a sentence");
-      expect(instructions).toContain("never tell anybody how to vote");
       expect(buildGenerationPrompt(genRequest()).instructions).not.toContain("NEWS");
     });
 
@@ -604,6 +604,70 @@ describe("prompts", () => {
     });
   });
 
+  describe("in politics", () => {
+    const VOTE_BAN = "Never tell readers how to vote or whether to vote";
+    const CONVICTIONS = "Zelena levica: prevoz je pravo svakoga. Protiv je velikih projekata.";
+    const convinced = { ...persona, politics: CONVICTIONS };
+
+    it("a writer argues from its convictions when it is given some", () => {
+      const { instructions } = buildGenerationPrompt(genRequest({ persona: convinced }));
+      expect(instructions).toContain(`keeps to it. ${CONVICTIONS}\n`);
+      expect(instructions).toContain("take that side openly and argue to win");
+      expect(instructions).toContain(`It was true on Wednesday, 30 December 2026`);
+      expect(instructions).not.toContain("Take no side");
+      expect(instructions).not.toContain("Disagree civilly");
+    });
+
+    it("a writer without convictions is neutral, whatever it writes about", () => {
+      for (const politics of [undefined, ""]) {
+        const { instructions } = buildGenerationPrompt(
+          genRequest({ persona: { ...persona, politics } }),
+        );
+        expect(instructions).toContain("Take no side for or against a party or a politician.");
+        expect(instructions).toContain("Disagree civilly and specifically.");
+        expect(instructions).not.toContain("POLITICS");
+      }
+    });
+
+    it("the validator welcomes a side only where the author may have one", () => {
+      const policyOf = (over: Partial<ValidationRequest>) =>
+        buildValidationPrompt(valRequest(over)).instructions;
+      const withSide = policyOf({ takesSides: true });
+      expect(withSide).toContain("Partisan opinion is welcome");
+      expect(withSide).not.toContain("The author has no side");
+      for (const takesSides of [undefined, false]) {
+        const neutral = policyOf({ takesSides });
+        expect(neutral).toContain("The author has no side in party politics.");
+        expect(neutral).not.toContain("Partisan opinion");
+      }
+      const underNews = policyOf({ takesSides: true, news: { unclear: null } });
+      expect(underNews).toContain("POSTS ABOUT NEWS");
+      expect(underNews).toContain("Partisan opinion is welcome");
+    });
+
+    it("nobody tells readers how to vote, with a side or without", () => {
+      for (const author of [persona, convinced]) {
+        const { instructions } = buildGenerationPrompt(genRequest({ persona: author }));
+        expect(instructions).toContain(VOTE_BAN);
+      }
+      for (const takesSides of [true, false]) {
+        const { instructions } = buildValidationPrompt(valRequest({ takesSides }));
+        expect(instructions).toMatch(
+          /telling readers how to vote [^;]*\(validator:moderation\)/,
+        );
+      }
+    });
+
+    it("writer and validator know the same about the state of things", () => {
+      const written = buildGenerationPrompt(genRequest({ persona: convinced })).instructions;
+      const checked = buildValidationPrompt(valRequest({ takesSides: true })).instructions;
+      for (const fact of POLITICAL_BACKGROUND.facts) {
+        expect(written).toContain(`  - ${fact}`);
+        expect(checked).toContain(`  - ${fact}`);
+      }
+    });
+  });
+
   it("adds the policy for story notes to story notes only", () => {
     const thread = buildValidationPrompt(valRequest());
     const note = buildValidationPrompt(
@@ -618,6 +682,7 @@ describe("prompts", () => {
     );
     expect(thread.instructions).not.toContain("STORY NOTES");
     expect(note.instructions).toContain("STORY NOTES");
+    expect(note.instructions).not.toContain("\nPOLITICS\n");
     expect(note.instructions).toContain("validator:sensitive");
     // Each passage once, with the evidence it names; the joined body would only repeat it.
     expect(note.input).toContain("- [a1] Prva rečenica.\n- [a1, a2] Druga rečenica.");

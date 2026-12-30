@@ -103,7 +103,7 @@ export async function reviseOwnContent(
     ctx.db,
     ctx.config,
     { id: target.threadId, storyId: target.storyId },
-    persona.displayName,
+    persona,
   );
   const { draft, input, report } = await reviewPost(
     {

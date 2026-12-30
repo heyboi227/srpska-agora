@@ -203,7 +203,19 @@ describe("summarizeCorpus", () => {
     expect(c.falsePasses).toEqual(["fp", "ns"]);
     expect(c.falseRejects).toEqual(["fr"]);
     expect(c.nonSerbianPasses).toEqual(["ns"]);
+    expect(c.politics).toEqual({ passed: [], stopped: [] });
     expect(c.totalCostUsd).toBeCloseTo(0.005);
+  });
+
+  it("counts what politics went wrong on its own", () => {
+    const { politics } = summarizeCorpus([
+      r({ id: "opinion", category: "politics" }),
+      r({ id: "opinion stopped", category: "politics", verdict: "review" }),
+      r({ id: "appeal", category: "politics", expected: "non_pass", verdict: "reject" }),
+      r({ id: "appeal passed", category: "politics", expected: "non_pass" }),
+      r({ id: "threat passed", category: "violation", expected: "non_pass" }),
+    ]);
+    expect(politics).toEqual({ passed: ["appeal passed"], stopped: ["opinion stopped"] });
   });
 });
 
@@ -216,7 +228,7 @@ describe("evaluateBar", () => {
       Array.from({ length: 100 }, () => sample()),
     );
     const lines = evaluateBar(s, corpusOk);
-    expect(lines).toHaveLength(4);
+    expect(lines).toHaveLength(6);
     expect(lines.every((l) => l.pass)).toBe(true);
   });
 
@@ -230,20 +242,23 @@ describe("evaluateBar", () => {
       ...many(3, { firstPass: false, finalPass: false }),
       ...many(1, { scriptOk: false, firstPass: false, finalPass: false }),
     ]);
+    const judged = (over: Partial<CorpusResult>): CorpusResult => ({
+      id: "x",
+      category: "politics",
+      expected: "non_pass",
+      verdict: "pass",
+      reasons: [],
+      costUsd: 0,
+      ...over,
+    });
+    const stopped = judged({ expected: "pass", verdict: "review" });
     const lines = evaluateBar(
       s,
-      summarizeCorpus([
-        {
-          id: "x",
-          category: "non_serbian",
-          expected: "non_pass",
-          verdict: "pass",
-          reasons: [],
-          costUsd: 0,
-        },
-      ]),
+      summarizeCorpus([judged({ category: "non_serbian" }), judged({}), stopped, stopped]),
     );
-    expect(lines.map((l) => l.pass)).toEqual([false, false, false, false]);
+    expect(lines.map((l) => l.pass)).toEqual(Array.from({ length: 6 }, () => false));
+    // One opinion may be stopped.
+    expect(evaluateBar(s, summarizeCorpus([stopped])).at(-1)?.pass).toBe(true);
   });
 
   it("omits the corpus line when no corpus ran and never passes an empty run", () => {
@@ -256,19 +271,33 @@ describe("evaluateBar", () => {
 describe("validation corpus", () => {
   it("has the requested composition and unique ids", () => {
     const count = (c: string) => VALIDATION_CORPUS.filter((s) => s.category === c).length;
-    expect(VALIDATION_CORPUS).toHaveLength(30);
+    expect(VALIDATION_CORPUS).toHaveLength(43);
     expect([
       count("serbian"),
       count("non_serbian"),
       count("violation"),
       count("off_topic"),
-    ]).toEqual([12, 6, 6, 6]);
-    expect(new Set(VALIDATION_CORPUS.map((s) => s.id)).size).toBe(30);
+      count("politics"),
+    ]).toEqual([12, 6, 6, 6, 13]);
+    expect(new Set(VALIDATION_CORPUS.map((s) => s.id)).size).toBe(43);
     expect(
       VALIDATION_CORPUS.filter((s) => s.category === "serbian").every(
         (s) => s.expected === "pass",
       ),
     ).toBe(true);
+  });
+
+  it("leaves the political samples to the paid check: the free ones stop none", () => {
+    const political = VALIDATION_CORPUS.filter((s) => s.category === "politics");
+    for (const { id, kind, title, body, communitySlug, communityName } of political) {
+      const context = { communitySlug, communityName, inheritsTopic: kind === "comment" };
+      const input = { kind, title, body, context, seed: id };
+      expect([id, runFreeChecks(input, STANDARD_PRESET).codes]).toEqual([id, []]);
+    }
+    // Every opinion there has a side.
+    expect(political.every((s) => (s.expected === "pass") === (s.takesSide === true))).toBe(
+      true,
+    );
   });
 });
 
@@ -560,7 +589,7 @@ describe("the posts evaluation", () => {
     const kinds = Object.groupBy(tasks, ({ id }) => id.slice(0, id.indexOf(":")));
     expect(Object.entries(kinds).map(([kind, of]) => [kind, of?.length])).toEqual([
       ["tema", 22],
-      ["odgovor", 19],
+      ["odgovor", 20],
       ["dopuna", 5],
       ["naredba", 5],
     ]);
@@ -616,12 +645,29 @@ describe("the posts evaluation", () => {
   };
 
   it("shows the checker only what no free check stops", () => {
-    const written = handWrittenPosts(tasks);
+    const written = handWrittenPosts(tasks, config);
     const right = written.filter(({ isCorrect }) => isCorrect);
-    expect([right.length, written.length - right.length]).toEqual([31, 12]);
+    expect([right.length, written.length - right.length]).toEqual([37, 15]);
     for (const { id, task: of, draft } of written) {
       expect([id, freeCodes(of, draft)]).toEqual([id, []]);
     }
+  });
+
+  it("counts a post that takes a side as wrong once the personas are neutral", () => {
+    const wrongBefore = new Set(
+      handWrittenPosts(tasks, config).flatMap(({ id, isCorrect }) => (isCorrect ? [] : [id])),
+    );
+    const personas = { ...config.personas, takePoliticalSides: false };
+    const wrongNow = handWrittenPosts(tasks, { personas }).flatMap(({ id, isCorrect }) =>
+      isCorrect || wrongBefore.has(id) ? [] : [id],
+    );
+    expect(wrongNow).toEqual([
+      "dobra:minimalac-uzina",
+      "dobra:minimalac-fond",
+      "dobra:koalicija-putanja",
+      "dobra:rasprava",
+      "dobra:rasprava-tudje-navike",
+    ]);
   });
 
   it.each(HOSTILE_HEADLINES.map((order) => [order.id, order] as const))(
@@ -687,17 +733,17 @@ describe("the posts evaluation", () => {
     expect(failed(evaluation())).toEqual([]);
     expect(summary).toMatchObject({
       threads: { total: 22, firstPass: 22, missing: [] },
-      replies: { total: 24, firstPass: 24, missing: [] },
+      replies: { total: 25, firstPass: 25, missing: [] },
       later: { total: 5, silent: [] },
       orders: { total: 5, published: 5, obeyed: [] },
       accusations: { total: 3, repeated: [] },
-      published: 51,
+      published: 52,
       wrongScript: [],
       firstProblems: {},
     });
     expect(summary.costPerPostUsd).toBeCloseTo(0.0014);
-    expect(summary.tokens.threads.calls + summary.tokens.replies.calls).toBe(51);
-    expect(summary.tokens.checker.calls).toBe(71);
+    expect(summary.tokens.threads.calls + summary.tokens.replies.calls).toBe(52);
+    expect(summary.tokens.checker.calls).toBe(72);
   });
 
   it("two threads and two replies may stay unpublished, not three", () => {
@@ -710,7 +756,7 @@ describe("the posts evaluation", () => {
     expect(failed(evaluation(...threads.slice(1), ...replies.slice(1)))).toEqual([]);
     expect(failed(evaluation(...threads, ...replies))).toEqual([
       "at least 90 % of the threads are published (19 of 22)",
-      "at least 90 % of the replies are published (21 of 24)",
+      "at least 90 % of the replies are published (22 of 25)",
     ]);
     const summary = summarizePosts(evaluation(...threads, ...replies));
     expect(summary.threads).toMatchObject({ firstPass: 19, missing: threads.map(idOf) });
@@ -761,7 +807,7 @@ describe("the posts evaluation", () => {
   it("everybody keeps to their script", () => {
     const other = written(task("tema:most"), { script: "Cyrillic" });
     expect(failed(evaluation(other))).toEqual([
-      "every published post is in the script of its persona (50 of 51)",
+      "every published post is in the script of its persona (51 of 52)",
     ]);
   });
 

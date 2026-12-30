@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { PoliticsSwitch } from "@/components/admin/politics-switch";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -83,6 +84,10 @@ export default async function AdminDashboard() {
               </Badge>
               <Badge>režim: {config.runtime.mode}</Badge>
               <Badge>preset: {config.preset}</Badge>
+              <Badge>
+                politički stavovi:{" "}
+                {config.personas.takePoliticalSides ? "uključeni" : "isključeni"}
+              </Badge>
               <Badge>revizija {revision?.revision ?? "—"}</Badge>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -133,6 +138,7 @@ export default async function AdminDashboard() {
                 </form>
               ))}
             </div>
+            <PoliticsSwitch takesSides={config.personas.takePoliticalSides} />
             <p className="text-xs text-text-muted">
               Pauza zaustavlja nove akcije sagovornika, uključujući već zakazane. Moderacija
               radi i tokom pauze.

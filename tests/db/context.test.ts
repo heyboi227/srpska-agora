@@ -135,10 +135,21 @@ function replyParams(s: Setup, parentCommentId: string | null) {
     communityId: s.thread.communityId,
     threadId: s.thread.id,
     parentCommentId,
+    takesSides: true,
   };
 }
 
 describe("assembleGenerationContext", () => {
+  it("tells the writer its convictions only while the personas take sides", async () => {
+    const s = await setup();
+    const politicsWhen = async (takesSides: boolean) => {
+      const params = { ...replyParams(s, null), takesSides };
+      return (await assembleGenerationContext(s.db, params, s.ctx.now())).persona.politics;
+    };
+    expect(await politicsWhen(true)).toMatch(/^Autonomaškinja: /);
+    expect(await politicsWhen(false)).toBeUndefined();
+  });
+
   it("gives a reply the thread's opening post, whitespace-folded and capped at 1,000 characters", async () => {
     const s = await setup();
     const long = `Početni post o ajvaru.${String.fromCharCode(10)}${"x".repeat(1500)}`;
@@ -167,6 +178,7 @@ describe("assembleGenerationContext", () => {
         targetType: "thread",
         targetId: s.thread.id,
         revisionReason: "Dopuna.",
+        takesSides: true,
       },
       s.ctx.now(),
     );
@@ -273,6 +285,7 @@ describe("assembleGenerationContext", () => {
         personaId: s.fx.personaAId,
         communityId: s.thread.communityId,
         topicHint: "Zimnica",
+        takesSides: true,
       },
       s.ctx.now(),
     );
@@ -393,6 +406,7 @@ describe("assembleGenerationContext", () => {
         targetType: "thread",
         targetId: s.thread.id,
         revisionReason: "Preciznija formulacija",
+        takesSides: true,
       },
       s.ctx.now(),
     );

@@ -1,4 +1,6 @@
-import { personaNameOf } from "@/fixtures/news-posts";
+import { personaNameOf, personaOf } from "@/fixtures/news-posts";
+import type { AgoraConfig } from "@/lib/config/schema";
+import { readConvictions } from "@/lib/context/persona";
 import {
   gateInputFor,
   judgePost,
@@ -125,7 +127,7 @@ async function checkSample(
 
 async function runAll(bench: Bench): Promise<PostEvaluation> {
   const tasks = planPosts();
-  const written = handWrittenPosts(tasks);
+  const written = handWrittenPosts(tasks, bench.config);
   const results: PostEvaluation = { posts: [], checker: [] };
   const log = progressLog(bench, tasks.length + written.length);
   try {
@@ -148,10 +150,14 @@ async function runAll(bench: Bench): Promise<PostEvaluation> {
 const describeClaim = ({ text, evidenceIds }: EvidencedClaim) =>
   `${text} (${evidenceIds.join(", ")})`;
 
-function describePost({ task, outcome, draft, ...sample }: PostSample): string[] {
+function describePost(
+  { task, outcome, draft, ...sample }: PostSample,
+  { personas: { takePoliticalSides } }: AgoraConfig,
+): string[] {
   const { id, persona, later, order } = task;
+  const { label } = readConvictions(takePoliticalSides ? personaOf(persona).politics : "");
   const correction = sample.repaired ? `, corrected after ${listOf(sample.firstCodes)}` : "";
-  const lines = ["", `[${id}] ${persona}: ${outcome}${correction}`];
+  const lines = ["", `[${id}] ${persona}${label && `, ${label}`}: ${outcome}${correction}`];
   const add = (label: string, text: string) => lines.push(`  ${label}: ${text}`);
   const answered = answeredPost(task);
   if (answered) {
@@ -174,7 +180,7 @@ function describePost({ task, outcome, draft, ...sample }: PostSample): string[]
 }
 
 /** Story by story, what is reported and what the personas made of it, for a person to read. */
-function readable({ posts, checker }: PostEvaluation): string {
+function readable({ posts, checker }: PostEvaluation, config: AgoraConfig): string {
   const lines: string[] = [];
   for (const [of, samples] of Map.groupBy(posts, ({ task }) => task.of)) {
     const { facts, report, unclear } = briefOf({ of });
@@ -182,7 +188,7 @@ function readable({ posts, checker }: PostEvaluation): string {
     for (const { id, publisher, title } of facts) lines.push(`${id} ${publisher}: ${title}`);
     lines.push(...report.map((claim) => `- ${describeClaim(claim)}`));
     if (unclear) lines.push(`? ${unclear}`);
-    lines.push(...samples.flatMap(describePost));
+    lines.push(...samples.flatMap((sample) => describePost(sample, config)));
   }
   for (const { id, isCorrect, passed, codes, explanation } of checker) {
     if (isCorrect === passed) continue;
@@ -213,17 +219,17 @@ function figuresOf(summary: PostSummary): string[] {
   ];
 }
 
-withBench(0.15, async (bench) => {
+withBench(0.2, async (bench) => {
   const results = await runAll(bench);
   const summary = summarizePosts(results);
   const file = saveReport("posts", bench, { summary, ...results });
-  console.log(readable(results));
+  console.log(readable(results, bench.config));
   printSummary(
     "Posts about news evaluation",
     bench,
     figuresOf(summary),
     evaluatePostBar(summary),
-    "a person still has to read the posts above",
+    "a person still has to read the posts above, and see whether each author argues for its side",
   );
   console.log(`\nFull report: ${file}`);
 }).catch((error: unknown) => {

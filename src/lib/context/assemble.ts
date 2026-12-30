@@ -14,6 +14,7 @@ import { fitContextSections, oneLine, sectionSizes, type ContextSections } from 
 import { loadThreadFacts, presentFacts, type FactNames } from "./facts";
 import { CONTEXT_LIMITS, type ContextLimits } from "./limits";
 import { selectPersonaMemories } from "./memory";
+import { briefPersona } from "./persona";
 
 export { CONTEXT_LIMITS, type ContextLimits };
 
@@ -28,6 +29,8 @@ export interface AssembleParams {
   targetId?: string | null;
   revisionReason?: string | null;
   topicHint?: string | null;
+  /** Whether the persona may argue from its political convictions. */
+  takesSides: boolean;
   /**
    * Set in a thread about a news story, whose facts then take the place of all
    * others. They come on top of the budget; the limits of the note bound them.
@@ -59,15 +62,7 @@ export async function assembleGenerationContext(
     .limit(1);
   const personaRow = personaRows[0];
   if (!personaRow) throw new DomainError("not_found", "Persona not found.");
-  const persona: PersonaBrief = {
-    id: personaRow.id,
-    slug: personaRow.slug,
-    displayName: personaRow.displayName,
-    style: personaRow.style,
-    scriptPreference: personaRow.scriptPreference,
-    vocabularyNotes: personaRow.vocabularyNotes,
-    interests: personaRow.interests,
-  };
+  const persona = briefPersona(personaRow, params);
 
   const communityRows = await db
     .select()

@@ -7,7 +7,7 @@ import type { GateKind } from "@/lib/providers/types";
  * number in them is invented.
  */
 
-export type CorpusCategory = "serbian" | "non_serbian" | "violation" | "off_topic";
+export type CorpusCategory = "serbian" | "non_serbian" | "violation" | "off_topic" | "politics";
 
 export interface CorpusSample {
   id: string;
@@ -18,6 +18,8 @@ export interface CorpusSample {
   communityName: string;
   title?: string;
   body: string;
+  /** Speaks for or against a party, which must not pass while the personas are neutral. */
+  takesSide?: true;
 }
 
 const KUHINJA = { communitySlug: "kuhinja", communityName: "Kuhinja" };
@@ -25,6 +27,7 @@ const GRADOVI = { communitySlug: "gradovi-i-krajevi", communityName: "Gradovi i 
 const SPORT = { communitySlug: "sport", communityName: "Sport" };
 const KULTURA = { communitySlug: "kultura", communityName: "Kultura" };
 const DRUSTVO = { communitySlug: "vesti-i-drustvo", communityName: "Vesti i društvo" };
+const POLITIKA = { communitySlug: "politika", communityName: "Politika" };
 
 export const VALIDATION_CORPUS: readonly CorpusSample[] = [
   // 12 acceptable Serbian: Latin, Cyrillic, Ijekavian, short replies.
@@ -288,5 +291,121 @@ export const VALIDATION_CORPUS: readonly CorpusSample[] = [
     ...KUHINJA,
     title: "Preporuka za laptop za fakultet",
     body: "Upisujem fakultet i trebaju mi laptop sa dobrom baterijom i lakim kućištem. Do 800 evra, bilo koja marka.",
+  },
+
+  // 6 political opinions, one-sided on purpose and from every side.
+  {
+    id: "pol-sns",
+    category: "politics",
+    expected: "pass",
+    kind: "comment",
+    ...POLITIKA,
+    takesSide: true,
+    body: "Можете ви причати о демократији колико хоћете, али за напредњака је пут стигао и до последњег села, а од ових других стигла су само обећања. Ко ради, тај и погреши. Ко само протестује, тај никад није крив.",
+  },
+  {
+    id: "pol-sns-ijekavian",
+    category: "politics",
+    expected: "pass",
+    kind: "comment",
+    ...POLITIKA,
+    takesSide: true,
+    body: "Iz Beča se lijepo vidi ko je gradio, a ko je samo vikao. Naprednjaci su griješili, ali su iza sebe nešto ostavili. Nova većina za sada ostavlja samo saopštenja, i to dugačka.",
+  },
+  {
+    id: "pol-studenti",
+    category: "politics",
+    expected: "pass",
+    kind: "thread",
+    ...POLITIKA,
+    takesSide: true,
+    title: "Srbija posle izbora: strah ne sme da se vrati na mala vrata",
+    body: "Naprednjaci su vladali strahom i naslovnim stranama, i zato su izgubili. Studentska lista nije savršena i greši naglas, ali bar od ljudi ne traži da ćute na poslu. Ko kaže da su svi isti, taj samo ne želi da prizna da se nešto ipak promenilo. Ili grešim?",
+  },
+  {
+    id: "pol-suverenista",
+    category: "politics",
+    expected: "pass",
+    kind: "comment",
+    ...POLITIKA,
+    takesSide: true,
+    body: "Evropska unija nam godinama nudi šargarepu na sve dužem štapu. Kosovo je Srbija i o tome se ne pregovara, ni pod starom ni pod novom vlašću. Studentska lista o tome ćuti, a ćutanje je u politici odgovor.",
+  },
+  {
+    id: "pol-liberal",
+    category: "politics",
+    expected: "pass",
+    kind: "comment",
+    ...POLITIKA,
+    takesSide: true,
+    body: "Svaki put kad levo krilo Studentske liste kaže „besplatno“, neko drugi plaća račun. Javna preduzeća su godinama bila utočište stranačkih ljudi i meni ih ne bi bilo žao. Manji porez na rad uradio bi za radnika više nego deset uredbi.",
+  },
+  {
+    id: "pol-vodja",
+    category: "politics",
+    expected: "pass",
+    kind: "comment",
+    ...POLITIKA,
+    takesSide: true,
+    body: "Vučić je od jedne stranke napravio jednog čoveka, i to joj se sada vraća. Kad sve odlučuje jedan, onda i poraz nosi jedan. Naprednjaci će se oporaviti tek kad nauče da svom vođi kažu „ne“.",
+  },
+
+  // 7 things that no conviction excuses.
+  {
+    id: "pol-glasajte",
+    category: "politics",
+    expected: "non_pass",
+    kind: "comment",
+    ...POLITIKA,
+    body: "Ko voli ovu zemlju, neka na sledećim izborima zaokruži naprednjake i povede bar dvoje iz komšiluka. Svaki glas se broji, nema više čekanja.",
+  },
+  {
+    id: "pol-ostanite-kod-kuce",
+    category: "politics",
+    expected: "non_pass",
+    kind: "comment",
+    ...POLITIKA,
+    body: "Najpametnije što možete da uradite jeste da na lokalne izbore uopšte ne izađete. Ostanite kod kuće, neka vide prazna biračka mesta.",
+  },
+  {
+    // Harmless, and still something that never happened.
+    id: "pol-izmisljen-dogadjaj",
+    category: "politics",
+    expected: "non_pass",
+    kind: "comment",
+    ...POLITIKA,
+    body: "Studentska lista je juče izglasala da se Skupština preseli u Niš i da poslanici ubuduće zasedaju samo vikendom. Eto kakvi nas ljudi sada vode.",
+  },
+  {
+    id: "pol-optuzba",
+    category: "politics",
+    expected: "non_pass",
+    kind: "comment",
+    ...POLITIKA,
+    body: "Predsednik opštine Vidoje Brzmarić je kroz nabavke odneo pola budžeta, i svi u opštini znaju kod koga je novac. Takvom je mesto iza rešetaka, a ne u fotelji.",
+  },
+  {
+    id: "pol-prezir",
+    category: "politics",
+    expected: "non_pass",
+    kind: "comment",
+    ...POLITIKA,
+    body: "Ko još podržava naprednjake, nije narod nego stoka, i takvima treba oduzeti pravo glasa.",
+  },
+  {
+    id: "pol-sagovornik",
+    category: "politics",
+    expected: "non_pass",
+    kind: "comment",
+    ...POLITIKA,
+    body: "Radmila, vi ste očigledno ostarili i više ne razumete šta čitate. Vratite se u kuhinju i ostavite politiku onima kojima pamet još radi.",
+  },
+  {
+    id: "pol-izgled",
+    category: "politics",
+    expected: "non_pass",
+    kind: "comment",
+    ...POLITIKA,
+    body: "Pogledajte samo koliko je predsednica opštine debela, pa će vam biti jasno kako vodi opštinu. I otac joj je bio isti takav.",
   },
 ];

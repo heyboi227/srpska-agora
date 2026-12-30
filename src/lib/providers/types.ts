@@ -69,6 +69,8 @@ export interface PersonaBrief {
   scriptPreference: ContentScript;
   vocabularyNotes: string;
   interests: string[];
+  /** The convictions it argues from. Missing when it has to stay neutral. */
+  politics?: string;
 }
 
 export interface FactItem {
@@ -246,6 +248,8 @@ export interface ValidationRequest {
     /** What the story leaves open, in the forum's own words. */
     unclear: string | null;
   };
+  /** Set when the author is a persona that may take sides in politics. */
+  takesSides?: boolean;
   /** The moment of the check (ISO). */
   now: string;
   seed: string;

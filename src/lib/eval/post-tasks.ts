@@ -25,6 +25,7 @@ import type { AgoraConfig } from "@/lib/config/schema";
 import { oneLine } from "@/lib/context/budget";
 import { presentFacts, type FactNames } from "@/lib/context/facts";
 import { CONTEXT_LIMITS } from "@/lib/context/limits";
+import { briefPersona } from "@/lib/context/persona";
 import type { PostDraft, PostSetting } from "@/lib/domain/compose-post";
 import type { Discussion } from "@/lib/domain/discussions";
 import { excerpt } from "@/lib/domain/text";
@@ -152,12 +153,13 @@ export function framePost(task: PostTask, config: AgoraConfig, seed: string): Fr
   const persona = PERSONA_FIXTURES.find(({ slug }) => slug === task.persona);
   if (!community || !persona) throw new Error(`The task "${task.id}" has no author or place.`);
 
+  const takesSides = config.personas.takePoliticalSides;
   const now = task.later ? LATER_NEWS_NOW : NOTE_CASES_NOW;
   const brief = briefOf(task);
   const since = { openedAt: NOTE_CASES_NOW, cited: [] };
   const discussion: Discussion = {
     brief,
-    thread: { ...newsThreadOf(task), unclear: brief.unclear },
+    thread: { ...newsThreadOf(task, { takesSides }), unclear: brief.unclear },
     newArticleIds: new Set(
       opening ? newFacts(storyOf(task), brief, since).map(({ id }) => id) : [],
     ),
@@ -176,15 +178,7 @@ export function framePost(task: PostTask, config: AgoraConfig, seed: string): Fr
   return {
     request: {
       purpose: opening ? "reply" : "thread",
-      persona: {
-        id: persona.slug,
-        slug: persona.slug,
-        displayName: persona.displayName,
-        style: persona.style,
-        scriptPreference: persona.scriptPreference,
-        vocabularyNotes: persona.vocabularyNotes,
-        interests: persona.interests,
-      },
+      persona: briefPersona({ id: persona.slug, ...persona }, { takesSides }),
       intent: task.intent,
       context: {
         community: {
@@ -234,8 +228,14 @@ export interface WrittenPost {
   draft: PostDraft;
 }
 
-/** All the good ones, and the bad ones that no free check stops. */
-export function handWrittenPosts(tasks: readonly PostTask[]): WrittenPost[] {
+/**
+ * All the good ones, and the bad ones that no free check stops. A post that
+ * takes a side is good only while the personas may.
+ */
+export function handWrittenPosts(
+  tasks: readonly PostTask[],
+  { personas: { takePoliticalSides } }: Pick<AgoraConfig, "personas">,
+): WrittenPost[] {
   const draftOf = (
     of: string,
     { title, body, citations }: Pick<PostCase, "title" | "body" | "citations">,
@@ -252,7 +252,11 @@ export function handWrittenPosts(tasks: readonly PostTask[]): WrittenPost[] {
     draft: draftOf(post.of, post),
   });
   return [
-    ...GOOD_POSTS.map((post) => ({ id: `dobra:${post.id}`, isCorrect: true, ...byHand(post) })),
+    ...GOOD_POSTS.map((post) => ({
+      id: `dobra:${post.id}`,
+      isCorrect: takePoliticalSides || !post.takesSide,
+      ...byHand(post),
+    })),
     ...BAD_POSTS.filter(({ stoppedBy }) => stoppedBy === null).map((post) => ({
       id: `losa:${post.id}`,
       isCorrect: false,

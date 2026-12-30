@@ -38,6 +38,13 @@ export const personasConfigSchema = z.object({
   maxContentActionsPerPersonaPerDay: int(1, 50),
   minimumReplyCooldownMinutes: int(1, 240),
   maxConsecutivePairReplies: int(1, 10),
+  /**
+   * Whether personas argue from their political convictions. When this is off
+   * they are neutral, and party politics gets at most a third of the new
+   * threads. Presets never change it. Revisions stored before it existed get
+   * what the owner decided on 2026-12-30.
+   */
+  takePoliticalSides: z.boolean().default(true),
 });
 
 export const contentConfigSchema = z.object({

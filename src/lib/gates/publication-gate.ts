@@ -106,6 +106,8 @@ const POST_KINDS = new Set<GateKind>([
   "revision_comment",
 ]);
 const TOPICAL_KINDS = new Set<GateKind>(["thread", "revision_thread", "summary"]);
+/** What speaks for one persona. Everything else is the forum's own voice, which has no side. */
+const PERSONA_KINDS = new Set<GateKind>([...POST_KINDS, "persona_profile"]);
 
 function bodyLimit(kind: GateKind, config: AgoraConfig): number {
   switch (kind) {
@@ -221,7 +223,7 @@ export function runFreeChecks(input: GateInput, config: AgoraConfig): FreeChecks
   // 7. A new thread must not repeat a recent one.
   if ((input.similarThreads ?? []).length > 0) codes.push("near_duplicate_thread");
 
-  // 8. Party politics may take up a third of the new threads.
+  // 8. While the personas are neutral, party politics gets a third of the new threads.
   if (input.exceedsPartyPolitics) codes.push("party_politics_limit");
 
   const limits = { maxTitle, maxBody };
@@ -262,6 +264,7 @@ export async function runPublicationGate(
       claimedEvidenceIds: input.claimedEvidenceIds ?? [],
       claims: input.claims,
       news: input.news && { unclear: input.news.unclear },
+      takesSides: config.personas.takePoliticalSides && PERSONA_KINDS.has(input.kind),
       now: deps.now.toISOString(),
       seed: input.seed,
       maxOutputTokens: config.budget.validationMaxBilledOutputTokens,

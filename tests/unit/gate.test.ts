@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { STANDARD_PRESET } from "@/lib/config/presets";
 import { BudgetRefusedError } from "@/lib/costs/gateway";
 import { isSoftCode, runPublicationGate, type GateInput } from "@/lib/gates/publication-gate";
@@ -157,6 +157,33 @@ describe("runPublicationGate", () => {
     expect(report.outcome).toBe("quarantine");
     expect(report.codes).toContain("validator_rejected");
     expect(report.codes).toContain("validator:moderation");
+  });
+
+  it("lets the validator accept a side in what a persona writes, and nowhere else", async () => {
+    const asked = async (kind: GateInput["kind"], takePoliticalSides: boolean) => {
+      const validator = new MockValidationProvider();
+      const validate = vi.spyOn(validator, "validate");
+      const personas = { ...STANDARD_PRESET.personas, takePoliticalSides };
+      const config = { ...STANDARD_PRESET, personas };
+      const title = kind.endsWith("thread") ? serbianThread.title : undefined;
+      const input = { ...serbianThread, kind, title };
+      await runPublicationGate(input, { ...deps, config, validator });
+      return validate.mock.calls.map(([request]) => request.takesSides);
+    };
+    for (const kind of [
+      "thread",
+      "comment",
+      "revision_thread",
+      "revision_comment",
+      "persona_profile",
+    ] as const) {
+      expect(await asked(kind, true), kind).toEqual([true]);
+      expect(await asked(kind, false), kind).toEqual([false]);
+    }
+    // The forum's own voice stays neutral.
+    for (const kind of ["summary", "community_description"] as const) {
+      expect(await asked(kind, true), kind).toEqual([false]);
+    }
   });
 
   it("never publishes when the validator is not configured", async () => {
