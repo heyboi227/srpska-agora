@@ -49,8 +49,10 @@ const thread = {
 const record = (parts: Partial<TrialRecord> = {}): TrialRecord => ({
   period: { from: at("06:00"), to: at("12:30"), isRunning: false },
   dailyLimitUsd: 0.5,
+  takesSides: true,
   stories: [],
   headlines: [],
+  debates: [],
   otherThreads: 0,
   plans: [],
   longestSilence: { from: at("07:00"), to: at("07:05") },
@@ -156,6 +158,30 @@ describe("the report on a live trial", () => {
     expect(places).toEqual(places.toSorted((a, b) => a - b));
     expect(places[0]).toBeGreaterThan(0);
     expect(report).toContain("| Stopped by the checks | 1 draft |");
+  });
+
+  it("asks only for what the setting on politics demands", () => {
+    const [free, neutral] = [true, false].map((takesSides) => report({ takesSides }));
+    expect(free).toContain("does nobody tell readers how to vote");
+    expect(free).toContain(
+      "Praise, blame and mockery of parties and politicians are no mistakes",
+    );
+    expect(neutral).toContain("does nobody take a side for or against a party or a politician");
+    expect(neutral).not.toContain("no mistakes");
+  });
+
+  it("sends its reader to the debates that rest on no source", () => {
+    const written = report({
+      debates: [
+        { id: "prva", title: "Šta posle izbora?", newTexts: 1 },
+        { id: "druga", title: "Ko *plaća* račun", newTexts: 7 },
+      ],
+    });
+    expect(written).toContain("| Debates in Politika without a story | 2 |");
+    expect(written).toContain(
+      "- Šta posle izbora?, 1 new text: <http://agora.test/t/prva>\n- Ko \\*plaća\\* račun, 7 new texts: <http://agora.test/t/druga>\n",
+    );
+    expect(report({})).not.toContain("## Debates");
   });
 
   it("adds up how the trial ran", () => {

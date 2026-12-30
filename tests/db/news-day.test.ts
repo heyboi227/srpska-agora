@@ -456,6 +456,17 @@ describe("the report on a live trial", () => {
     );
   });
 
+  it("counts what was written in Politika about no story", () => {
+    const byPersonas = (texts: readonly { author: string | null }[]) =>
+      texts.filter(({ author }) => author !== null).length;
+    const aboutNews = facts.threads.flatMap(({ community, texts }) =>
+      community === "politika" ? texts : [],
+    );
+    const counted = trial.debates.reduce((sum, { newTexts }) => sum + newTexts, 0);
+    expect(counted).toBe(byPersonas(facts.politics) - byPersonas(aboutNews));
+    expect(trial.takesSides).toBe(true);
+  });
+
   it("points at a number that the sources have corrected since", () => {
     const old = facts.record.acts.corrected?.number;
     const story = trial.stories.find(({ sources }) =>

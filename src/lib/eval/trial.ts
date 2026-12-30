@@ -5,6 +5,8 @@ import type { DbOrTx } from "@/lib/db/client";
 import {
   agentActions,
   articles,
+  comments,
+  communities,
   configRevisions,
   feedReads,
   personas,
@@ -97,10 +99,14 @@ export interface TrialStory {
 export interface TrialRecord {
   period: TrialPeriod;
   dailyLimitUsd: number;
+  /** Whether the personas took sides in politics, or were neutral. */
+  takesSides: boolean;
   /** Discussed ones first, and then those with the most texts. */
   stories: TrialStory[];
   /** Stories that the writer of the notes left a headline, and why. */
   headlines: { at: Date; publisher: string; title: string; labels: string[] }[];
+  /** Threads in Politika that belong to no story: their texts rest on no source. */
+  debates: { id: string; title: string; newTexts: number }[];
   /** New threads on other topics; their texts are not in the report. */
   otherThreads: number;
   /** What became of everything the scheduler planned, whatever it was about. */
@@ -327,6 +333,24 @@ async function loadHeadlines(
     .orderBy(asc(storyNotes.createdAt), storyNotes.id, asc(articles.publishedAt));
 }
 
+async function loadDebates(db: DbOrTx, period: TrialPeriod): Promise<TrialRecord["debates"]> {
+  const replies = db.$count(
+    comments,
+    and(eq(comments.threadId, threads.id), within(comments.createdAt, period)),
+  );
+  const found = await db
+    .select({ id: threads.id, title: threads.title, openedAt: threads.createdAt, replies })
+    .from(threads)
+    .innerJoin(communities, eq(communities.id, threads.communityId))
+    .where(and(eq(communities.slug, "politika"), isNull(threads.storyId)))
+    .orderBy(asc(threads.createdAt), threads.id);
+  return found.flatMap(({ openedAt, replies, ...thread }) => {
+    const isNew = openedAt >= period.from && openedAt < period.to;
+    const newTexts = replies + Number(isNew);
+    return newTexts > 0 ? [{ ...thread, newTexts }] : [];
+  });
+}
+
 /** The longest stretch of the period without any of these moments, which are in order. */
 function longestWithout(moments: readonly Date[], { from, to }: TrialPeriod): Stretch {
   const lengthOf = (stretch: Stretch) => stretch.to.getTime() - stretch.from.getTime();
@@ -386,11 +410,14 @@ export async function loadTrial(db: DbOrTx, period: TrialPeriod): Promise<TrialR
   const spent = sql<number>`coalesce(sum(case
     when ${providerRequests.status} = 'ambiguous' then ${providerRequests.estimatedMicros}
     else ${providerRequests.actualMicros} end), 0)::int`;
+  const config = parseConfig(revision?.config);
   return {
     period,
-    dailyLimitUsd: parseConfig(revision?.config).budget.dailyVariableSpendLimit,
+    dailyLimitUsd: config.budget.dailyVariableSpendLimit,
+    takesSides: config.personas.takePoliticalSides,
     stories: await loadTrialStories(db, period),
     headlines: await loadHeadlines(db, period),
+    debates: await loadDebates(db, period),
     otherThreads: others,
     plans: await db
       .select({

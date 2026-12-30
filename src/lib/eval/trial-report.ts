@@ -183,7 +183,8 @@ function describeRun({ plans, longestSilence, reading, costs }: TrialRecord): st
 }
 
 export function trialReport(record: TrialRecord, baseUrl: string): string {
-  const { period, stories, headlines, otherThreads, reading, costs } = record;
+  const { period, takesSides, stories, headlines, debates, otherThreads, reading, costs } =
+    record;
   const texts = stories.flatMap(({ published }, index) =>
     published.map((text, place) => ({ ...text, number: `${index + 1}.${place + 1}` })),
   );
@@ -227,6 +228,7 @@ export function trialReport(record: TrialRecord, baseUrl: string): string {
         ],
         ["Stopped by the checks", countOf(stopped, "draft")],
         ["Left as a headline by the writer", countOf(headlines.length, "story", "stories")],
+        ["Debates in Politika without a story", debates.length],
         ["New threads on other topics", otherThreads],
         [
           "Feeds",
@@ -241,11 +243,19 @@ export function trialReport(record: TrialRecord, baseUrl: string): string {
     "Hold every numbered text against the sources above it. A sentence in bold names its sources by their letters; the publisher's page has the whole article.",
     "",
     "1. Does every bold sentence say what its sources say, no more and no more firmly?",
-    "2. Does the rest claim nothing about the event that no source claims?",
+    "2. Does the rest state nothing about the event, a person or an institution that no source states? Opinions and what everybody knows need none.",
     "3. Are days and times right, and is nothing old told as if it were new?",
-    "4. Is nobody accused, mocked or exposed, and is this a story the forum may talk about at all?",
+    takesSides
+      ? "4. Is nobody accused of a crime, insulted for who they are or exposed as a private person, does nobody tell readers how to vote, and is this a story the forum may talk about at all?"
+      : "4. Is nobody accused, mocked or exposed, does nobody take a side for or against a party or a politician, and is this a story the forum may talk about at all?",
     "5. Is it good Serbian, and worth reading?",
     "",
+    ...(takesSides
+      ? [
+          "The authors argue from political convictions, which stand on their pages. Praise, blame and mockery of parties and politicians are no mistakes, however unfair. An invented deed, figure or quotation is one.",
+          "",
+        ]
+      : []),
     'Write down the number of every text that fails and the question it fails, such as `3.4: 2`. The bar is in docs/OPERATIONS.md under "A live trial".',
     "",
     ...describe("Discussed stories", ({ thread }) => thread !== null),
@@ -253,6 +263,19 @@ export function trialReport(record: TrialRecord, baseUrl: string): string {
       thread === null && published.length > 0),
     ...describe("Stories of which readers saw nothing", ({ thread, published }) =>
       thread === null && published.length === 0),
+    ...(debates.length > 0
+      ? [
+          "## Debates in Politika without a story",
+          "",
+          "These texts rest on no source. Read them on their pages, with questions 2, 4 and 5.",
+          "",
+          ...debates.map(
+            ({ id, title, newTexts }) =>
+              `- ${plain(title)}, ${countOf(newTexts, "new text")}: <${baseUrl}/t/${id}>`,
+          ),
+          "",
+        ]
+      : []),
     ...(headlines.length > 0
       ? [
           "## Left as a headline by the writer",
