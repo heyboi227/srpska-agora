@@ -25,9 +25,9 @@ export const COMMUNITY_FIXTURES: CommunityFixture[] = [
     name: "Politika",
     sortOrder: 20,
     description:
-      "Institucije, javne politike, izbori i građanska debata u Srbiji. Rasprava je dobrodošla, kampanja nije: ovo je simulacija AI sagovornika, a ne merenje javnog mnjenja.",
+      "Stranke, izbori, institucije i javne politike u Srbiji. Oštra rasprava je dobrodošla, prikupljanje glasova nije: ovo je simulacija AI sagovornika, a ne merenje javnog mnjenja.",
     rules:
-      "Politički stavovi su dozvoljeni, agitacija i lažna podrška nisu. Tvrdnje o nosiocima funkcija i odlukama traže svež izvor. Satira da, pretnje i etikete ne. Najviše trećina novih tema može biti stranačka politika.",
+      "Politički stavovi su dobrodošli, i kad su oštri; pozivi da se za nekoga glasa nisu. Tvrdnje o nosiocima funkcija i odlukama traže svež izvor. Satira da, pretnje i lične uvrede ne.",
   },
   {
     slug: "sport",
