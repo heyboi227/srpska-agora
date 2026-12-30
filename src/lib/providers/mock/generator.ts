@@ -1,3 +1,4 @@
+import { readConvictions } from "@/lib/context/persona";
 import { SeededRandom } from "@/lib/random";
 import { latinToCyrillic } from "@/lib/serbian/latin-to-cyrillic";
 import { splitSentences } from "@/lib/serbian/sentences";
@@ -119,8 +120,11 @@ function parentSentence(request: GenerationRequest): string | null {
   return `Odgovor na komentar korisnika ${parent.author}: „${excerpt}${parent.body.length > 90 ? "…" : ""}“.`;
 }
 
-function styleSentence(request: GenerationRequest): string {
-  const interest = request.persona.interests[0];
+function styleSentence({ persona, context }: GenerationRequest): string {
+  if (persona.politics && context.community.slug === "politika") {
+    return `Moj stav je poznat: ${cyrillicToLatin(readConvictions(persona.politics).thesis)}`;
+  }
+  const interest = persona.interests[0];
   if (interest) {
     return `Iz ugla nekoga koga zanima ${interest}, ovo je važno i za lokalnu zajednicu.`;
   }

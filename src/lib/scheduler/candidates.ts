@@ -154,7 +154,7 @@ export function threadCandidates(snap: SchedulerSnapshot, config: AgoraConfig): 
   const subjects = [
     { topic: null, values: { storyRecency: 0, independentSources: 0, coveredEvent: 0 } },
     ...snap.storyTopics
-      .filter((topic) => !storyTopicReason(snap, topic))
+      .filter((topic) => !storyTopicReason(snap, config, topic))
       .map((topic) => ({
         topic,
         values: { ...storyValues(snap, topic), coveredEvent: isCovered(topic) ? -1 : 0 },

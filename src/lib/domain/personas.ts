@@ -17,17 +17,27 @@ import { DomainError } from "./errors";
 
 export type PersonaRow = typeof personas.$inferSelect;
 
-export interface CreatePersonaParams {
-  actor: Actor;
-  slug: string;
-  displayName: string;
+interface Membership {
+  communitySlug: string;
+  affinity: number;
+}
+
+/** What a persona is like, as opposed to who it is: this may change after its creation. */
+export interface PersonaProfileText {
   bio: string;
   interests: string[];
   style: string;
-  scriptPreference: "Latin" | "Cyrillic";
+  politics: string;
   vocabularyNotes: string;
+}
+
+export interface CreatePersonaParams extends PersonaProfileText {
+  actor: Actor;
+  slug: string;
+  displayName: string;
+  scriptPreference: "Latin" | "Cyrillic";
   limits: PersonaLimits;
-  memberships: { communitySlug: string; affinity: number }[];
+  memberships: Membership[];
 }
 
 const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -35,6 +45,68 @@ const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 /** Bounded memory: keep at most this many entries per persona. */
 export const MAX_MEMORIES_PER_PERSONA = 60;
 const MEMORY_TTL_MS = 45 * 24 * 60 * 60 * 1000;
+
+/** The public part of a profile, as the gate reads it and the history keeps it. */
+const publicText = ({ bio, style, politics }: PersonaProfileText) =>
+  [bio, style, politics]
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join("\n\n");
+
+const profileColumns = (profile: PersonaProfileText) => ({
+  bio: profile.bio.trim(),
+  interests: profile.interests,
+  style: profile.style.trim(),
+  politics: profile.politics.trim(),
+  vocabularyNotes: profile.vocabularyNotes,
+});
+
+async function assertProfilePasses(
+  profile: PersonaProfileText,
+  { slug, seed, notes }: { slug: string; seed: string; notes?: string[] },
+  ctx: ServiceContext,
+): Promise<void> {
+  const report = await runPublicationGate(
+    {
+      kind: "persona_profile",
+      body: publicText(profile),
+      notes,
+      context: { communitySlug: "-", communityName: "-", inheritsTopic: true },
+      seed: `persona:${slug}:${seed}`,
+    },
+    { config: ctx.config, validator: ctx.providers.validation, now: ctx.now() },
+  );
+  if (report.outcome !== "pass") {
+    throw new DomainError("gate_quarantined", "Persona profile failed the publication gate.", {
+      codes: report.codes,
+      slug,
+    });
+  }
+}
+
+/** Makes the persona a member of exactly these communities. */
+async function setMemberships(
+  tx: DbOrTx,
+  personaId: string,
+  memberships: readonly Membership[],
+): Promise<void> {
+  await tx.delete(communityMemberships).where(eq(communityMemberships.personaId, personaId));
+  for (const { communitySlug, affinity } of memberships) {
+    const [community] = await tx
+      .select({ id: communities.id })
+      .from(communities)
+      .where(eq(communities.slug, communitySlug))
+      .limit(1);
+    if (!community) {
+      throw new DomainError("not_found", `Community "${communitySlug}" not found.`);
+    }
+    await tx.insert(communityMemberships).values({
+      personaId,
+      communityId: community.id,
+      affinity: Math.min(5, Math.max(1, Math.round(affinity))),
+    });
+  }
+}
 
 export async function createPersona(
   params: CreatePersonaParams,
@@ -44,21 +116,7 @@ export async function createPersona(
   if (!SLUG_PATTERN.test(params.slug) || params.slug.length > 64) {
     throw new DomainError("invalid", `Invalid persona slug "${params.slug}".`);
   }
-  const report = await runPublicationGate(
-    {
-      kind: "persona_profile",
-      body: `${params.bio}\n\n${params.style}`,
-      context: { communitySlug: "-", communityName: "-", inheritsTopic: true },
-      seed: `persona:${params.slug}:create`,
-    },
-    { config: ctx.config, validator: ctx.providers.validation, now: ctx.now() },
-  );
-  if (report.outcome !== "pass") {
-    throw new DomainError("gate_quarantined", "Persona profile failed the publication gate.", {
-      codes: report.codes,
-      slug: params.slug,
-    });
-  }
+  await assertProfilePasses(params, { slug: params.slug, seed: "create" }, ctx);
 
   return ctx.db.transaction(async (tx) => {
     const [account] = await tx
@@ -73,11 +131,8 @@ export async function createPersona(
         accountId: account.id,
         slug: params.slug,
         displayName: params.displayName.trim(),
-        bio: params.bio.trim(),
-        interests: params.interests,
-        style: params.style.trim(),
+        ...profileColumns(params),
         scriptPreference: params.scriptPreference,
-        vocabularyNotes: params.vocabularyNotes,
         avatarSeed: params.slug,
         limits: params.limits,
       })
@@ -89,30 +144,66 @@ export async function createPersona(
       targetId: persona.id,
       revision: 1,
       title: persona.displayName,
-      body: `${persona.bio}\n\n${persona.style}`,
+      body: publicText(persona),
       editorKind: params.actor.kind === "admin" ? "admin" : "system",
       editedByAccountId: actorAccountId(params.actor),
     });
+    await setMemberships(tx, persona.id, params.memberships);
+    return persona;
+  });
+}
 
-    for (const membership of params.memberships) {
-      const found = await tx
-        .select({ id: communities.id })
-        .from(communities)
-        .where(eq(communities.slug, membership.communitySlug))
-        .limit(1);
-      const community = found[0];
-      if (!community) {
-        throw new DomainError(
-          "not_found",
-          `Community "${membership.communitySlug}" not found.`,
-        );
-      }
-      await tx.insert(communityMemberships).values({
-        personaId: persona.id,
-        communityId: community.id,
-        affinity: Math.min(5, Math.max(1, Math.round(membership.affinity))),
-      });
+export interface UpdatePersonaParams extends PersonaProfileText {
+  actor: Actor;
+  personaId: string;
+  memberships: Membership[];
+  expectedRevision: number;
+  reason: string;
+}
+
+/** What a persona is like and where it takes part: gated, versioned, guarded against stale writers. */
+export async function updatePersonaProfile(
+  params: UpdatePersonaParams,
+  ctx: ServiceContext,
+): Promise<PersonaRow> {
+  requireAdminOrSystem(params.actor, "edit a persona");
+  const current = await getPersonaById(ctx.db, params.personaId);
+  if (!current) throw new DomainError("not_found", "Persona not found.");
+  const revision = params.expectedRevision + 1;
+  await assertProfilePasses(
+    params,
+    { slug: current.slug, seed: `rev:${revision}`, notes: [params.reason] },
+    ctx,
+  );
+
+  return ctx.db.transaction(async (tx) => {
+    const now = ctx.now();
+    const [persona] = await tx
+      .update(personas)
+      .set({ ...profileColumns(params), revision, updatedAt: now })
+      .where(and(eq(personas.id, current.id), eq(personas.revision, params.expectedRevision)))
+      .returning();
+    if (!persona) {
+      throw new DomainError(
+        "conflict",
+        "Persona was modified by someone else; reload and retry.",
+        {
+          expectedRevision: params.expectedRevision,
+        },
+      );
     }
+    await tx.insert(contentRevisions).values({
+      targetType: "persona",
+      targetId: persona.id,
+      revision,
+      title: persona.displayName,
+      body: publicText(persona),
+      editorKind: params.actor.kind === "admin" ? "admin" : "system",
+      editedByAccountId: actorAccountId(params.actor),
+      reason: params.reason.trim(),
+      createdAt: now,
+    });
+    await setMemberships(tx, persona.id, params.memberships);
     return persona;
   });
 }

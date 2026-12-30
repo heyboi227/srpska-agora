@@ -200,13 +200,17 @@ export function threadReason(
 /** Limits on a thread about a story, whoever would open it. */
 export function storyTopicReason(
   snap: SchedulerSnapshot,
+  config: AgoraConfig,
   { storyId, communityId, isPartyPolitical }: StoryTopic,
 ): IneligibleReason | null {
   if (snap.queuedThreadStories.has(storyId)) return "thread_in_flight";
   if (hasFailedToday(snap, "thread", storyId)) return "thread_failed_today";
   // The personas' own topics keep their half of the day's threads.
   if (snap.newsThreadsToday * 2 > snap.usedToday.thread) return "news_share";
-  if (isPartyPolitical && !hasRoomForPartyPolitics(snap.recentThreads.get(communityId))) {
+  if (
+    isPartyPolitical &&
+    !hasRoomForPartyPolitics(config, snap.recentThreads.get(communityId))
+  ) {
     return "party_politics_limit";
   }
   return null;

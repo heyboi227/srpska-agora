@@ -804,14 +804,14 @@ describe("threads about news stories", () => {
     ...over,
   });
   /** Who could open a thread, and about which story; null stands for an interest. */
-  const offered = (over: Partial<SchedulerSnapshot>) =>
-    threadCandidates(snapshot(over), cfg).map(({ personaId, communityId, targetId }) => [
+  const offered = (over: Partial<SchedulerSnapshot>, config = cfg) =>
+    threadCandidates(snapshot(over), config).map(({ personaId, communityId, targetId }) => [
       personaId,
       communityId,
       targetId,
     ]);
-  const stories = (over: Partial<SchedulerSnapshot>) => [
-    ...new Set(offered(over).flatMap(([, , storyId]) => storyId ?? [])),
+  const stories = (over: Partial<SchedulerSnapshot>, config = cfg) => [
+    ...new Set(offered(over, config).flatMap(([, , storyId]) => storyId ?? [])),
   ];
 
   it("are open to the members of the community where the note puts the story", () => {
@@ -870,15 +870,21 @@ describe("threads about news stories", () => {
     expect(new Set(about())).toEqual(new Set([null]));
   });
 
-  it("leave party politics at a third of a community's threads", () => {
+  it("leave party politics at a third of a community's threads while the personas are neutral", () => {
     const storyTopics = [topic("election", { isPartyPolitical: true }), topic("bridge")];
-    const after = (total: number, partyPolitical: number) =>
-      stories({ storyTopics, recentThreads: new Map([["c1", { total, partyPolitical }]]) });
-    expect(stories({ storyTopics })).toEqual(["bridge"]);
+    const { personas } = cfg;
+    const after = (total: number, partyPolitical: number, takePoliticalSides = false) =>
+      stories(
+        { storyTopics, recentThreads: new Map([["c1", { total, partyPolitical }]]) },
+        { ...cfg, personas: { ...personas, takePoliticalSides } },
+      );
+    expect(after(0, 0)).toEqual(["bridge"]);
     expect(after(1, 0)).toEqual(["bridge"]);
     expect(after(2, 0)).toEqual(["election", "bridge"]);
     expect(after(4, 1)).toEqual(["bridge"]);
     expect(after(5, 1)).toEqual(["election", "bridge"]);
+    // Personas with a side have no such limit.
+    expect(after(4, 4, true)).toEqual(["election", "bridge"]);
   });
 
   it("prefer what is new, confirmed and not discussed yet", () => {

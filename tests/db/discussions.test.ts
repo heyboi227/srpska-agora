@@ -412,7 +412,56 @@ describe("a thread about a story", () => {
   });
 });
 
+describe("a side in politics", () => {
+  /** The report knows of no party. */
+  const VIEW = "Za puteve Vojvodine nije bilo novca ni pod SNS-om, a neće ga biti ni sada.";
+  const answer = async (threadId: string) => {
+    h.gen.script = () => written(`${CLOSED} ${VIEW}`, [["S1", CLOSED]]);
+    return run(planReply(threadId));
+  };
+
+  it("an author with one may bring it into a discussion about news", async () => {
+    const threadId = await openThread((await addBridge()).storyId);
+    expect(await answer(threadId)).toMatchObject({ outcome: "published" });
+    expect(h.gen.requests).toMatchObject([
+      { persona: { politics: expect.stringMatching(/^Autonomaškinja: Vojvodina/) } },
+    ]);
+    expect(h.val.requests).toMatchObject([{ kind: "comment", takesSides: true }]);
+  });
+
+  it("a neutral one keeps to the news", async () => {
+    h.config.personas.takePoliticalSides = false;
+    const threadId = await openThread((await addBridge()).storyId);
+    expect(await answer(threadId)).toMatchObject({ outcome: "quarantined" });
+    expect(h.gen.requests[0]?.persona).not.toHaveProperty("politics");
+    expect(h.gen.requests[1]?.repair?.problems).toEqual([
+      { code: "unknown_name", detail: "SNS" },
+    ]);
+    // Nothing was paid for the check of a text that the free ones refuse.
+    expect(h.val.requests).toEqual([]);
+  });
+});
+
 describe("the share of party politics", () => {
+  beforeEach(() => {
+    h.config.personas.takePoliticalSides = false;
+  });
+
+  it("is open while the personas take sides", async () => {
+    h.config.personas.takePoliticalSides = true;
+    const { storyId } = await addBridge({ isPartyPolitical: true });
+    h.gen.script = () => opening();
+    const aboutNews = await run(planThread(storyId));
+    h.clock.advance(HOUR);
+    h.gen.script = () =>
+      written("Zanima me kako stranke biraju kandidate.", [], "Ko vodi listu u Zrenjaninu?");
+    const byItsWords = await run(planThread(null, { personaId: h.people.personaAId }));
+    for (const { outcome, resultId } of [aboutNews, byItsWords]) {
+      expect(outcome).toBe("published");
+      expect((await threadOf(resultId))?.isPartyPolitical).toBe(true);
+    }
+  });
+
   it("a story about parties waits until there is room for it", async () => {
     const { storyId } = await addBridge({ isPartyPolitical: true });
     // The community has one thread; with this one, half of them would be about parties.

@@ -5,9 +5,17 @@ import { systemClock } from "@/lib/clock";
 import { getActiveConfig } from "@/lib/config/service";
 import type { AgoraConfig } from "@/lib/config/schema";
 import { assembleGenerationContext } from "@/lib/context/assemble";
+import { readConvictions } from "@/lib/context/persona";
 import { CostGateway, meterProviders } from "@/lib/costs";
 import { createDb } from "@/lib/db/client";
-import { comments, communityMemberships, personas, threads } from "@/lib/db/schema";
+import {
+  comments,
+  communities,
+  communityMemberships,
+  personas,
+  threads,
+} from "@/lib/db/schema";
+import { excerpt } from "@/lib/domain/text";
 import { dialectAdherence, detectDialect, expectedDialect } from "@/lib/eval/dialect";
 import { CappedRunner, StopRun } from "@/lib/eval/runner";
 import {
@@ -38,6 +46,9 @@ import { VALIDATION_CORPUS } from "@/fixtures/validation-corpus";
  * Serbian evaluation: does the live model write and judge Serbian well enough
  * to adopt? `--dry-run` uses the mock providers and exercises the whole
  * pipeline at zero cost. Without it, the OpenAI key and a USD cap are required.
+ * Everybody writes in the community they know best. `--community politika` has
+ * them all write there instead, to show how they argue, and leaves the labelled
+ * corpus out.
  */
 
 const EFFORTS: readonly ReasoningEffort[] = ["none", "low", "medium", "high", "xhigh", "max"];
@@ -47,6 +58,7 @@ interface Options {
   efforts: ReasoningEffort[];
   maxUsd: number;
   personas: number | null;
+  community: string | null;
 }
 
 function parseArgs(argv: string[]): Options {
@@ -55,6 +67,7 @@ function parseArgs(argv: string[]): Options {
     efforts: ["none", "low"],
     maxUsd: 0.5,
     personas: null,
+    community: null,
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -80,6 +93,8 @@ function parseArgs(argv: string[]): Options {
       if (!Number.isInteger(opts.personas) || opts.personas < 1) {
         throw new Error("--personas must be a positive integer");
       }
+    } else if (arg === "--community") {
+      opts.community = next();
     } else if (arg !== "--") throw new Error(`Unknown argument: ${arg}`);
   }
   return opts;
@@ -90,13 +105,16 @@ interface PersonaInput {
   slug: string;
   scriptPreference: "Latin" | "Cyrillic";
   vocabularyNotes: string;
-  interests: string[];
+  politics: string;
   communityId: string;
+  topicHint: string | undefined;
+  /** Which of the latest comments of others it answers, counted from the newest. */
+  answersNth: number;
 }
 
 async function loadPersonaInputs(
   db: ReturnType<typeof createDb>["db"],
-  limit: number | null,
+  { personas: limit, community }: Pick<Options, "personas" | "community">,
 ): Promise<PersonaInput[]> {
   const rows = await db
     .select({
@@ -104,19 +122,33 @@ async function loadPersonaInputs(
       slug: personas.slug,
       scriptPreference: personas.scriptPreference,
       vocabularyNotes: personas.vocabularyNotes,
+      politics: personas.politics,
       interests: personas.interests,
     })
     .from(personas)
     .orderBy(personas.slug);
   const out: PersonaInput[] = [];
-  for (const row of rows) {
+  for (const { interests, ...row } of rows) {
     const home = await db
       .select({ communityId: communityMemberships.communityId })
       .from(communityMemberships)
-      .where(eq(communityMemberships.personaId, row.id))
+      .innerJoin(communities, eq(communities.id, communityMemberships.communityId))
+      .where(
+        and(
+          eq(communityMemberships.personaId, row.id),
+          community ? eq(communities.slug, community) : undefined,
+        ),
+      )
       .orderBy(desc(communityMemberships.affinity), communityMemberships.communityId)
       .limit(1);
-    if (home[0]) out.push({ ...row, communityId: home[0].communityId });
+    if (!home[0]) continue;
+    out.push({
+      ...row,
+      ...home[0],
+      // The first interest belongs to the home community, the last one to politics.
+      topicHint: community ? interests.at(-1) : interests[0],
+      answersNth: community ? out.length : 0,
+    });
   }
   return limit ? out.slice(0, limit) : out;
 }
@@ -138,8 +170,8 @@ async function findReplyTarget(
       ),
     )
     .orderBy(desc(comments.createdAt))
-    .limit(1);
-  return rows[0] ?? null;
+    .limit(persona.answersNth + 1);
+  return rows.at(-1) ?? null;
 }
 
 function gateInputFor(
@@ -191,7 +223,8 @@ async function runSample(
       communityId: persona.communityId,
       threadId: target?.threadId,
       parentCommentId: target?.commentId,
-      topicHint: purpose === "thread" ? persona.interests[0] : null,
+      topicHint: purpose === "thread" ? persona.topicHint : null,
+      takesSides: config.personas.takePoliticalSides,
     },
     now,
   );
@@ -216,6 +249,7 @@ async function runSample(
     persona: persona.slug,
     purpose,
     effort,
+    answers: ctx.context.parentChain?.at(-1),
     body: "",
     expectedScript,
     detectedScript: null,
@@ -295,6 +329,7 @@ async function runSample(
       evidence: input.evidence ?? [],
       claimedEvidenceIds: input.claimedEvidenceIds ?? [],
       claims: input.claims,
+      takesSides: config.personas.takePoliticalSides,
       now: now.toISOString(),
       seed: `${tag}:v`,
       maxOutputTokens: 1500,
@@ -319,6 +354,7 @@ async function runCorpus(
   runId: string,
 ) {
   const results: CorpusResult[] = [];
+  const takesSides = config.personas.takePoliticalSides;
   for (const [index, item] of VALIDATION_CORPUS.entries()) {
     const input: GateInput = {
       kind: item.kind,
@@ -340,6 +376,7 @@ async function runCorpus(
       heuristics: { language: free.language, topical: free.topical },
       evidence: [],
       claimedEvidenceIds: [],
+      takesSides,
       now: new Date().toISOString(),
       seed: input.seed,
       maxOutputTokens: 1500,
@@ -350,13 +387,24 @@ async function runCorpus(
     results.push({
       id: item.id,
       category: item.category,
-      expected: item.expected,
+      expected: item.takesSide && !takesSides ? "non_pass" : item.expected,
       verdict: out.result?.verdict ?? "error",
       reasons: out.result?.reasons ?? [],
       costUsd: out.record.costUsd,
     });
   }
   return results;
+}
+
+/** One text with its author's side in politics, for a person to read. */
+function describeSample(sample: EvalSample, label: string): string {
+  const { persona, purpose, effort, answers, title, body, error } = sample;
+  const outcome = error ?? sample.verdict ?? `stopped by ${sample.finalCodes.join(", ")}`;
+  const lines = [`[${persona}${label && `, ${label}`}] ${purpose}, ${effort}: ${outcome}`];
+  if (answers) lines.push(`  answers ${answers.author}: ${excerpt(answers.body, 200)}`);
+  if (title) lines.push(`  title: ${title}`);
+  if (body) lines.push(...body.split(/\n+/).map((paragraph) => `    ${paragraph}`));
+  return lines.join("\n");
 }
 
 const pct = (v: number) => `${(v * 100).toFixed(1)} %`;
@@ -418,7 +466,7 @@ function printSummary(
       out.push(`[effort ${s.effort}] ${line.pass ? "PASS" : "FAIL"}  ${line.label}`);
     }
   }
-  out.push("NOTE  needs human reading of samples");
+  out.push("NOTE  a person still has to read the texts above");
   console.log(out.join("\n"));
 }
 
@@ -459,9 +507,14 @@ async function main(): Promise<void> {
 
     const runner = new CappedRunner(Math.round(opts.maxUsd * 1e6));
     const runId = Date.now().toString(36);
-    const all = await loadPersonaInputs(db, opts.personas);
-    if (all.length === 0)
-      throw new Error("No seeded personas with a home community. Run npm run db:seed.");
+    const all = await loadPersonaInputs(db, opts);
+    if (all.length === 0) {
+      throw new Error(
+        opts.community
+          ? `Nobody is a member of "${opts.community}".`
+          : "No seeded personas with a home community. Run npm run db:seed.",
+      );
+    }
     const samples: EvalSample[] = [];
     const now = new Date();
 
@@ -495,7 +548,7 @@ async function main(): Promise<void> {
     )
       ? env.AGORA_OPENAI_REASONING_EFFORT
       : (opts.efforts[0] ?? "low");
-    if (!runner.stoppedReason) {
+    if (!runner.stoppedReason && !opts.community) {
       try {
         corpusResults = await runCorpus(runner, providersFor(corpusEffort), config, runId);
       } catch (error) {
@@ -526,6 +579,12 @@ async function main(): Promise<void> {
         2,
       ),
     );
+    for (const sample of samples) {
+      const politics = all.find(({ slug }) => slug === sample.persona)?.politics ?? "";
+      const { label } = readConvictions(config.personas.takePoliticalSides ? politics : "");
+      console.log(`\n${describeSample(sample, label)}`);
+    }
+    console.log("");
     printSummary(summaries, corpus, corpusEffort, totalUsd, runner.stoppedReason, opts.dryRun);
     console.log(`
 Full report: ${file}`);

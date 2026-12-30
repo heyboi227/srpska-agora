@@ -10,6 +10,7 @@ import {
   PARTY_POLITICS_WINDOW_DAYS,
   type RecentThreads,
 } from "@/lib/news/party-politics";
+import { knownPolitics } from "@/lib/news/political-background";
 import type { NewsThread } from "@/lib/news/post-checks";
 import {
   newFacts,
@@ -19,6 +20,9 @@ import {
 } from "@/lib/news/story-brief";
 import { loadStories } from "@/lib/news/story-records";
 import { DomainError } from "./errors";
+import type { PersonaRow } from "./personas";
+
+export type Writer = Pick<PersonaRow, "displayName" | "politics">;
 
 /** What a post in a thread about news is written from and held against. */
 export interface Discussion {
@@ -56,18 +60,21 @@ async function assertHasNoThread(db: DbOrTx, storyId: string): Promise<void> {
   }
 }
 
+const politicsOf = ({ politics }: Writer, { personas: { takePoliticalSides } }: AgoraConfig) =>
+  knownPolitics(politics, { takesSides: takePoliticalSides });
+
 /** The discussion that a new thread about the story would begin. */
 export async function openDiscussion(
   db: DbOrTx,
   config: AgoraConfig,
-  { storyId, writer, now }: { storyId: string; writer: string; now: Date },
+  { storyId, writer, now }: { storyId: string; writer: Writer; now: Date },
 ): Promise<Discussion> {
   await assertHasNoThread(db, storyId);
   const { story, brief } = await loadOpenStory(db, config, storyId);
   if (hasUnreadReport(story)) throw storyClosed();
   if (
     brief.isPartyPolitical &&
-    !hasRoomForPartyPolitics((await countRecentThreads(db, now)).get(brief.communityId))
+    !hasRoomForPartyPolitics(config, (await countRecentThreads(db, now)).get(brief.communityId))
   ) {
     throw new DomainError("limit_reached", "Party politics has had its share of new threads.", {
       code: "party_politics_limit",
@@ -75,7 +82,12 @@ export async function openDiscussion(
   }
   return {
     brief,
-    thread: { unclear: brief.unclear, texts: [], authors: [writer] },
+    thread: {
+      unclear: brief.unclear,
+      texts: [],
+      authors: [writer.displayName],
+      politics: politicsOf(writer, config),
+    },
     newArticleIds: new Set(),
   };
 }
@@ -99,7 +111,7 @@ export async function loadDiscussion(
   db: DbOrTx,
   config: AgoraConfig,
   thread: { id: string; storyId: string | null },
-  writer?: string,
+  writer?: Writer,
 ): Promise<Discussion | null> {
   if (!thread.storyId) return null;
   const { story, brief } = await loadOpenStory(db, config, thread.storyId);
@@ -128,7 +140,8 @@ export async function loadDiscussion(
     thread: {
       unclear: brief.unclear,
       texts: [opening.title, opening.body, ...replies.map(({ body }) => body)],
-      authors: [...new Set(writer ? [writer, ...authors] : authors)],
+      authors: [...new Set(writer ? [writer.displayName, ...authors] : authors)],
+      politics: writer ? politicsOf(writer, config) : [],
     },
     newArticleIds: new Set(
       newFacts(story, brief, { openedAt: opening.openedAt, cited }).map(({ id }) => id),

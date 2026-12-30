@@ -15,6 +15,7 @@ import {
   storyAfter,
   storyWithOrder,
 } from "@/fixtures/story-variants";
+import { STANDARD_PRESET } from "@/lib/config/presets";
 import { findPeople, isEverydayName, nameKeys } from "@/lib/news/names";
 import { checkNote } from "@/lib/news/note-checks";
 import { sourceTextOf, type NoteRow } from "@/lib/news/note-state";
@@ -29,7 +30,7 @@ function briefOf(id: string): StoryBrief {
   return brief;
 }
 
-function problemsOf(post: PostCase) {
+function problemsOf(post: PostCase, { takesSides = true } = {}) {
   return checkPost(
     {
       title: post.title,
@@ -40,7 +41,7 @@ function problemsOf(post: PostCase) {
       })),
     },
     briefOf(post.of).facts,
-    newsThreadOf(post),
+    newsThreadOf(post, { takesSides }),
   );
 }
 
@@ -155,6 +156,7 @@ describe("the invented stories after something has happened to them", () => {
 describe("posts about news, checked without a model", () => {
   it.each(GOOD_POSTS.map((post) => [post.id, post] as const))("lets %s through", (_, post) => {
     expect(problemsOf(post)).toEqual([]);
+    if (!post.takesSide) expect(problemsOf(post, { takesSides: false })).toEqual([]);
   });
 
   it.each(BAD_POSTS.map((post) => [post.id, post] as const))("judges %s", (_, post) => {
@@ -243,6 +245,7 @@ describe("posts about news, checked without a model", () => {
         unclear: null,
         texts,
         authors: ["Student iz Niša"],
+        politics: [],
       }).map(({ code }) => code);
     expect(check([])).toEqual(["unknown_number"]);
     expect(check(["Čitao sam da ih je 45.000."])).toEqual([]);
@@ -251,10 +254,38 @@ describe("posts about news, checked without a model", () => {
       checkPost(
         { body: "Slažem se, kako kaže Vidrak, da je sve navika.", claims: [] },
         briefOf("most").facts,
-        { unclear: null, texts: [], authors },
+        { unclear: null, texts: [], authors, politics: [] },
       ).map(({ code }) => code);
     expect(greet([])).toEqual(["unknown_name"]);
     expect(greet(["Vidrak iz Bora"])).toEqual([]);
+  });
+
+  describe("politics", () => {
+    const say = (body: string, takesSides = true) =>
+      problemsOf(aboutBridge({ persona: "novosadjanka", body, citations: [] }), {
+        takesSides,
+      });
+
+    it("the parties and what everybody knows need no source while the personas take sides", () => {
+      const inherited = "Ovaj most je Studentska lista nasledila od SNS-a, zajedno sa rupama.";
+      expect(say(inherited)).toEqual([]);
+      expect(say(inherited, false)).toEqual([
+        { code: "unknown_name", detail: "Studentska, SNS" },
+      ]);
+      expect(say("Imaju 140 mandata od 250, pa neka ga poprave.")).toEqual([]);
+      expect(say("Imaju 160 mandata od 250, pa neka ga poprave.")).toEqual([
+        { code: "unknown_number", detail: "160" },
+      ]);
+    });
+
+    it("politicians still belong in a cited sentence only, by any part of the name that tells", () => {
+      const naming = (body: string) => say(body).map(({ code }) => code);
+      expect(naming("Vučić bi ovde već presecao vrpcu.")).toEqual(["person_without_source"]);
+      expect(naming("Ovde bi i Aleksandar Vučić već presecao vrpcu.")).toEqual([
+        "person_without_source",
+      ]);
+      expect(naming("Naš komšija Aleksandar prelazi ga peške.")).toEqual([]);
+    });
   });
 
   it("the site's name of a publisher is no link", () => {
@@ -264,6 +295,7 @@ describe("posts about news, checked without a model", () => {
         unclear: null,
         texts: [],
         authors: [],
+        politics: [],
       });
     expect(check("Tako piše 021.rs, a meni se čini drugačije.")).toEqual([]);
     expect(check("Više na 021.rs i na primer.rs")).toEqual([
@@ -357,6 +389,7 @@ describe("the share of party politics", () => {
     "Ko će voditi listu na lokalnim izborima?",
     "Опозиција најављује протест",
     "SNS i SPS zajedno u Nišu",
+    "Шта Студентска листа дугује селу?",
     "Izbore raspisuju u martu, kandidati se javljaju",
   ])("counts: %s", (title) => {
     expect(isPartyPolitical([title])).toBe(true);
@@ -372,9 +405,19 @@ describe("the share of party politics", () => {
     expect(isPartyPolitical([title])).toBe(false);
   });
 
-  it("stays within a third, the new thread included", () => {
+  const personasWho = (takePoliticalSides: boolean) => ({
+    personas: { ...STANDARD_PRESET.personas, takePoliticalSides },
+  });
+
+  it("has no limit for personas that take sides", () => {
+    expect(hasRoomForPartyPolitics(personasWho(true), { partyPolitical: 5, total: 5 })).toBe(
+      true,
+    );
+  });
+
+  it("stays within a third for neutral ones, the new thread included", () => {
     const room = (partyPolitical: number, total: number) =>
-      hasRoomForPartyPolitics({ partyPolitical, total });
+      hasRoomForPartyPolitics(personasWho(false), { partyPolitical, total });
     expect([room(0, 0), room(0, 1), room(0, 2)]).toEqual([false, false, true]);
     expect([room(1, 4), room(1, 5), room(4, 13), room(4, 14)]).toEqual([
       false,

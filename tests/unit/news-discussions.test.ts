@@ -22,7 +22,7 @@ const discussionOf = (id: string, newArticleIds: string[] = []): Discussion => {
   const brief = briefOf(storyRecordOf(id));
   return {
     brief,
-    thread: { unclear: brief.unclear, texts: [], authors: ["Goran iz Beča"] },
+    thread: { unclear: brief.unclear, texts: [], authors: ["Goran iz Beča"], politics: [] },
     newArticleIds: new Set(newArticleIds),
   };
 };

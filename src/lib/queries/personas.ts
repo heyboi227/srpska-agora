@@ -47,6 +47,7 @@ export async function listPersonaCards(db: DbOrTx): Promise<PersonaCard[]> {
 }
 
 export interface PersonaProfile extends PersonaCard {
+  politics: string;
   vocabularyNotes: string;
   createdAt: Date;
   communities: { slug: string; name: string; affinity: number }[];
@@ -59,6 +60,7 @@ export async function getPersonaProfile(
   const rows = await db
     .select({
       ...cardColumns(db),
+      politics: personas.politics,
       vocabularyNotes: personas.vocabularyNotes,
       createdAt: personas.createdAt,
     })

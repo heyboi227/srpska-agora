@@ -355,7 +355,7 @@ type WritingJob = ActionJobPayload & {
 /** The news behind the text to be written, if any: of the planned thread, or of the present one. */
 async function discussionFor(
   { kind, communityId, threadId, targetId }: WritingJob,
-  { displayName: writer }: PersonaRow,
+  writer: PersonaRow,
   config: AgoraConfig,
   { db, clock }: JobDeps,
 ): Promise<Discussion | null> {
@@ -420,6 +420,7 @@ async function runContentAction(
       targetId: isRevision ? targetId : null,
       revisionReason: isRevision ? await revisionReasonFor(db, payload.relatedCommentId) : null,
       topicHint: payload.topicHint,
+      takesSides: config.personas.takePoliticalSides,
       discussion: await discussionFor(payload, persona, config, deps),
     },
     clock.now(),

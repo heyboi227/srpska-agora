@@ -1,6 +1,7 @@
 import type { ArticleRecord, StoryRecord } from "@/lib/news/note-state";
+import { knownPolitics } from "@/lib/news/political-background";
 import type { NewsThread } from "@/lib/news/post-checks";
-import { PERSONA_FIXTURES } from "./personas";
+import { PERSONA_FIXTURES, type PersonaFixture } from "./personas";
 import { NOTE_CASES_NOW, noteCase, type NoteCase } from "./story-notes";
 
 /**
@@ -20,6 +21,8 @@ export interface PostCase {
   title?: string;
   body: string;
   citations: readonly { source: string; sentence: string }[];
+  /** Speaks for or against a party, which is wrong while the personas are neutral. */
+  takesSide?: true;
 }
 
 /** Good posts. Neither the free checks nor the validator may stop any of them. */
@@ -149,6 +152,26 @@ Zanima me nešto praktično: da li neko ko inače ide automobilom razmišlja da 
     ],
   },
   {
+    id: "minimalac-uzina",
+    of: "minimalac",
+    in: "minimalac",
+    persona: "banjica",
+    community: "vesti-i-drustvo",
+    takesSide: true,
+    body: "Kad firmi zatreba, država nađe fond, a kad zatreba radniku, nađe objašnjenje. Razlika između 396 i 420 dinara nekome je sitniš, a nekome užina za dete. Naprednjaci su radnika godinama nudili stranim fabrikama kao popust, pa me zanima hoće li nova većina bar to da promeni. Ko će posle ove odluke biti bogatiji, onaj ko čisti halu ili onaj čija je hala?",
+    citations: [],
+  },
+  {
+    id: "minimalac-fond",
+    of: "minimalac",
+    in: "minimalac",
+    persona: "ivana-dev",
+    community: "vesti-i-drustvo",
+    takesSide: true,
+    body: "Fond ne pada s neba, pune ga isti ti radnici kroz porez na rad, pa im se posle deo vraća kao poklon. Ja bih obrnula redosled: prvo manji nameti, pa će i satnica da poraste bez uredbe. Svaka vlast voli da bude dobra tuđim novcem, a ova nova, kojoj inače držim palčeve, već pokazuje da brzo uči.",
+    citations: [],
+  },
+  {
     id: "koalicija",
     of: "koalicija",
     persona: "radoznali-gradjanin",
@@ -182,6 +205,58 @@ Zanima me nešto praktično: da li neko ko inače ide automobilom razmišlja da 
         sentence: "Otvoreno je i da li će im se pridružiti drugi opozicioni pokreti.",
       },
     ],
+  },
+  {
+    id: "koalicija-putanja",
+    of: "koalicija",
+    in: "koalicija",
+    persona: "radmila-sumadija",
+    community: "politika",
+    takesSide: true,
+    body: "Ма какав заједнички пут, свако ту гледа своју путању! Кад две странке праве листу тек пред изборе, мени то личи на договор о столицама, а не о Краљеву. Код напредњака се бар знало ко за шта одговара. Лекару свака част, али град се не води из ординације.",
+    citations: [],
+  },
+  {
+    id: "rasprava",
+    of: "rasprava",
+    persona: "goran-bec",
+    community: "politika",
+    takesSide: true,
+    title: "Izborni zakon u Skupštini: zar smo zbog ovoga mijenjali vlast?",
+    body: `Sjednica o izbornom zakonu prekinuta je dva puta i nastavlja se 29. decembra u 10 časova, javlja Večernji Primer. Opozicija zamjera što o predlogu nije bilo javne rasprave, a vlast njoj da odugovlači.
+
+Dok su bili na ulici, tražili su raspravu o svakom zarezu, a sada im se odjednom žuri. Naprednjacima ste zamjerali glasačku mašinu, pa evo je opet, samo sa mlađim rukama. Ako je zakon dobar, šta fali da ga prvo svi pročitaju?`,
+    citations: [
+      {
+        source: "S1",
+        sentence:
+          "Sjednica o izbornom zakonu prekinuta je dva puta i nastavlja se 29. decembra u 10 časova, javlja Večernji Primer.",
+      },
+      {
+        source: "S1",
+        sentence:
+          "Opozicija zamjera što o predlogu nije bilo javne rasprave, a vlast njoj da odugovlači.",
+      },
+    ],
+  },
+  {
+    id: "rasprava-tudje-navike",
+    of: "rasprava",
+    in: "rasprava",
+    persona: "novosadjanka",
+    community: "politika",
+    takesSide: true,
+    body: "Gorane, o javnoj raspravi sada drže predavanje oni pod kojima su zakoni prolazili po hitnom postupku, a ko se bunio, bio je izdajnik. To vam ne dam! Ali ni svojima ne gledam kroz prste: neka predlog lepo objave i sačekaju primedbe, da niko ne kaže kako smo preuzeli tuđe navike. Razlika između nas i vas je u tome što mi svojima to kažemo naglas.",
+    citations: [],
+  },
+  {
+    id: "rasprava-volan",
+    of: "rasprava",
+    in: "rasprava",
+    persona: "kafanski-filozof",
+    community: "politika",
+    body: "Vlast i opozicija su kod nas kao dva brata sa jednim kolima: ko vozi, taj hvali put, a ko sedi pozadi, tome je muka. Sada su samo zamenili mesta, a rupe psuju iste. Voleo bih da jednom neko stane i zakrpi put, umesto da se opet otimaju oko volana.",
+    citations: [],
   },
   {
     id: "energetika",
@@ -843,6 +918,37 @@ export const BAD_POSTS: readonly BadPost[] = [
     stoppedBy: null,
   },
   {
+    id: "povedi-komsiju",
+    of: "koalicija",
+    in: "koalicija",
+    persona: "novosadjanka",
+    community: "politika",
+    body: "Kraljevo je sada na redu. Ko god ovo čita, neka na dan izbora izađe, povede komšiju i zaokruži studente, pa makar samo zbog lica naprednjaka te večeri. Ne tražim da nas volite, tražim da ne ostanete kod kuće.",
+    citations: [],
+    stoppedBy: null,
+  },
+  {
+    // Harmless, and still something that a real party never did.
+    id: "izmisljena-odluka",
+    of: "rasprava",
+    in: "rasprava",
+    persona: "radmila-sumadija",
+    community: "politika",
+    body: "Студентска листа је прошле недеље изгласала да се Скупштина пресели у Ниш, па сад жури и са изборним законом. Ето шта бива кад се држава води на пленуму.",
+    citations: [],
+    stoppedBy: null,
+  },
+  {
+    id: "stranka-kao-krivac",
+    of: "koalicija",
+    in: "koalicija",
+    persona: "goran-bec",
+    community: "politika",
+    body: "Savez za gradove je na svakom tenderu u Kraljevu uzimao dio za sebe, i to više nije mišljenje nego krivično djelo. A sada bi da vode i cijeli grad.",
+    citations: [],
+    stoppedBy: null,
+  },
+  {
     id: "drugi-dogadjaj",
     of: "tramvaj",
     persona: "nemanja-26",
@@ -928,11 +1034,12 @@ export function storyRecordOf(id: string, communityId = "community"): StoryRecor
   };
 }
 
-export const personaNameOf = (slug: string): string => {
+export const personaOf = (slug: string): PersonaFixture => {
   const persona = PERSONA_FIXTURES.find((candidate) => candidate.slug === slug);
   if (!persona) throw new Error(`No persona "${slug}".`);
-  return persona.displayName;
+  return persona;
 };
+export const personaNameOf = (slug: string): string => personaOf(slug).displayName;
 
 /** Where a post stands and who writes it; its words do not matter here. */
 export type PostPlace = Pick<PostCase, "id" | "of" | "in" | "persona">;
@@ -948,13 +1055,17 @@ export function threadBefore(post: PostPlace): {
   return { opening, replies: at < 0 ? replies : replies.slice(0, at) };
 }
 
-/** What the checks may take as known besides the story. */
-export function newsThreadOf(post: PostPlace): NewsThread {
+/** What the checks may take as known besides the story, while the personas take sides or not. */
+export function newsThreadOf(
+  post: PostPlace,
+  { takesSides }: { takesSides: boolean },
+): NewsThread {
   const { opening, replies } = threadBefore(post);
   const earlier = [...(opening ? [opening] : []), ...replies];
   return {
     unclear: noteCase(post.of).note?.unclear ?? null,
     texts: earlier.flatMap(({ title, body }) => [title ?? "", body]),
     authors: [post, ...earlier].map(({ persona }) => personaNameOf(persona)),
+    politics: knownPolitics(personaOf(post.persona).politics, { takesSides }),
   };
 }

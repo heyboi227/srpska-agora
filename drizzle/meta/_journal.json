@@ -50,6 +50,13 @@
       "when": 1798456781296,
       "tag": "0006_phase3_story_threads",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798671221170,
+      "tag": "0007_phase3_persona_politics",
+      "breakpoints": true
     }
   ]
 }

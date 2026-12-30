@@ -87,7 +87,7 @@ export async function createThread(
   const discussion = storyId
     ? await openDiscussion(ctx.db, ctx.config, {
         storyId,
-        writer: persona.displayName,
+        writer: persona,
         now: ctx.now(),
       })
     : null;
@@ -119,6 +119,7 @@ export async function createThread(
             exceedsPartyPolitics:
               isAboutParties(post) &&
               !hasRoomForPartyPolitics(
+                ctx.config,
                 (await countRecentThreads(ctx.db, ctx.now())).get(community.id),
               ),
           })
