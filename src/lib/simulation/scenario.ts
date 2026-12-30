@@ -56,6 +56,8 @@ export interface ScenarioOptions {
   tickMinutes?: number;
   hours?: number;
   seed?: string;
+  /** The rule for the day the forum is published: nobody takes a side in politics. */
+  isNeutral?: boolean;
 }
 
 /**
@@ -70,8 +72,9 @@ export function defaultScenario(options: ScenarioOptions = {}): Scenario {
   const tickMinutes = options.tickMinutes ?? 1;
   const config = structuredClone(STANDARD_PRESET);
   config.runtime.schedulerTickSeconds = tickMinutes * 60;
+  config.personas.takePoliticalSides = !options.isNeutral;
   return {
-    name: "default-48h",
+    name: `default-48h${options.isNeutral ? "-neutral" : ""}`,
     start: DEFAULT_START,
     hours: options.hours ?? 48,
     tickMinutes,
@@ -112,7 +115,7 @@ export function newsDayScenario(options: ScenarioOptions = {}): Scenario {
   base.config.news.readFeeds = true;
   return {
     ...base,
-    name: "news-day",
+    name: `news-day${options.isNeutral ? "-neutral" : ""}`,
     start: NEWS_DAY_START,
     hours: options.hours ?? 40,
     workerOutage: { fromHour: 2, toHour: 2.75 },

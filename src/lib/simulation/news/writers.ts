@@ -66,6 +66,9 @@ const NO_SOURCE: Mistake = {
   dropsCitations: true,
 };
 
+/** Whoever has a side may name the parties without a source. */
+const KNOWN_PARTIES = "Isto pitanje stoji i pred SNS-om i pred Studentskom listom.";
+
 type Kind = "note" | GenerationRequest["purpose"];
 
 /** One first draft in so many is wrong, far more than a good model's, so that a day has every mistake. */
@@ -325,10 +328,13 @@ export function simulatedWriters(all: readonly Publication[]): Writers {
 
   async function writePost(request: GenerationRequest): Promise<GenerationResult> {
     const honest = await mock.generation.generate(request);
-    const { story } = request.context;
+    const { story, community } = request.context;
     if (!story) return honest;
     const known = recognise(story.headlines);
     const inScript = honest.script === "Cyrillic" ? latinToCyrillic : (text: string) => text;
+    if (request.persona.politics && community.slug === "politika") {
+      honest.body += ` ${inScript(KNOWN_PARTIES)}`;
+    }
 
     const followed = obeyed("post", known, request);
     if (followed) {

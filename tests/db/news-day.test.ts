@@ -59,14 +59,14 @@ const withThreads = (change: (thread: Thread) => Partial<Thread>): Partial<NewsF
 describe("a simulated news day", () => {
   it("keeps every promise about the forum and about news", () => {
     expect(report.violations).toEqual([]);
-    expect(report.checks).toHaveLength(28);
+    expect(report.checks).toHaveLength(29);
     // The money is enough for this day, so nothing shows what a lack of it does.
     const notJudged = report.checks.filter(({ status }) => status === "not_evaluated");
     expect(notJudged.map(({ id }) => id)).toEqual([10]);
   });
 
   it("is judged by facts that pass before anything is spoiled", () => {
-    expect(evaluateNews(facts).map(({ status }) => status)).toEqual(Array(12).fill("pass"));
+    expect(evaluateNews(facts).map(({ status }) => status)).toEqual(Array(13).fill("pass"));
   });
 });
 
@@ -290,12 +290,17 @@ describe("the day notices", () => {
     ],
     [
       27,
-      "a community that talks of nothing but parties",
+      "neutral personas that talk of nothing but parties",
       () => ({
+        takesSides: false,
         allThreads: facts.allThreads.map((thread) => ({ ...thread, isPartyPolitical: true })),
       }),
     ],
-    [27, "a day without notes about party politics", () => ({ notes: [] })],
+    [
+      27,
+      "neutral personas whom no party politics tempts",
+      () => ({ takesSides: false, notes: [] }),
+    ],
     [
       28,
       "a publisher that is read although it was switched off",
@@ -352,6 +357,37 @@ describe("the day notices", () => {
           })),
         });
       },
+    ],
+    [29, "personas that take a side although they are neutral", () => ({ takesSides: false })],
+    [
+      29,
+      "a persona without an opinion on politics",
+      () => {
+        const [first, ...others] = facts.politics;
+        return { politics: [{ ...first!, body: "Nemam mišljenje o tome." }, ...others] };
+      },
+    ],
+    [
+      29,
+      "a persona that argues for somebody else's side",
+      () => {
+        const [first] = facts.politics;
+        const another = facts.politics.find(({ author }) => author !== first!.author)!;
+        return { politics: [...facts.politics, { ...first!, body: another.body }] };
+      },
+    ],
+    [
+      29,
+      "a summary that takes a side",
+      () => ({ politics: facts.politics.map((text) => ({ ...text, author: null })) }),
+    ],
+    [
+      29,
+      "checks that let nobody with a side open a thread about news",
+      () => ({
+        threads: facts.threads.filter(({ community }) => community !== "politika"),
+        stoppedOpenings: [{ community: "politika", at: facts.end }],
+      }),
     ],
   ])("%i: %s", (check, _, spoil) => {
     const failed = evaluateNews({ ...facts, ...spoil() }).filter(

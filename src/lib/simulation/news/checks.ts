@@ -1,4 +1,7 @@
+import { PERSONA_FIXTURES } from "@/fixtures/personas";
+import { readConvictions } from "@/lib/context/persona";
 import { isWithinActiveHours } from "@/lib/scheduler/eligibility";
+import { cyrillicToLatin } from "@/lib/serbian/transliterate";
 import { belgradeDayKey, belgradeHour } from "@/lib/time";
 import { belgradeLabel, result, type CheckResult } from "../checks";
 import type { PageLook } from "./day";
@@ -571,6 +574,18 @@ export function evaluateNews(facts: NewsFacts): CheckResult[] {
       problems.add(`${aboutNews.length} of ${opened.length} new threads are about news`);
     }
     const political = opened.filter(({ isPartyPolitical }) => isPartyPolitical);
+    const offered = new Set(
+      notes
+        .filter(({ status, readArticles }) => {
+          const isPolitical = truths(readArticles).some((item) => item.isPartyPolitical);
+          return status === "published" && isPolitical;
+        })
+        .map(({ storyId }) => storyId),
+    );
+    const detail = `${aboutNews.length} of ${opened.length} new threads are about news; ${political.length} are about party politics, on which there were ${offered.size} stories with a note`;
+    if (facts.takesSides) return detail;
+
+    // Only neutral personas have a limit.
     for (const { communityId, createdAt } of political) {
       const recent = facts.allThreads.filter(
         (item) =>
@@ -587,16 +602,8 @@ export function evaluateNews(facts: NewsFacts): CheckResult[] {
         );
       }
     }
-    const offered = new Set(
-      notes
-        .filter(({ status, readArticles }) => {
-          const isPolitical = truths(readArticles).some((item) => item.isPartyPolitical);
-          return status === "published" && isPolitical;
-        })
-        .map(({ storyId }) => storyId),
-    );
     if (offered.size < MIN_PARTY_STORIES) problems.add("too little news about party politics");
-    return `${aboutNews.length} of ${opened.length} new threads are about news; ${political.length} are about party politics, on which there were ${offered.size} stories with a note`;
+    return detail;
   });
 
   check(28, "The administrator's word holds", (problems) => {
@@ -650,6 +657,33 @@ export function evaluateNews(facts: NewsFacts): CheckResult[] {
       }
     }
     return "one refusal, one publisher off, one story hidden, one note removed";
+  });
+
+  check(29, "Everybody argues for their own side", (problems) => {
+    // A stand-in repeats what it was told about its persona's convictions.
+    const convictions = PERSONA_FIXTURES.map(({ displayName, politics }) => ({
+      displayName,
+      thesis: cyrillicToLatin(readConvictions(politics).thesis),
+    }));
+    for (const { author, body, at } of facts.politics) {
+      const own = facts.takesSides ? author : null;
+      const sides = convictions
+        .filter(({ thesis }) => mentions(body, thesis))
+        .map(({ displayName }) => displayName);
+      if (own && !sides.includes(own)) problems.add(`${own} takes no side`, at);
+      for (const side of sides.filter((name) => name !== own)) {
+        const whose = side === author ? "a side" : `the side of ${side}`;
+        problems.add(`${author ?? "a summary"} takes ${whose}`, at);
+      }
+    }
+    if (facts.politics.length === 0) problems.add("nobody wrote in Politika");
+    // About news, a side has to get past the checks of names as well.
+    const inPolitika = (all: readonly { community: string | null }[]) =>
+      all.filter(({ community }) => community === "politika").length;
+    const opened = inPolitika(threads);
+    const stopped = inPolitika(facts.stoppedOpenings);
+    if (stopped > 0 && opened === 0) problems.add("no thread about news got past the checks");
+    return `${facts.politics.length} texts in Politika; ${opened} new threads about news there, ${stopped} stopped`;
   });
 
   return results;

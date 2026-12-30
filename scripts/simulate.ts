@@ -16,7 +16,8 @@ import {
  * gateway, domain services and cleanup against the TEST database, on a manual
  * clock. It empties that database first, so it refuses any name without "_test".
  *
- * Usage: npm run sim:48h, or npm run sim:news for the day with invented publishers
+ * Usage: npm run sim:48h, or npm run sim:news for the day with invented publishers.
+ * With `-- --neutral` nobody takes a side in politics, as on a published forum.
  */
 const SCENARIOS = { "48h": defaultScenario, news: newsDayScenario };
 
@@ -33,7 +34,7 @@ async function main(): Promise<void> {
     throw new Error(`Refusing to run on database "${name}": its name must contain "_test".`);
   }
 
-  const scenario = SCENARIOS[wanted]();
+  const scenario = SCENARIOS[wanted]({ isNeutral: process.argv.includes("--neutral") });
   const handle = createDb(url, { max: 4 });
   try {
     let lastHour = -1;

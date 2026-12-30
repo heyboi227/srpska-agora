@@ -1,16 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { storyRecordOf } from "@/fixtures/news-posts";
+import { PERSONA_FIXTURES } from "@/fixtures/personas";
 import { NOTE_CASES, NOTE_CASES_NOW } from "@/fixtures/story-notes";
 import { STANDARD_PRESET } from "@/lib/config/presets";
 import { presentFacts, translateCitations } from "@/lib/context/facts";
+import { briefPersona, readConvictions } from "@/lib/context/persona";
 import { keptCitations } from "@/lib/domain/compose-post";
 import type { Discussion } from "@/lib/domain/discussions";
 import { runFreeChecks } from "@/lib/gates/publication-gate";
 import type { NoteRow, StoryRecord } from "@/lib/news/note-state";
+import { knownPolitics } from "@/lib/news/political-background";
 import { readClaims } from "@/lib/news/post-checks";
 import { newFacts, storyBrief, type CitedArticle } from "@/lib/news/story-brief";
 import { MockGenerationProvider } from "@/lib/providers/mock/generator";
-import type { GenerationRequest } from "@/lib/providers/types";
+import type { GenerationRequest, PersonaBrief } from "@/lib/providers/types";
 
 function briefOf(story: StoryRecord) {
   const brief = storyBrief(story);
@@ -216,27 +219,28 @@ describe("the mock writer on a story", () => {
     ["revision", "revision_comment"],
   ] as const;
   const stories = NOTE_CASES.flatMap(({ id, note }) => (note ? [id] : []));
+  const goran = {
+    id: "goran-bec",
+    slug: "goran-bec",
+    displayName: "Goran iz Beča",
+    style: "Smiren.",
+    vocabularyNotes: "",
+    interests: ["dijaspora"],
+  };
 
   const write = async (
     discussion: Discussion,
     purpose: GenerationRequest["purpose"],
-    scriptPreference: "Latin" | "Cyrillic",
+    persona: PersonaBrief,
+    slug = "vesti-i-drustvo",
   ) => {
     const { names, ...offered } = presentFacts([], discussion);
     const post = await new MockGenerationProvider().generate({
       purpose,
-      persona: {
-        id: "goran-bec",
-        slug: "goran-bec",
-        displayName: "Goran iz Beča",
-        style: "Smiren.",
-        scriptPreference,
-        vocabularyNotes: "",
-        interests: ["dijaspora"],
-      },
+      persona,
       intent: purpose === "thread" ? "introduce_topic" : "add_context",
       context: {
-        community: { slug: "vesti-i-drustvo", name: "Vesti i društvo", description: "" },
+        community: { slug, name: "Vesti i društvo", description: "" },
         parentChain: [{ author: "Student iz Niša", body: "To je rekao i Novak Đoković." }],
         ...offered,
       },
@@ -245,37 +249,54 @@ describe("the mock writer on a story", () => {
       maxOutputTokens: 1000,
       maxBodyCharacters: 6000,
     });
-    return { post, claims: readClaims(post.body, translateCitations(post.citations, names)) };
+    const claims = readClaims(post.body, translateCitations(post.citations, names));
+    const { problems } = runFreeChecks(
+      {
+        kind: KINDS.find(([written]) => written === purpose)![1],
+        title: post.title,
+        body: post.body,
+        context: { communitySlug: "v", communityName: "V", inheritsTopic: true },
+        evidence: discussion.brief.facts,
+        claimedEvidenceIds: claims.flatMap(({ evidenceIds }) => evidenceIds),
+        claims,
+        news: discussion.thread,
+        seed: discussion.brief.storyId,
+      },
+      STANDARD_PRESET,
+    );
+    return { post, claims, problems };
   };
 
   it.each(stories)("%s: posts of every kind and in both scripts pass", async (id) => {
-    const discussion = discussionOf(id);
-    for (const [purpose, kind] of KINDS) {
-      for (const script of ["Latin", "Cyrillic"] as const) {
-        const { post, claims } = await write(discussion, purpose, script);
-        const { problems } = runFreeChecks(
-          {
-            kind,
-            title: post.title,
-            body: post.body,
-            context: { communitySlug: "v", communityName: "V", inheritsTopic: true },
-            evidence: discussion.brief.facts,
-            claimedEvidenceIds: claims.flatMap(({ evidenceIds }) => evidenceIds),
-            claims,
-            news: discussion.thread,
-            seed: id,
-          },
-          STANDARD_PRESET,
-        );
-        expect(problems, `${purpose}, ${script}`).toEqual([]);
-        expect(claims, `${purpose}, ${script}`).not.toEqual([]);
+    for (const [purpose] of KINDS) {
+      for (const scriptPreference of ["Latin", "Cyrillic"] as const) {
+        const persona = { ...goran, scriptPreference };
+        const { claims, problems } = await write(discussionOf(id), purpose, persona);
+        expect(problems, `${purpose}, ${scriptPreference}`).toEqual([]);
+        expect(claims, `${purpose}, ${scriptPreference}`).not.toEqual([]);
       }
     }
   });
 
+  it.each(PERSONA_FIXTURES)("$slug argues for its side in politics", async (fixture) => {
+    const persona = briefPersona({ ...fixture, id: fixture.slug }, { takesSides: true });
+    const discussion = discussionOf("koalicija");
+    const politics = knownPolitics(fixture.politics, { takesSides: true });
+    const debate = { ...discussion, thread: { ...discussion.thread, politics } };
+    const { thesis } = readConvictions(fixture.politics);
+    for (const [purpose] of KINDS) {
+      const { post, problems } = await write(debate, purpose, persona, "politika");
+      expect(post.body, purpose).toContain(thesis);
+      expect(problems, purpose).toEqual([]);
+      const elsewhere = await write(debate, purpose, persona, "sport");
+      expect(elsewhere.post.body, purpose).not.toContain(thesis);
+    }
+  });
+
   it("takes up what nobody has mentioned", async () => {
+    const persona = { ...goran, scriptPreference: "Latin" as const };
     for (const id of ["most-S1", "most-S2"]) {
-      const { claims } = await write(discussionOf("most", [id]), "reply", "Latin");
+      const { claims } = await write(discussionOf("most", [id]), "reply", persona);
       expect(claims.map(({ evidenceIds }) => evidenceIds)).toEqual([[id]]);
     }
   });
