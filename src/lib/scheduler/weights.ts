@@ -21,9 +21,13 @@ export const NEGATIVE_VOTE_CHANCE = 0.15;
 /** A comment is revised at most this many times by the scheduler. */
 export const MAX_REVISION_NUMBER = 3;
 
+/** After this many failed calls about one story in a day, the next story gets its turn. */
+export const MAX_FAILED_NOTES_PER_DAY = 2;
+
 /** Slot kinds are filled in this order... */
 export const FILL_ORDER: readonly ActionKind[] = [
   "summary",
+  "note",
   "reply",
   "thread",
   "revision",
@@ -35,6 +39,7 @@ export const SLOT_DROP_ORDER: readonly ActionKind[] = [
   "revision",
   "thread",
   "reply",
+  "note",
   "summary",
 ];
 
@@ -98,6 +103,14 @@ export const WEIGHTS = {
     // The longer a thread has gone without a summary, the more it needs one.
     backlog: 2.0,
   },
+  note: {
+    // The few stories on the home page are the ones people read.
+    onHomePage: 4.0,
+    // What several independent sources carry can be told with more confidence.
+    independentSources: 1.5,
+    // News is read while it is new.
+    storyRecency: 1.0,
+  },
 } as const satisfies Record<ActionKind, Record<string, number>>;
 
 /** Serbian labels shown on the admin page next to each feature. */
@@ -115,4 +128,7 @@ export const FEATURE_LABELS: Record<string, string> = {
   correctionPressure: "Pritisak ispravke",
   quality: "Kvalitet",
   backlog: "Zaostatak za sažetak",
+  onHomePage: "Na početnoj strani",
+  independentSources: "Nezavisni izvori",
+  storyRecency: "Novija vest",
 };

@@ -12,11 +12,14 @@ import { buildServiceContext, type ServiceContext } from "@/lib/domain/context";
 import { createThread } from "@/lib/domain/threads";
 import type { JobDeps } from "@/lib/jobs/handlers";
 import type { ActionJobPayload, ActionKind } from "@/lib/jobs/types";
+import type { StoryNoteDraft } from "@/lib/news/notes";
 import { createProviders } from "@/lib/providers";
 import type {
   GenerationRequest,
   GenerationResult,
   ProviderSet,
+  StoryNoteRequest,
+  StoryNoteResult,
   ValidationRequest,
   ValidationVerdict,
 } from "@/lib/providers/types";
@@ -47,6 +50,23 @@ export class ScriptedGeneration {
   }
 }
 
+export class ScriptedNotes {
+  readonly name = "mock";
+  readonly model = "mock-deterministic-v1";
+  readonly configured = true;
+  readonly requests: StoryNoteRequest[] = [];
+  /** Replaces parts of the mock's draft, or throws in its place. */
+  script: ((request: StoryNoteRequest, call: number) => Partial<StoryNoteDraft>) | null = null;
+
+  constructor(private readonly inner = createProviders("mock").notes) {}
+
+  async writeNote(request: StoryNoteRequest, signal?: AbortSignal): Promise<StoryNoteResult> {
+    this.requests.push(request);
+    const scripted = this.script?.(request, this.requests.length) ?? {};
+    return { ...(await this.inner.writeNote(request, signal)), ...scripted };
+  }
+}
+
 export class ScriptedValidation {
   readonly name = "mock";
   readonly model = "mock-deterministic-v1";
@@ -55,11 +75,13 @@ export class ScriptedValidation {
   /** When set, every call throws it until the test clears it. */
   failWith: Error | null = null;
   calls = 0;
+  readonly requests: ValidationRequest[] = [];
 
   constructor(private readonly inner = createProviders("mock").validation) {}
 
   async validate(request: ValidationRequest, signal?: AbortSignal): Promise<ValidationVerdict> {
     this.calls += 1;
+    this.requests.push(request);
     if (this.failWith) throw this.failWith;
     const verdict = await this.inner.validate(request, signal);
     if (!this.reject) return verdict;
@@ -72,6 +94,7 @@ export interface JobHarness {
   clock: ManualClock;
   config: AgoraConfig;
   gen: ScriptedGeneration;
+  notes: ScriptedNotes;
   val: ScriptedValidation;
   providers: ProviderSet;
   people: MinimalFixture;
@@ -110,10 +133,11 @@ export async function jobHarness(
   const clock = new ManualClock(new Date("2026-09-10T06:00:00Z"));
   const config = options.config ?? jobsConfig();
   const gen = new ScriptedGeneration();
+  const notes = new ScriptedNotes();
   const val = new ScriptedValidation();
-  const search = createProviders("mock").search;
+  const { search } = createProviders("mock");
   const providers = meterProviders(
-    { mode: "mock", generation: gen, validation: val, search },
+    { mode: "mock", generation: gen, notes, validation: val, search },
     new CostGateway({ db, config, clock, prices: options.prices }),
     "simulation",
   );
@@ -159,6 +183,7 @@ export async function jobHarness(
     clock,
     config,
     gen,
+    notes,
     val,
     providers,
     people,

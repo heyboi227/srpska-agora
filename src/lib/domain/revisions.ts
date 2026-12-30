@@ -105,6 +105,7 @@ export async function reviseOwnContent(
     {
       config: ctx.config,
       validator: ctx.providers.validation,
+      now: ctx.now(),
       transientValidatorErrors: ctx.transientValidatorErrors,
     },
   );

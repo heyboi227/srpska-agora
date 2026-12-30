@@ -9,6 +9,7 @@ import { getNewsOverview } from "@/lib/queries/sources";
 import { listStories } from "@/lib/queries/stories";
 import { TUNING_NEWS } from "../fixtures/stories";
 import { testDb } from "./helpers";
+import { addArticle, addSource } from "./news-fixture";
 
 const db = testDb();
 const HOUR = 3_600_000;
@@ -22,44 +23,7 @@ const BRIDGE = [
   "Мост код Кањиже затворен због пукотине најмање две недеље",
 ] as const;
 
-async function addSource(name: string, { isFixture = false } = {}) {
-  await db.insert(sources).values({
-    slug: name,
-    publisherName: name,
-    websiteUrl: `https://www.${name}.example/`,
-    accessKind: isFixture ? "fixture" : "rss",
-    accessStatus: "cleared",
-    category: "vesti",
-    language: "sr",
-    fetchPolicy: { intervalMinutes: 30, maxItemsPerFetch: 50, storeExcerptsOnly: true },
-    isEnabled: !isFixture,
-    isFixture,
-  });
-}
-
-let added = 0;
-async function add(source: string, title: string, at: Date): Promise<string> {
-  added += 1;
-  const [publisher] = await db.select().from(sources).where(eq(sources.slug, source));
-  if (!publisher) throw new Error(`no source ${source}`);
-  const [row] = await db
-    .insert(articles)
-    .values({
-      sourceId: publisher.id,
-      canonicalUrl: `https://www.${source}.example/${added}`,
-      title,
-      summary: "",
-      language: "sr",
-      publishedAt: at,
-      retrievedAt: at,
-      contentHash: `hash-${added}`,
-      isFixture: publisher.isFixture,
-    })
-    .returning({ id: articles.id });
-  if (!row) throw new Error("no article");
-  return row.id;
-}
-
+const add = (source: string, title: string, at: Date) => addArticle(db, { source, title, at });
 const group = (now = NOW) => groupArticles(db, { now, maxAgeMs: 72 * HOUR });
 const visible = () => listStories(db, { since: hoursAgo(72), hidden: false });
 const hidden = () => listStories(db, { since: hoursAgo(72), hidden: true });
@@ -70,7 +34,7 @@ const bridge = async () =>
 const OTHERS = TUNING_NEWS.filter((item) => item.source === "vesnik");
 
 beforeEach(async () => {
-  for (const name of ["dnevnik", "portal", "radio", "vesnik"]) await addSource(name);
+  for (const name of ["dnevnik", "portal", "radio", "vesnik"]) await addSource(db, name);
   for (const { title } of OTHERS) await add("vesnik", title, hoursAgo(30));
 });
 
@@ -122,7 +86,7 @@ describe("stories in the database", () => {
   });
 
   it("the labelled examples never become stories", async () => {
-    await addSource("primer", { isFixture: true });
+    await addSource(db, "primer", { isFixture: true });
     const example = await add("primer", BRIDGE[0], hoursAgo(1));
     await group();
     const [row] = await db.select().from(articles).where(eq(articles.id, example));

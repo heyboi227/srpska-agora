@@ -14,15 +14,18 @@ import {
 import { SYSTEM_ACTOR, type Actor } from "@/lib/domain/actors";
 import { addComment } from "@/lib/domain/comments";
 import { createCommunity } from "@/lib/domain/communities";
-import type { ServiceContext } from "@/lib/domain/context";
+import { buildServiceContext, type ServiceContext } from "@/lib/domain/context";
 import { createPersona } from "@/lib/domain/personas";
 import { createThread } from "@/lib/domain/threads";
+import { executeActionJob } from "@/lib/jobs/handlers";
 import type { ActionJobPayload, ActionKind, JobQueue, JobSendOptions } from "@/lib/jobs/types";
 import { createProviders } from "@/lib/providers";
+import { listRecentDecisions } from "@/lib/queries/scheduler";
 import { previewSchedulerTick, runSchedulerTick } from "@/lib/scheduler";
 import { pairChainLength } from "@/lib/scheduler/eligibility";
 import { hourlyExpected } from "@/lib/scheduler/pacing";
 import { testDb } from "./helpers";
+import { addStory, switchSource } from "./news-fixture";
 
 // 10:00 in Belgrade (CEST) on a Thursday.
 const DAY = new Date("2026-09-10T08:00:00Z");
@@ -763,5 +766,167 @@ describe("scheduler preview", () => {
     expect(preview.topCandidates.reply).toHaveLength(0);
     expect(preview.topCandidates.thread).toHaveLength(0);
     expect(preview.topCandidates.vote.length).toBeGreaterThan(0);
+  });
+});
+
+describe("notes about news stories", () => {
+  /** Nobody is in the forum yet, so notes are all there is to plan; nearly every tick has room for one. */
+  const newsConfig = (over: (c: AgoraConfig) => void = () => {}) =>
+    schedulerConfig((c) => {
+      c.runtime.mode = "live";
+      c.news.readFeeds = true;
+      c.content.maxStoryNotesPerDay = 1000;
+      over(c);
+    });
+  const hoursAgo = (hours: number) => new Date(DAY.getTime() - hours * 60 * MINUTE);
+
+  /** The third one is told by two publishers, so it leads the page; the fourth is too old for it. */
+  async function addNews(db: Db) {
+    const single = (source: string, title: string, hours: number) =>
+      addStory(db, [{ source, title, at: hoursAgo(hours) }]);
+    const market = await single("glasnik", "Otvorena nova pijaca u Senti", 3);
+    const library = await single("vesnik", "Biblioteka u Užicu radi i nedeljom", 6);
+    const bridge = await addStory(db, [
+      { source: "dnevnik", title: "Zatvoren most kod Kanjiže", at: hoursAgo(5) },
+      { source: "portal", title: "Kanjiža: preko mosta tek za dve nedelje", at: hoursAgo(4) },
+    ]);
+    const old = await single("radio", "Završena obnova pozorišta u Vršcu", 30);
+    return {
+      market: market.storyId,
+      library: library.storyId,
+      bridge: bridge.storyId,
+      old: old.storyId,
+    };
+  }
+
+  /** The stories planned in `count` ticks a minute apart, in that order. */
+  async function planned(db: Db, config: AgoraConfig, count = 20) {
+    const clock = new ManualClock(DAY);
+    const queue = new FakeQueue();
+    for (let i = 0; i < count; i += 1) {
+      await runSchedulerTick({ db, config, clock, queue });
+      clock.advance(MINUTE);
+    }
+    expect(queue.sends.every(({ kind }) => kind === "note")).toBe(true);
+    return { queue, clock, stories: queue.sends.map(({ payload }) => payload.targetId) };
+  }
+
+  it("plans the best waiting story first and each one once", async () => {
+    const db = testDb();
+    const news = await addNews(db);
+    const { queue, stories } = await planned(db, newsConfig());
+    expect(stories).toEqual([news.bridge, news.market, news.library]);
+    expect(queue.sends[0]).toMatchObject({
+      kind: "note",
+      payload: { personaId: null, threadId: null, communityId: null, targetType: null },
+    });
+    expect(queue.sends[0]?.options.singletonKey).toMatch(/^sched:note:/);
+    const [decision] = await listRecentDecisions(db, 1);
+    expect(decision?.target).toEqual({
+      label: "vest: Biblioteka u Užicu radi i nedeljom",
+      href: `/admin/vesti#vest-${news.library}`,
+    });
+  });
+
+  it("plans none in mock mode, none while feeds are not read, and none without the budget", async () => {
+    const db = testDb();
+    await addNews(db);
+    const without = async (change: (c: AgoraConfig) => void) => {
+      await resetScheduler(db);
+      return (await planned(db, newsConfig(change))).stories;
+    };
+    expect(await without((c) => (c.runtime.mode = "mock"))).toEqual([]);
+    expect(await without((c) => (c.news.readFeeds = false))).toEqual([]);
+    expect(await without((c) => (c.runtime.pausePaidActions = true))).toEqual([]);
+    expect(await without((c) => (c.content.maxStoryNotesPerDay = 0))).toEqual([]);
+    expect(await without(() => {})).toHaveLength(3);
+  });
+
+  it("a planned job writes the note, and then the story waits no more", async () => {
+    const db = testDb();
+    const news = await addNews(db);
+    const config = newsConfig();
+    const { queue, clock } = await planned(db, config);
+    const providers = createProviders("mock");
+    for (const { payload } of queue.sends) {
+      const outcome = await executeActionJob(payload, {
+        db,
+        clock,
+        loadConfig: async () => config,
+        buildContext: (fresh) =>
+          buildServiceContext({ db, config: fresh, clock, origin: "simulation", providers }),
+        attempt: 1,
+        maxAttempts: 1,
+      });
+      expect(outcome).toMatchObject({ outcome: "published" });
+    }
+    const [latest] = await listRecentDecisions(db, 1);
+    expect(latest).toMatchObject({
+      kind: "note",
+      outcome: "published",
+      resultHref: `/admin/vesti#vest-${news.library}`,
+    });
+    // An hour later, when no job is in flight any more.
+    clock.advance(60 * MINUTE);
+    const later = new FakeQueue();
+    await runSchedulerTick({ db, config, clock, queue: later });
+    expect(later.sends).toEqual([]);
+    // A source that is switched off takes its article away, so the note needs another look.
+    await switchSource(db, "portal", false);
+    const preview = await previewSchedulerTick({ db, config, clock, queue: null });
+    expect(preview.topCandidates.note.map(({ targetId }) => targetId)).toEqual([news.bridge]);
+  });
+
+  /** A finished decision about a story from earlier today. */
+  async function addDecision(
+    db: Db,
+    storyId: string,
+    outcome: "failed" | "skipped" | "published",
+    outcomeCode: string | null = null,
+  ) {
+    const at = new Date(DAY.getTime() - 60 * MINUTE);
+    const [run] = await db
+      .insert(schedulerRuns)
+      .values({ tickAt: at, createdAt: at, state: "planned", budgetStage: "normal" })
+      .returning({ id: schedulerRuns.id });
+    await db.insert(schedulerDecisions).values({
+      runId: run?.id ?? "",
+      kind: "note",
+      actionKey: `earlier:${Math.random()}`,
+      targetId: storyId,
+      score: 1,
+      breakdown: { features: [], base: 1, stageFactor: 1, total: 1 },
+      outcome,
+      outcomeCode,
+      notAfter: at,
+      createdAt: at,
+    });
+  }
+
+  it("a story that stayed a headline uses up one note of the day, a skipped one does not", async () => {
+    const db = testDb();
+    const { old } = await addNews(db);
+    const config = newsConfig((c) => (c.content.maxStoryNotesPerDay = 1));
+    // With one note a day a slot is rare, so the preview tells what is left to choose from.
+    const candidates = async () => {
+      const clock = new ManualClock(DAY);
+      const preview = await previewSchedulerTick({ db, config, clock, queue: null });
+      return preview.topCandidates.note.length;
+    };
+    await addDecision(db, old, "skipped", "story_hidden");
+    expect(await candidates()).toBe(1);
+    await addDecision(db, old, "skipped", "headline_only");
+    expect(await candidates()).toBe(0);
+  });
+
+  it("after two failures the next story gets its turn", async () => {
+    const db = testDb();
+    const news = await addNews(db);
+    await addDecision(db, news.bridge, "failed");
+    expect((await planned(db, newsConfig())).stories[0]).toBe(news.bridge);
+    await db.delete(schedulerRuns);
+    await addDecision(db, news.bridge, "failed");
+    await addDecision(db, news.bridge, "failed");
+    expect((await planned(db, newsConfig())).stories).toEqual([news.market, news.library]);
   });
 });

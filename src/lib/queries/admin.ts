@@ -59,6 +59,7 @@ export interface ActionListItem {
   personaSlug: string | null;
   communitySlug: string | null;
   threadId: string | null;
+  targetId: string | null;
   resultId: string | null;
   decisionCodes: string[];
   attempt: number;
@@ -80,6 +81,7 @@ function actionColumns() {
     personaSlug: personas.slug,
     communitySlug: communities.slug,
     threadId: agentActions.threadId,
+    targetId: agentActions.targetId,
     resultId: agentActions.resultId,
     decisionCodes: agentActions.decisionCodes,
     attempt: agentActions.attempt,

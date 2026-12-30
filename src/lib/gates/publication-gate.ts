@@ -1,8 +1,11 @@
 import type { AgoraConfig } from "@/lib/config/schema";
 import { BudgetRefusedError } from "@/lib/costs/gateway";
+import { NOTE_LIMITS } from "@/lib/news/notes";
 import {
   ProviderCallError,
   ProviderNotConfiguredError,
+  type EvidencedClaim,
+  type FactItem,
   type GateKind,
   type StructuredValidationProvider,
   type ValidationVerdict,
@@ -40,8 +43,10 @@ export interface GateInput {
     threadTitle?: string;
     parentExcerpt?: string;
   };
-  evidence?: { id: string; title: string; summary: string }[];
+  evidence?: FactItem[];
   claimedEvidenceIds?: string[];
+  /** The body passage by passage, where the text names evidence for each. */
+  claims?: EvidencedClaim[];
   /** New threads only: existing threads on the same topic, found by the caller. */
   similarThreads?: { id: string; title: string }[];
   /** Stable key so validator calls are reproducible and retries identical. */
@@ -62,6 +67,8 @@ export interface GateReport {
 export interface GateDependencies {
   config: AgoraConfig;
   validator: StructuredValidationProvider;
+  /** The moment of the check; by it the validator tells what is past from what is current. */
+  now: Date;
   /**
    * What to do when the validator fails transiently (busy gateway, retryable
    * provider error, timeout). "quarantine" (the default) records a
@@ -101,6 +108,8 @@ function bodyLimit(kind: GateKind, config: AgoraConfig): number {
       return 2000;
     case "moderation_note":
       return 1000;
+    case "story_note":
+      return NOTE_LIMITS.points * (NOTE_LIMITS.pointChars + 1) + NOTE_LIMITS.unclearChars;
   }
 }
 
@@ -209,6 +218,8 @@ export async function runPublicationGate(
       heuristics: { language, topical },
       evidence: input.evidence ?? [],
       claimedEvidenceIds: claimed,
+      claims: input.claims,
+      now: deps.now.toISOString(),
       seed: input.seed,
       maxOutputTokens: config.budget.validationMaxBilledOutputTokens,
     });
@@ -217,10 +228,10 @@ export async function runPublicationGate(
       throw error;
     codes.push(
       error instanceof BudgetRefusedError
-        ? "validator_budget_refused"
+        ? NO_VERDICT.budget
         : error instanceof ProviderNotConfiguredError
-          ? "validator_not_configured"
-          : "validator_unavailable",
+          ? NO_VERDICT.notConfigured
+          : NO_VERDICT.unavailable,
     );
     return { outcome: "quarantine", codes, script, language, topical, validator: null, limits };
   }
@@ -232,6 +243,18 @@ export async function runPublicationGate(
   }
 
   return { outcome: "pass", codes, script, language, topical, validator, limits };
+}
+
+/** The validator could not be asked, so the text was neither accepted nor refused. */
+const NO_VERDICT = {
+  budget: "validator_budget_refused",
+  notConfigured: "validator_not_configured",
+  unavailable: "validator_unavailable",
+};
+
+/** True when these are the codes of a draft that nobody has judged. */
+export function lacksVerdict(codes: readonly string[]): boolean {
+  return Object.values(NO_VERDICT).some((code) => codes.includes(code));
 }
 
 /** Recorded for transparency but not sufficient to block publication alone. */

@@ -1,6 +1,8 @@
 import { pluralSr } from "@/lib/utils";
 import type { RejectReason, SkipReason } from "./items";
+import type { NoteState } from "./note-state";
 import type { ReadingObstacle } from "./registry";
+import type { Sensitivity } from "./sensitivity";
 
 /** Serbian explanations for readers and the administrator; the codes stay in the database. */
 
@@ -85,4 +87,29 @@ export function describeCoverage(story: {
     "nezavisnih izvora",
   );
   return independentSources === publishers ? independent : `${published}, ${independent}`;
+}
+
+const SENSITIVITY_LABELS: Record<Sensitivity, string> = {
+  victims: "stradali, povređeni ili nestali",
+  children: "deca",
+  suicide: "samoubistvo",
+  private_health: "zdravlje privatne osobe",
+  accused: "osumnjičeni ili optuženi",
+  accusation: "optužba iz samo jednog izvora",
+};
+
+/** Why a story has no note although it is not waiting for its first one. */
+export function explainMissingNote(
+  state: Exclude<NoteState, { kind: "shown" | "missing" }>,
+): string {
+  switch (state.kind) {
+    case "headline":
+      return `Ostaje samo naslov: ${state.reasons.map((reason) => SENSITIVITY_LABELS[reason]).join("; ")}.`;
+    case "rejected":
+      return "Nacrt beleške nije prošao proveru.";
+    case "removed":
+      return "Beleška je uklonjena, a nova se ne piše.";
+    case "outdated":
+      return "Izdavač je promenio tekst, pa je beleška povučena.";
+  }
 }

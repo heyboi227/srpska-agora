@@ -6,6 +6,7 @@ import { createProviders } from "@/lib/providers";
 import {
   OpenAIGenerationProvider,
   OpenAIResponsesClient,
+  OpenAIStoryNoteProvider,
   OpenAIValidationProvider,
   buildGenerationPrompt,
   buildValidationPrompt,
@@ -14,6 +15,7 @@ import { assessSerbian } from "@/lib/serbian/detect";
 import {
   ProviderCallError,
   type GenerationRequest,
+  type StoryNoteRequest,
   type ValidationRequest,
 } from "@/lib/providers/types";
 
@@ -58,6 +60,7 @@ function setup(respond: () => Response | Promise<Response>, effort: "low" | "hig
   return {
     captured,
     generation: new OpenAIGenerationProvider(opts),
+    notes: new OpenAIStoryNoteProvider(opts),
     validation: new OpenAIValidationProvider(opts),
   };
 }
@@ -89,6 +92,7 @@ function genRequest(over: Partial<GenerationRequest> = {}): GenerationRequest {
         },
       ],
     },
+    now: "2026-12-28T09:41:00Z",
     seed: "seed",
     maxOutputTokens: 2000,
     maxBodyCharacters: 6000,
@@ -106,13 +110,39 @@ function valRequest(over: Partial<ValidationRequest> = {}): ValidationRequest {
       language: assessSerbian("Danas sam šetao kroz Niš."),
       topical: { hit: true, markers: ["niš"] },
     },
-    evidence: [{ id: "a1", title: "Naslov", summary: "Sažetak" }],
+    evidence: [
+      {
+        id: "a1",
+        publisher: "Dnevnik Primer",
+        title: "Naslov",
+        summary: "Sažetak",
+        publishedAt: "2026-12-27T21:05:00Z",
+      },
+    ],
     claimedEvidenceIds: ["a1"],
+    now: "2026-12-28T09:41:00Z",
     seed: "s",
     maxOutputTokens: 800,
     ...over,
   };
 }
+
+const noteRequest: StoryNoteRequest = {
+  sources: [
+    {
+      id: "S1",
+      publisher: "Dnevnik Primer",
+      credit: null,
+      title: "Most kod Ostružnice zatvoren do 2. januara",
+      excerpt: "Zatvara se u 22 časa.",
+      publishedAt: "2026-12-28T06:40:00Z",
+    },
+  ],
+  communities: [{ slug: "sport", name: "Sport", description: "Sportske teme" }],
+  now: "2026-12-28T09:41:00Z",
+  seed: "seed",
+  maxOutputTokens: 2000,
+};
 
 describe("request shape", () => {
   it("posts a strict json_schema request with store false and no temperature", async () => {
@@ -136,6 +166,30 @@ describe("request shape", () => {
     const schema = format.schema as { required: string[]; additionalProperties: boolean };
     expect(schema.additionalProperties).toBe(false);
     expect(schema.required).toEqual(["title", "body", "script", "evidenceIds", "memoryNote"]);
+  });
+
+  it("offers a note only the given communities, and always the same source ids", async () => {
+    const t = setup(() => json(fixture("story-note-success")));
+    await t.notes.writeNote(noteRequest);
+    const { format } = t.captured.body?.text as {
+      format: { name: string; strict: boolean; schema: Record<string, never> };
+    };
+    expect(format).toMatchObject({
+      name: "agora_story_note",
+      strict: true,
+      schema: {
+        properties: {
+          community: { enum: ["sport", "none"] },
+          points: {
+            items: {
+              properties: {
+                sources: { items: { enum: ["S1", "S2", "S3", "S4", "S5", "S6"] } },
+              },
+            },
+          },
+        },
+      },
+    });
   });
 
   it("uses the validation schema name for validation", async () => {
@@ -173,6 +227,25 @@ describe("success paths", () => {
     const t = setup(() => json(fixture("generation-success")));
     const result = await t.generation.generate(genRequest({ purpose: "reply" }));
     expect(result.title).toBeUndefined();
+  });
+
+  it("maps a story note; a community of its own invention becomes none", async () => {
+    const t = setup(() => json(fixture("story-note-success")));
+    expect(await t.notes.writeNote(noteRequest)).toMatchObject({
+      sensitivity: ["accusation"],
+      points: [
+        {
+          text: "Most kod Ostružnice zatvara se 28. decembra u 22 časa.",
+          sourceIds: ["S1", "S2"],
+        },
+      ],
+      unclear: null,
+      community: null,
+      isPartyPolitical: true,
+      provider: "openai",
+      model: "gpt-5.6-luna",
+      usage: { inputTokens: 1200 },
+    });
   });
 
   it("maps a validation verdict", async () => {
@@ -305,9 +378,13 @@ describe("prompts", () => {
     expect(p.instructions).toContain("Latin script");
     expect(p.instructions).toContain("at most 6000 characters");
     expect(p.instructions).toContain("Never claim to be human");
-    expect(p.input.startsWith("<forum_data>")).toBe(true);
+    expect(p.input).toMatch(
+      /^Current time in Belgrade: Monday, 28 December 2026, 10:41\n<forum_data>\n/,
+    );
     expect(p.input.trimEnd().endsWith("</forum_data>")).toBe(true);
-    expect(p.input).toContain("[a1]");
+    expect(p.input).toContain(
+      '{"id":"a1","publisher":"RTS","published":"Thursday, 1 October 2026","headline":"Naslov","text":"Sažetak"}',
+    );
   });
 
   it("neutralises fence tags inside forum text", () => {
@@ -400,8 +477,33 @@ describe("prompts", () => {
     ]) {
       expect(p.instructions).toContain(needle);
     }
-    expect(p.input.startsWith("<text_under_review>")).toBe(true);
+    expect(p.input).toMatch(
+      /^Current time in Belgrade: Monday, 28 December 2026, 10:41\n<text_under_review>\n/,
+    );
     expect(p.input.match(/<\/text_under_review>/g)).toHaveLength(1);
+    expect(p.input).toContain(
+      '{"id":"a1","publisher":"Dnevnik Primer","published":"Sunday, 27 December 2026, 22:05","headline":"Naslov","text":"Sažetak"}',
+    );
+  });
+
+  it("adds the policy for story notes to story notes only", () => {
+    const thread = buildValidationPrompt(valRequest());
+    const note = buildValidationPrompt(
+      valRequest({
+        kind: "story_note",
+        body: "Prva rečenica. Druga rečenica.",
+        claims: [
+          { text: "Prva rečenica.", evidenceIds: ["a1"] },
+          { text: "Druga rečenica.", evidenceIds: ["a1", "a2"] },
+        ],
+      }),
+    );
+    expect(thread.instructions).not.toContain("STORY NOTES");
+    expect(note.instructions).toContain("STORY NOTES");
+    expect(note.instructions).toContain("validator:sensitive");
+    // Each passage once, with the evidence it names; the joined body would only repeat it.
+    expect(note.input).toContain("- [a1] Prva rečenica.\n- [a1, a2] Druga rečenica.");
+    expect(note.input).not.toContain("Body: ");
   });
 });
 
@@ -424,6 +526,7 @@ describe("createProviders live", () => {
       configured: true,
       model: "gpt-5.6-luna",
     });
+    expect(set.notes).toMatchObject({ name: "openai", configured: true });
     expect(set.validation).toMatchObject({ name: "openai", configured: true });
     expect(set.search.configured).toBe(false);
   });
@@ -436,6 +539,7 @@ describe("createProviders live", () => {
   it("is not configured without a key", () => {
     const set = createProviders("live", {});
     expect(set.generation.configured).toBe(false);
+    expect(set.notes.configured).toBe(false);
     expect(set.validation.configured).toBe(false);
     expect(set.search.configured).toBe(false);
   });

@@ -10,7 +10,8 @@ import {
   threads,
 } from "@/lib/db/schema";
 import { runPublicationGate } from "@/lib/gates/publication-gate";
-import type { Intent } from "@/lib/providers/types";
+import { publicationTime } from "@/lib/news/dates";
+import type { FactItem, Intent } from "@/lib/providers/types";
 import {
   beginAction,
   finishAction,
@@ -53,19 +54,27 @@ export interface CreateThreadParams {
 }
 
 /** Loads the articles a caller cites so the gate can verify the claimed ids. */
-export async function loadEvidence(db: DbOrTx, articleIds: string[]) {
+export async function loadEvidence(db: DbOrTx, articleIds: string[]): Promise<FactItem[]> {
   if (articleIds.length === 0) return [];
   const rows = await db
     .select({
       id: articles.id,
+      publisher: sources.publisherName,
       title: articles.title,
       summary: articles.summary,
-      publisher: sources.publisherName,
+      publishedAt: articles.publishedAt,
+      publishedDateOnly: articles.publishedDateOnly,
     })
     .from(articles)
     .innerJoin(sources, eq(sources.id, articles.sourceId))
     .where(inArray(articles.id, articleIds));
-  return rows;
+  return rows.map(({ id, publisher, title, summary, ...time }) => ({
+    id,
+    publisher,
+    title,
+    summary,
+    publishedAt: publicationTime(time),
+  }));
 }
 
 /**
@@ -126,6 +135,7 @@ export async function createThread(
     {
       config: ctx.config,
       validator: ctx.providers.validation,
+      now: ctx.now(),
       transientValidatorErrors: ctx.transientValidatorErrors,
     },
   );

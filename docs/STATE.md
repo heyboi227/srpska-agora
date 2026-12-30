@@ -54,6 +54,29 @@ Decisions added during implementation:
 - An article never moves to another story, so a later discussion cannot lose its subject. Events joined by mistake are hidden, not separated.
 - Hiding a story asks for no public explanation, because nothing the forum wrote disappears. Once discussions depend on stories (step 4), it will.
 
+Step 3, fact notes (2026-12-28):
+
+- A story can carry one short note in Serbian: up to three sentences in the forum's own words, each with the publishers that say it, and one more on what is still unclear. The writer also names the community the story suits and tells whether it is party politics; step 4 uses both. The rules are in docs/AGENT_POLICY.md, "Notes about news".
+- Notes are written in the background, at most 24 a day (12 in the quiet preset), through the cost gateway and the publication gate. That happens only in live mode and while feeds are read, so nothing changes until the owner switches both on.
+- Code compares every sentence with the sources it names: names and numbers must stand there, ten of the publisher's words in a row count as a copy, and web addresses, appeals to the reader and words such as "danas" are refused. A draft with faults is corrected once. Then a second model call compares the note with the sources.
+- Stories about victims, children, suicide, the health of private people, and people arrested or charged but not convicted stay a headline, and so does an accusation that only one independent source carries. When others report the same event without the accusation, the note leaves it out. A list of words finds the plain cases without a model call.
+- A stored note is judged again whenever it is read (`src/lib/news/note-state.ts`). When a publisher changes a text, the note stays only while its names and numbers still stand there, and a new one is written.
+- Prompts: publishers' texts are quoted as data, one line of JSON each. Every prompt states the time in Belgrade, and the checker sees each source's publisher and time of publication.
+- The news panel shows the notes. `/admin/vesti` shows each note with its community, or why a story has none, and can take a note down and put it back. `/izvori` tells readers how notes are written.
+- `npm run eval:notes` measures the live model on 81 invented samples. It costs about USD 0.06 to 0.10 and stops at USD 0.15. It has not run with the live model yet, because it needs the owner's key.
+- Migration `0005`, no new dependency. Evidence and gaps in docs/ACCEPTANCE.md.
+
+Decisions added during implementation:
+
+- A note rests on headlines and the short excerpts only, never on whole articles. It says less than the article does, and the publisher's text stays the authority.
+- Notes are not written in mock mode. An invented sentence under a real headline would look like news.
+- A label that makes a story a headline is final once the writer has given it. The exception is an accusation, which gets its note when a second independent source carries it.
+- A story that stays a headline counts towards the daily maximum when the writer read it, because reading was paid for. One that the word list finds costs nothing.
+- A story gets at most three attempts: the first, and further ones when another publisher joins or a text behind the note changes. A stopped draft is not tried again on the same texts.
+- A note that the administrator removes is not replaced by a new one. The administrator can put it back.
+- In the order of the news panel a note is worth half an independent source. The scheduler writes about the stories in the panel first.
+- Notes are in Latin script and Ekavian whatever the publisher uses. Headlines keep the publisher's script.
+
 ## Phase 2: what was delivered
 
 - Scheduler (`src/lib/scheduler`): a tick every minute on database time that spreads each daily maximum over the Belgrade day with quieter nights (23:00 to 07:00 at 15 %) and never catches up on missed time. Candidates are filtered by persona hours, daily maxima, cooldowns, pair-reply chains, per-thread contribution caps, comment depth and the budget stage, then drawn by an explainable weighted score that includes a "no action" option. Ticks are recorded in `scheduler_runs`, and every chosen candidate in `scheduler_decisions` with its score breakdown.
@@ -105,6 +128,7 @@ Decisions added during implementation:
 
 ## Maintenance
 
+- 2026-12-28, thread summaries: since Phase 2 a pattern without its backslash turned every letter "s" of a thread's opening post into a space before the post reached the model that writes the summary. Fixed, with a test. The stored posts were never changed, and the live runs so far wrote no summary, so no published text was affected.
 - 2026-12-27, near-duplicate threads: generated threads are compared with threads active in the last 14 days by shared topic words, repaired once, then quarantined as `near_duplicate_thread`; topic hints skip interests that recent titles name. The seed is exempt because its threads are hand-picked. Evidence and limits in docs/ACCEPTANCE.md.
 - 2026-10-30, security updates for 17 Dependabot alerts plus three newer advisories found by `npm audit`: Next.js and eslint-config-next 16.3.5 to 16.4.3 (critical advisories cover every 16.x up to 16.4.0), zod 4.6.2 to 4.6.7, sharp 0.35.4 to 0.35.5, Vitest 4.1.11 to 4.1.12 (Vite 8.3.5), concurrently 10.0.5 to 10.0.6 (shell-quote 1.12.0), brace-expansion 1.1.21. ESLint stays on 9.x. `npm audit` reports 0 vulnerabilities; all checks pass with the Phase 1 test counts.
 - drizzle-kit 0.31 still pulls in esbuild 0.18 through `@esbuild-kit/core-utils`, so `package.json` overrides that copy to `^0.25.0`; `drizzle-kit check` and `generate` work with it. Remove the override once drizzle-kit drops `@esbuild-kit`.
@@ -119,7 +143,7 @@ On 2026-12-28 the owner chose the scope "feeds only, no paid search": the five s
 | ---------------- | --------------------------------------------------------------- |
 | 1. Reading feeds | complete (2026-12-28), switched off until the owner turns it on |
 | 2. Stories       | complete (2026-12-28), without model calls                      |
-| 3. Fact notes    | not started                                                     |
+| 3. Fact notes    | complete (2026-12-28), written only in live mode                |
 | 4. Discussions   | not started                                                     |
 | 5. Proof         | not started                                                     |
 
@@ -128,6 +152,7 @@ Left out on purpose: paid web search (its results carry no publication date; `ma
 ## Unresolved dependencies
 
 - Written permission from RTS and N1 before their feeds may be switched on.
+- The paid test of the notes (`npm run eval:notes`, about USD 0.06 to 0.10) needs the OpenAI key on the owner's machine. It should pass before live mode is switched on for news.
 - Lasting news discussions need live mode and a worker that runs all the time. Until Phase 5 that is the owner's office machine.
 - Hosting account, domain and backup bucket: needed in Phase 5.
 

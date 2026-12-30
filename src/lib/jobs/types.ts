@@ -1,7 +1,7 @@
 import type { AgoraConfig } from "@/lib/config/schema";
 import type { Intent } from "@/lib/providers/types";
 
-export type ActionKind = "thread" | "reply" | "revision" | "summary" | "vote";
+export type ActionKind = "thread" | "reply" | "revision" | "summary" | "vote" | "note";
 
 export const ACTION_QUEUES: Record<ActionKind, string> = {
   thread: "action-thread",
@@ -9,6 +9,7 @@ export const ACTION_QUEUES: Record<ActionKind, string> = {
   revision: "action-revision",
   summary: "action-summary",
   vote: "action-vote",
+  note: "action-note",
 };
 
 export const DEAD_LETTER_QUEUE = "action-dead";
@@ -24,6 +25,7 @@ export interface ActionJobPayload {
   personaId: string | null;
   communityId: string | null;
   threadId: string | null;
+  /** For a note this is the story, and `targetType` stays null. */
   targetId: string | null;
   targetType: "thread" | "comment" | null;
   intent: Intent | null;

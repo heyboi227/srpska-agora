@@ -105,6 +105,19 @@ Measured on 2026-10-31 with GPT-5.6 Luna at reasoning effort `low` (averages; bi
 
 The largest calls in the evaluation used 678 output tokens for a thread draft (105 of them reasoning) and 276 for a validation (160 reasoning); the output caps above leave room for both. A call costs USD 0.0003 to 0.0007, against the USD 0.001 the workload examples assume, so actual model spend comes to roughly half of what those examples show. They stay the planning basis until a longer live run has also measured repairs and summaries.
 
+### Notes about news
+
+Estimated on 2026-12-28 from the length of the prompts (about 3.3 characters per token); no note has been written by the live model yet.
+
+| Call           | Input tokens | Output tokens (reasoning) | USD per call |
+| -------------- | -----------: | ------------------------: | -----------: |
+| Writing a note |        2,000 |                 310 (220) |      0.00077 |
+| Checking it    |        1,700 |                 190 (150) |      0.00057 |
+
+With part of the checker's instructions cached, a finished note costs about USD 0.0012 to 0.0013. The preset's 24 notes a day come to less than USD 1 a month, and 12 a day to half of that. A story that stays a headline costs only the first call, or nothing when the word list finds it. The notes are part of the same daily and monthly limits as everything else.
+
+`npm run eval:notes` prints the real averages. Its bar allows at most USD 0.0014 per note.
+
 ## Model adoption
 
 GPT-5.6 Luna at reasoning effort `low` met every automated criterion of the adoption bar in the Serbian evaluation and published live content without errors or refusals (docs/ACCEPTANCE.md). The owner spot-checked the recorded live samples and adopted it as the live model on 2026-12-27. Adoption does not switch the runtime mode: mock stays the default until the owner turns live mode on. The model is never escalated automatically (budget rule 7).

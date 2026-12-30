@@ -13,7 +13,12 @@ import {
 } from "@/lib/jobs/types";
 import type { Intent } from "@/lib/providers/types";
 import { SeededRandom } from "@/lib/random";
-import { buildCandidates, dueSummaryThreads, finalizeIntent } from "./candidates";
+import {
+  buildCandidates,
+  dueNoteStories,
+  dueSummaryThreads,
+  finalizeIntent,
+} from "./candidates";
 import { emptyCounts, periodSeconds, planSlots } from "./pacing";
 import { chooseAmong, scoreCandidates, type ScoredCandidate } from "./scoring";
 import { applyPick, loadSnapshot, type SchedulerSnapshot } from "./snapshot";
@@ -66,7 +71,7 @@ export interface PreviewResult {
   topCandidates: Record<ActionKind, PlannedDecision[]>;
 }
 
-const KINDS: readonly ActionKind[] = ["thread", "reply", "revision", "summary", "vote"];
+const KINDS: readonly ActionKind[] = ["thread", "reply", "revision", "summary", "vote", "note"];
 const PREVIEW_TOP = 5;
 
 function noSlots(): TickResult["slots"] {
@@ -184,6 +189,7 @@ export async function runSchedulerTick(deps: SchedulerDeps): Promise<TickResult>
     usedToday: snap.usedToday,
     plannedLastHour: snap.plannedLastHour,
     dueSummaries: dueSummaryThreads(snap, config).length,
+    dueNotes: dueNoteStories(snap).length,
     maxActionsPerTick: config.scheduler.maxActionsPerTick,
     seed: `${now.toISOString()}:slots`,
   });
@@ -391,6 +397,7 @@ export async function previewSchedulerTick(deps: SchedulerDeps): Promise<Preview
     usedToday: emptyCounts(),
     plannedLastHour: emptyCounts(),
     dueSummaries: dueSummaryThreads(snap, config).length,
+    dueNotes: dueNoteStories(snap).length,
     maxActionsPerTick: config.scheduler.maxActionsPerTick,
     seed: `${now.toISOString()}:preview-slots`,
   });

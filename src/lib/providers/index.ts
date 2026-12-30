@@ -2,15 +2,18 @@ import { getEnv } from "@/lib/env";
 import {
   OpenAIGenerationProvider,
   OpenAIResponsesClient,
+  OpenAIStoryNoteProvider,
   OpenAIValidationProvider,
   type ReasoningEffort,
 } from "./openai";
 import { MockGenerationProvider } from "./mock/generator";
+import { MockStoryNoteProvider } from "./mock/notes";
 import { MockSearchProvider } from "./mock/search";
 import { MockValidationProvider } from "./mock/validator";
 import {
   NotConfiguredGeneration,
   NotConfiguredSearch,
+  NotConfiguredStoryNotes,
   NotConfiguredValidation,
 } from "./not-configured";
 import type { ProviderSet } from "./types";
@@ -25,8 +28,8 @@ export interface ProviderCredentials {
 
 /**
  * Builds the provider set for a runtime mode. Live mode with an OpenAI key
- * yields the OpenAI generation and validation adapters; search arrives in
- * Phase 3. Without a key everything is "not configured": nothing pretends
+ * yields the OpenAI adapters for writing, notes and validation; paid search is
+ * not in use. Without a key everything is "not configured": nothing pretends
  * to be live.
  */
 export function createProviders(
@@ -37,6 +40,7 @@ export function createProviders(
     return {
       mode,
       generation: new MockGenerationProvider(),
+      notes: new MockStoryNoteProvider(),
       validation: new MockValidationProvider(),
       search: new MockSearchProvider(),
     };
@@ -54,6 +58,7 @@ export function createProviders(
     return {
       mode,
       generation: new OpenAIGenerationProvider(options),
+      notes: new OpenAIStoryNoteProvider(options),
       validation: new OpenAIValidationProvider(options),
       search: new NotConfiguredSearch(),
     };
@@ -61,6 +66,7 @@ export function createProviders(
   return {
     mode,
     generation: new NotConfiguredGeneration(),
+    notes: new NotConfiguredStoryNotes(),
     validation: new NotConfiguredValidation(),
     search: new NotConfiguredSearch(),
   };

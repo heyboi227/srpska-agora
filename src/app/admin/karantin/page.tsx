@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { getDb } from "@/lib/db/client";
 import { listQuarantinedActions } from "@/lib/queries/admin";
+import { storyHref } from "@/lib/queries/stories";
 import { formatBelgradeDateTime } from "@/lib/time";
 import { requireAdmin } from "@/server/auth";
 import { discardDraftAction } from "../actions";
@@ -64,6 +65,9 @@ export default async function QuarantinePage() {
                     <Link href={`/a/${action.personaSlug}`}>{action.personaName}</Link>
                   )}
                   {action.communitySlug && <span>· /c/{action.communitySlug}</span>}
+                  {action.actionType === "write_note" && action.targetId && (
+                    <Link href={storyHref(action.targetId)}>vest</Link>
+                  )}
                   <span>· {formatBelgradeDateTime(action.createdAt)}</span>
                   <span>· pokušaj {action.attempt}</span>
                   <span className="font-mono">· {action.actionKey}</span>

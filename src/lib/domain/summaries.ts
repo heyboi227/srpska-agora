@@ -207,7 +207,7 @@ export async function summarizeThread(
           description: clip(thread.communityDescription, CONTEXT_LIMITS.community),
         },
         threadTitle: thread.title,
-        threadBody: clip(thread.body.replace(/s+/g, " ").trim(), CONTEXT_LIMITS.threadBody),
+        threadBody: clip(thread.body.replace(/\s+/g, " ").trim(), CONTEXT_LIMITS.threadBody),
         threadSummary: previous ? clip(previous.body, CONTEXT_LIMITS.summary) : undefined,
         recentComments: recent.map((row) => ({
           author: row.author,
@@ -216,6 +216,7 @@ export async function summarizeThread(
         facts,
         memory: [],
       },
+      now: ctx.now().toISOString(),
       seed: params.actionKey,
       maxOutputTokens: ctx.config.budget.generationMaxBilledOutputTokens,
       maxBodyCharacters: SUMMARY_MAX_CHARACTERS,
@@ -254,17 +255,14 @@ export async function summarizeThread(
         inheritsTopic: true,
         threadTitle: thread.title,
       },
-      evidence: facts.map((fact) => ({
-        id: fact.id,
-        title: fact.title,
-        summary: fact.summary,
-      })),
+      evidence: facts,
       claimedEvidenceIds: result.evidenceIds,
       seed: params.actionKey,
     },
     {
       config: ctx.config,
       validator: ctx.providers.validation,
+      now: ctx.now(),
       transientValidatorErrors: ctx.transientValidatorErrors,
     },
   );

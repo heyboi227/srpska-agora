@@ -6,7 +6,8 @@ import { ProviderCallError, ProviderNotConfiguredError } from "@/lib/providers/t
 import { NotConfiguredValidation } from "@/lib/providers/not-configured";
 import { MockValidationProvider, MODERATION_TEST_MARKER } from "@/lib/providers/mock/validator";
 
-const deps = { config: STANDARD_PRESET, validator: new MockValidationProvider() };
+const now = new Date("2026-12-28T09:00:00Z");
+const deps = { config: STANDARD_PRESET, validator: new MockValidationProvider(), now };
 const context = { communitySlug: "kuhinja", communityName: "Kuhinja", inheritsTopic: false };
 
 const serbianThread: GateInput = {
@@ -100,7 +101,15 @@ describe("runPublicationGate", () => {
     const report = await runPublicationGate(
       {
         ...serbianThread,
-        evidence: [{ id: "a1", title: "Demo", summary: "Demo sažetak." }],
+        evidence: [
+          {
+            id: "a1",
+            publisher: "Demo",
+            title: "Demo",
+            summary: "Demo sažetak.",
+            publishedAt: "2026-12-28",
+          },
+        ],
         claimedEvidenceIds: ["a1", "does-not-exist"],
       },
       deps,
@@ -154,6 +163,7 @@ describe("runPublicationGate", () => {
     const report = await runPublicationGate(serbianThread, {
       config: STANDARD_PRESET,
       validator: new NotConfiguredValidation(),
+      now,
     });
     expect(report.outcome).toBe("quarantine");
     expect(report.codes).toContain("validator_not_configured");
@@ -172,6 +182,7 @@ describe("runPublicationGate", () => {
       runPublicationGate(serbianThread, {
         config: STANDARD_PRESET,
         validator: failing(error),
+        now,
         transientValidatorErrors: policy,
       });
     const transient = [

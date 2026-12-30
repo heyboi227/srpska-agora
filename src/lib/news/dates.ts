@@ -1,4 +1,4 @@
-import { belgradeWallTime } from "@/lib/time";
+import { belgradeDayKey, belgradeWallTime } from "@/lib/time";
 
 /**
  * Publication dates as feeds write them. Only complete, valid dates are
@@ -10,6 +10,16 @@ export interface FeedDate {
   at: Date;
   /** Only the day is known; `at` is its first minute in Belgrade. */
   dateOnly: boolean;
+}
+
+/** ISO time of a publication, or only its day when the publisher gives no more than that. */
+export function publicationTime(article: {
+  publishedAt: Date;
+  publishedDateOnly: boolean;
+}): string {
+  return article.publishedDateOnly
+    ? belgradeDayKey(article.publishedAt)
+    : article.publishedAt.toISOString();
 }
 
 const MONTHS = [

@@ -54,6 +54,9 @@ test.describe("pregled vesti", () => {
     for (const name of ["Na početnoj strani", "Sledeće po redu", "Sakrivene"]) {
       await expect(page.getByRole("region", { name })).toBeVisible();
     }
+    await expect(
+      page.getByText(/^(Uz vesti forum piše kratke AI beleške|Beleške uz vesti se trenutno)/),
+    ).toBeVisible();
     await expectNoHorizontalScroll(page);
 
     const shown = page.getByRole("region", { name: "Na početnoj strani" });
@@ -71,6 +74,24 @@ test.describe("pregled vesti", () => {
     await expect(restore).toBeVisible();
     await restore.click();
     await expect(shown.getByRole("button", { name: `Sakrij vest: ${title}` })).toBeVisible();
+  });
+
+  test("beleška uz vest se uklanja i vraća", async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name === "mobile", "Istu belešku menja samo jedan pregledač.");
+    await page.goto("/admin/vesti");
+    const button = page.getByRole("button", { name: /^Ukloni belešku za vest: / }).first();
+    test.skip((await button.count()) === 0, "Nijedna vest još nema belešku.");
+    const title = (await button.innerText()).replace(/^Ukloni belešku\s*za vest: /, "");
+    const story = page.getByRole("listitem").filter({
+      has: page.getByRole("link", { name: title, exact: true }),
+    });
+
+    await expect(story.getByText("AI beleška")).toBeVisible();
+    await button.click();
+    await expect(story.getByText("Beleška je uklonjena")).toBeVisible();
+    await expect(story.getByText("AI beleška")).toHaveCount(0);
+    await story.getByRole("button", { name: /^Vrati belešku/ }).click();
+    await expect(story.getByText("AI beleška")).toBeVisible();
   });
 });
 

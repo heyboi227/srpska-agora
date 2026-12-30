@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gte, inArray, ne } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, ne, or } from "drizzle-orm";
 import type { Clock } from "@/lib/clock";
 import type { AgoraConfig } from "@/lib/config/schema";
 import { assembleGenerationContext } from "@/lib/context/assemble";
@@ -9,22 +9,28 @@ import {
   comments,
   communities,
   personas,
-  providerRequests,
   schedulerDecisions,
   threads,
 } from "@/lib/db/schema";
 import type { Actor } from "@/lib/domain/actors";
-import { isTerminal, replayResult, type ActionResult } from "@/lib/domain/actions";
+import {
+  hasRepairRequest,
+  isTerminal,
+  replayResult,
+  type ActionResult,
+} from "@/lib/domain/actions";
 import { addComment } from "@/lib/domain/comments";
 import type { ServiceContext } from "@/lib/domain/context";
 import { DomainError } from "@/lib/domain/errors";
 import { rememberView } from "@/lib/domain/personas";
 import { reviseOwnContent } from "@/lib/domain/revisions";
 import { isSummaryDue, summarizeThread } from "@/lib/domain/summaries";
+import { writeStoryNote } from "@/lib/domain/story-notes";
 import { findSimilarThreads, type SimilarThread } from "@/lib/domain/similar-threads";
 import { createThread, type CitationInput } from "@/lib/domain/threads";
 import { castVote } from "@/lib/domain/votes";
 import { runFreeChecks } from "@/lib/gates/publication-gate";
+import { HEADLINE_ONLY } from "@/lib/news/notes";
 import {
   ProviderCallError,
   ProviderNotConfiguredError,
@@ -72,8 +78,11 @@ const OUTCOME_CODE_MAX = 60;
 
 type PersonaRow = typeof personas.$inferSelect;
 
-/** A decision's usual "today" counts only content that reached a verdict. */
-const COUNTED = ["published", "quarantined"] as const;
+/** "Today" counts what reached a verdict, a story that stays a headline included. */
+const reachedVerdict = or(
+  inArray(schedulerDecisions.outcome, ["published", "quarantined"]),
+  eq(schedulerDecisions.outcomeCode, HEADLINE_ONLY),
+);
 
 async function countDecisions(
   db: Db,
@@ -89,7 +98,7 @@ async function countDecisions(
       and(
         filter,
         inArray(schedulerDecisions.kind, kinds),
-        inArray(schedulerDecisions.outcome, [...COUNTED]),
+        reachedVerdict,
         gte(schedulerDecisions.createdAt, dayStart),
         ne(schedulerDecisions.id, decisionId),
       ),
@@ -169,7 +178,7 @@ async function recheck(
   }
 
   const dayStart = belgradeDayStart(now);
-  if (kind !== "summary") {
+  if (kind !== "summary" && kind !== "note") {
     if (!persona || persona.isSuspended) return "persona_inactive";
     const mine = eq(schedulerDecisions.personaId, persona.id);
     if (kind === "vote") {
@@ -217,15 +226,14 @@ async function recheck(
     }
   }
 
-  const globalMax =
-    kind === "summary" ? config.content.maxSummariesPerDay : dailyMaxFor(kind, config.content);
+  const globalMax = dailyMaxFor(kind, config.content);
   const [used] = await db
     .select({ n: count() })
     .from(schedulerDecisions)
     .where(
       and(
         eq(schedulerDecisions.kind, kind),
-        inArray(schedulerDecisions.outcome, [...COUNTED]),
+        reachedVerdict,
         gte(schedulerDecisions.createdAt, dayStart),
         ne(schedulerDecisions.id, payload.decisionId),
       ),
@@ -290,6 +298,9 @@ async function recheckContent(
       const target = await loadTarget(db, payload.targetType, payload.targetId);
       return target?.status === "published" ? null : "content_changed";
     }
+    case "note":
+      // The service judges the story by the same texts it then writes from.
+      return null;
   }
 }
 
@@ -459,6 +470,7 @@ async function runContentAction(
     persona: assembled.persona,
     intent: payload.intent ?? (isRevision ? "correct_earlier" : "add_context"),
     context: assembled.context,
+    now: clock.now().toISOString(),
     seed: payload.actionKey,
     maxOutputTokens: config.budget.generationMaxBilledOutputTokens,
     maxBodyCharacters,
@@ -565,17 +577,6 @@ async function storedDraft(db: Db, payload: ActionJobPayload): Promise<Submitted
   };
 }
 
-/** At most one paid repair per action, across retries. */
-async function hasRepairRequest(db: Db, actionKey: string): Promise<boolean> {
-  const [row] = await db
-    .select({ n: count() })
-    .from(providerRequests)
-    .where(
-      and(eq(providerRequests.actionKey, actionKey), eq(providerRequests.purpose, "repair")),
-    );
-  return (row?.n ?? 0) > 0;
-}
-
 /** Hands a draft to the domain service for its kind. */
 async function submitDraft(
   payload: ActionJobPayload,
@@ -677,6 +678,19 @@ async function execute(
     return fromActionResult(
       await summarizeThread({ actionKey: payload.actionKey, threadId: payload.threadId }, ctx),
     );
+  }
+
+  if (payload.kind === "note") {
+    if (!payload.targetId) return skipped("content_changed");
+    const result = await writeStoryNote(
+      { actionKey: payload.actionKey, storyId: payload.targetId },
+      ctx,
+    );
+    const outcome = fromActionResult(result);
+    // Staying a headline is an answer about the story, not a fault of the text.
+    return result.status === "quarantined" && result.codes[0] === HEADLINE_ONLY
+      ? { ...outcome, outcome: "skipped", code: HEADLINE_ONLY }
+      : outcome;
   }
 
   if (!persona) return skipped("persona_inactive");

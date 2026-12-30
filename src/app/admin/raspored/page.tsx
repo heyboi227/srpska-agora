@@ -6,10 +6,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ManualClock, systemClock } from "@/lib/clock";
+import type { AgoraConfig } from "@/lib/config/schema";
 import { getActiveConfig } from "@/lib/config/service";
 import { getBudgetStatus, STAGE_EXPLANATIONS, STAGE_LABELS } from "@/lib/costs";
 import { getDb } from "@/lib/db/client";
 import type { ActionKind } from "@/lib/jobs/types";
+import { writesNotes } from "@/lib/news/notes";
 import { listWorkerHeartbeats } from "@/lib/queries/admin";
 import {
   describeTarget,
@@ -20,15 +22,16 @@ import {
   OUTCOME_LABELS,
   resolveTargets,
   RUN_STATE_LABELS,
+  TARGET_TYPES,
 } from "@/lib/queries/scheduler";
-import { previewSchedulerTick } from "@/lib/scheduler";
+import { previewSchedulerTick, type PlannedDecision } from "@/lib/scheduler";
 import { belgradeHour, formatBelgradeDateTime, formatRelative } from "@/lib/time";
 import { requireAdmin } from "@/server/auth";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Raspored", robots: { index: false } };
 
-const KINDS: ActionKind[] = ["thread", "reply", "revision", "summary", "vote"];
+const KINDS: ActionKind[] = ["thread", "reply", "revision", "summary", "vote", "note"];
 const MAX_PREVIEW_OFFSET_MS = 30 * 24 * 3_600_000;
 const EXPLICIT_OFFSET = /(Z|[+-]\d{2}:?\d{2})$/i;
 
@@ -64,10 +67,13 @@ function emptyReason(
   kind: ActionKind,
   expected: number,
   stage: string,
-  pauseAll: boolean,
+  config: AgoraConfig,
   hour: number,
 ): string {
-  if (pauseAll) return "Sve akcije su pauzirane, pa se ništa ne planira.";
+  if (config.runtime.pauseAllActions) return "Sve akcije su pauzirane, pa se ništa ne planira.";
+  if (kind === "note" && !writesNotes(config)) {
+    return "Beleške uz vesti pišu se samo kada forum radi uživo i kada je čitanje vesti uključeno.";
+  }
   if (stage === "paused" && kind !== "vote") {
     return "Budžet je u fazi pauze, pa plaćeni rad nije dozvoljen.";
   }
@@ -97,11 +103,12 @@ export default async function SchedulePage(props: { searchParams: SearchParams }
     listRecentDecisions(db, 30),
     listWorkerHeartbeats(db, realNow),
   ]);
-  const refs = KINDS.flatMap((k) => preview.topCandidates[k]).map((c) => ({
-    threadId: c.threadId,
-    targetId: c.targetId,
-    targetType: c.targetType,
-  }));
+  const toRef = ({ kind, threadId, targetId, targetType }: PlannedDecision) => ({
+    threadId,
+    targetId,
+    targetType: targetType ?? TARGET_TYPES[kind],
+  });
+  const refs = KINDS.flatMap((k) => preview.topCandidates[k]).map(toRef);
   const resolved = await resolveTargets(db, refs);
   const heartbeat = heartbeats[0] ?? null;
   const hour = belgradeHour(previewAt);
@@ -207,14 +214,14 @@ export default async function SchedulePage(props: { searchParams: SearchParams }
                       kind,
                       preview.slots[kind].expected,
                       preview.stage,
-                      config.runtime.pauseAllActions,
+                      config,
                       hour,
                     )}
                   </p>
                 ) : (
                   <ol className="flex flex-col gap-3">
                     {list.map((c, i) => {
-                      const target = describeTarget(resolved, c);
+                      const target = describeTarget(resolved, toRef(c));
                       return (
                         <li
                           key={`${c.actionKey}-${i}`}

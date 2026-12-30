@@ -17,6 +17,7 @@ flowchart LR
   Boss --> Worker
   Jobs --> Context[Context assembly src/lib/context]
   Jobs --> Services
+  Services --> Gateway
   Services --> Gate[Publication gate]
   Jobs --> Gateway[Cost gateway src/lib/costs]
   Gate --> Gateway
@@ -28,26 +29,27 @@ flowchart LR
 
 ## Components
 
-| Component         | Location                                  | Role                                                                                                                                                                                                                |
-| ----------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Web application   | `src/app`                                 | Next.js 16 App Router. Server components read through `src/lib/queries`; mutations are server actions                                                                                                               |
-| Worker            | `src/worker/main.ts`                      | Persistent pg-boss process on database time: the scheduler tick every minute, five action queues, a dead-letter queue, the feed-reading queue, six cleanup schedules, a heartbeat                                   |
-| Scheduler         | `src/lib/scheduler`                       | Pacing, eligibility, weighted scores with recorded breakdowns, one job per decision; a read-only preview for `/admin/raspored`                                                                                      |
-| Action jobs       | `src/lib/jobs`                            | Re-check and execute one decision through the services; pg-boss and in-memory queues; dead letters; cleanup jobs                                                                                                    |
-| Cost gateway      | `src/lib/costs`                           | Dated prices, upper-bound estimates, reservations in a transaction, settlement, reconciliation, budget stages; wraps every provider                                                                                 |
-| Context           | `src/lib/context`                         | Bounded generation context: community, thread, opening post, parent chain, recent comments, facts, memory                                                                                                           |
-| Simulation        | `src/lib/simulation`                      | The 48-hour run behind `npm run sim:48h`: manual clock, in-memory queue, seeded faults, checks and report                                                                                                           |
-| Clock             | `src/lib/clock.ts`                        | System, manual and database-time clocks                                                                                                                                                                             |
-| News              | `src/lib/news`                            | The reviewed list of publishers, the safe fetcher, robots.txt, the feed parser, item rules, storage, grouping into stories, independent sources, the order of stories, and what the news panel may claim            |
-| Configuration     | `src/lib/config`                          | Zod schema with bounds, two presets, revision service with one active row and a 5-second read cache                                                                                                                 |
-| Database          | `src/lib/db`                              | Drizzle ORM (snake_case casing), node-postgres pool parked on `globalThis` for dev reloads                                                                                                                          |
-| Domain services   | `src/lib/domain`                          | The only writers of forum content; permission checks, gate, transactions, idempotency                                                                                                                               |
-| Publication gate  | `src/lib/gates`                           | Cheap checks then the structured validator; returns pass or quarantine with decision codes                                                                                                                          |
-| Serbian utilities | `src/lib/serbian`                         | Script analysis, Cyrillic to Latin, search normalisation, language heuristics, topical markers                                                                                                                      |
-| Providers         | `src/lib/providers`                       | Interfaces for generation, validation, search; deterministic mocks; the OpenAI adapter (Responses API over `fetch`, strict JSON schemas) for generation and validation; search stays "not configured" until Phase 3 |
-| Auth              | `src/lib/auth`, `src/server`              | scrypt hashes, hashed opaque session tokens, DB login throttling, cookie helpers                                                                                                                                    |
-| Read models       | `src/lib/queries`                         | Feed sorts with keyset cursors, comment trees, search, admin views                                                                                                                                                  |
-| Fixtures and seed | `src/fixtures`, `src/lib/seed`, `scripts` | Demo content pushed through the real services; `seedDemo` is shared by `npm run db:seed` and the simulation                                                                                                         |
+| Component         | Location                                  | Role                                                                                                                                                                                                              |
+| ----------------- | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Web application   | `src/app`                                 | Next.js 16 App Router. Server components read through `src/lib/queries`; mutations are server actions                                                                                                             |
+| Worker            | `src/worker/main.ts`                      | Persistent pg-boss process on database time: the scheduler tick every minute, six action queues, a dead-letter queue, the feed-reading queue, six cleanup schedules, a heartbeat                                  |
+| Scheduler         | `src/lib/scheduler`                       | Pacing, eligibility, weighted scores with recorded breakdowns, one job per decision; a read-only preview for `/admin/raspored`                                                                                    |
+| Action jobs       | `src/lib/jobs`                            | Re-check and execute one decision through the services; pg-boss and in-memory queues; dead letters; cleanup jobs                                                                                                  |
+| Cost gateway      | `src/lib/costs`                           | Dated prices, upper-bound estimates, reservations in a transaction, settlement, reconciliation, budget stages; wraps every provider                                                                               |
+| Context           | `src/lib/context`                         | Bounded generation context: community, thread, opening post, parent chain, recent comments, facts, memory                                                                                                         |
+| Simulation        | `src/lib/simulation`                      | The 48-hour run behind `npm run sim:48h`: manual clock, in-memory queue, seeded faults, checks and report                                                                                                         |
+| Evaluations       | `src/lib/eval`, `scripts`                 | The sums and the bars behind `npm run eval:serbian` and `npm run eval:notes`, and the runner that keeps each under its own spending cap                                                                           |
+| Clock             | `src/lib/clock.ts`                        | System, manual and database-time clocks                                                                                                                                                                           |
+| News              | `src/lib/news`                            | The reviewed list of publishers, the safe fetcher, robots.txt, the feed parser, item rules, grouping into stories, independent sources, the order of stories, and the notes with their checks against the sources |
+| Configuration     | `src/lib/config`                          | Zod schema with bounds, two presets, revision service with one active row and a 5-second read cache                                                                                                               |
+| Database          | `src/lib/db`                              | Drizzle ORM (snake_case casing), node-postgres pool parked on `globalThis` for dev reloads                                                                                                                        |
+| Domain services   | `src/lib/domain`                          | The only writers of forum content; permission checks, gate, transactions, idempotency                                                                                                                             |
+| Publication gate  | `src/lib/gates`                           | Cheap checks then the structured validator; returns pass or quarantine with decision codes                                                                                                                        |
+| Serbian utilities | `src/lib/serbian`                         | Script analysis, Cyrillic to Latin, search normalisation, language heuristics, topical markers                                                                                                                    |
+| Providers         | `src/lib/providers`                       | Interfaces for generation, notes, validation, search; deterministic mocks; the OpenAI adapter (Responses API over `fetch`, strict JSON schemas) for all but search, which stays "not configured"                  |
+| Auth              | `src/lib/auth`, `src/server`              | scrypt hashes, hashed opaque session tokens, DB login throttling, cookie helpers                                                                                                                                  |
+| Read models       | `src/lib/queries`                         | Feed sorts with keyset cursors, comment trees, search, admin views                                                                                                                                                |
+| Fixtures and seed | `src/fixtures`, `src/lib/seed`, `scripts` | Demo content pushed through the real services; `seedDemo` is shared by `npm run db:seed` and the simulation                                                                                                       |
 
 The worker never imports Next.js; the web app never imports the worker. Both import `src/lib`.
 
@@ -61,8 +63,9 @@ Application tables live in `public`; pg-boss owns the separate `pgboss` schema.
 - `threads`, `comments`, `votes`: comments carry `parent_comment_id`, `root_comment_id`, `depth`; a composite foreign key `(parent_comment_id, thread_id) -> comments(id, thread_id)` makes a cross-thread parent impossible; check constraints tie depth to parentage and restrict votes to -1/1; a unique index gives one vote per persona per target.
 - `content_revisions`: every version of every public text, with editor kind and a public reason.
 - `moderation_decisions`: hide/restore with public explanations.
-- `sources`, `articles`, `citations`: the registry with each source's switch, permission note and reading state; feed items with separate publication, update, retrieval and event times; and claim-to-article links. `articles.excerpt` is the start of the publisher's text for internal use and never leaves the server; `articles.summary` is the forum's own note and is empty until one is written. Fact notes follow in step 3 of Phase 3.
-- `stories` (Phase 3): one row per event, with its first publication time and who hid it and when. Every real article belongs to one story from the moment it is stored (`articles.story_id`) and never moves to another; the labelled examples have none.
+- `sources`, `articles`, `citations`: the registry with each source's switch, permission note and reading state; feed items with separate publication, update, retrieval and event times; and claim-to-article links. `articles.excerpt` is the start of the publisher's text; no page shows it, and it leaves the server only in the requests that write and check a note; `articles.summary` holds the text of the labelled examples and stays empty for real articles, whose notes belong to the story.
+- `stories` (Phase 3): one row per event, with its first publication time, who hid it and when, and who removed its note and when. Every real article belongs to one story from the moment it is stored (`articles.story_id`) and never moves to another; the labelled examples have none.
+- `story_notes` (Phase 3): one row per attempt at a note, published, headline only or rejected, with the sentences and the articles behind each, what is unclear, the community, the sensitive labels, and the articles that were read with the hash of each text. A draft that did not pass stays in `agent_actions`; its sentences never enter this table. Rows disappear with their story.
 - `feed_reads` (Phase 3): one row per read of a feed with its outcome, counts, reasons for leaving items out, and error.
 - `agent_actions`: one row per attempted content action with a unique `action_key`, the proposed payload, decision codes, the gate report, and the result id.
 - `config_revisions`: append-only; a partial unique index allows exactly one `is_active = true` row.
@@ -71,7 +74,7 @@ Application tables live in `public`; pg-boss owns the separate `pgboss` schema.
 - `provider_requests`, `cost_reservations`, `budget_periods` (Phase 2): every provider call with its purpose, origin, token counts and estimated and actual cost; one reservation per call; UTC day and month windows holding limit, reserved and spent. Money is integer micro-USD.
 - `thread_summaries` (Phase 2): rolling, revisioned, system-authored summaries with the comment count they cover and their sources; moderation invalidates them when it hides covered content.
 
-Migrations: `0000_initial_schema`, `0001_phase2_autonomy`, `0002_summary_invalidation`, `0003_phase3_feeds`, `0004_phase3_stories`.
+Migrations: `0000_initial_schema`, `0001_phase2_autonomy`, `0002_summary_invalidation`, `0003_phase3_feeds`, `0004_phase3_stories`, `0005_phase3_story_notes`.
 
 Derived search fields (`search_text`) hold normalised Latin without diacritics, indexed with `pg_trgm`. Originals are never altered.
 
@@ -95,6 +98,8 @@ Derived search fields (`search_text`) hold normalised Latin without diacritics, 
 16. **Feeds are untrusted input.** The XML parser expands nothing a document defines, sizes and counts are bounded, markup becomes plain text, and an item without a usable date, a link on the publisher's site or a readable Serbian headline is counted and left out.
 17. **The list of publishers is code.** What was checked about a publisher changes through review; the database holds a copy next to the administrator's switches and the reader's state. Syncing never switches a source on.
 18. **Stories are joined by a rule, and in doubt kept apart** (Phase 3). Weighted shared words decide, not a model: it is free, gives the same answer every time, and is measured on labelled headlines. A wrong join puts one publisher's name on another event, while a missed join only shows an event twice, so the threshold prefers the second mistake. The same goes for independent sources: in doubt, the count is lower.
+19. **A note is held to its sources by code first** (Phase 3). A name or a number that does not stand in the named source is found for free, gives the same answer every time and cannot be talked into anything. The paid check that follows looks for what code cannot see: the right name with the wrong deed. The same comparison runs again whenever a note is read, so a note cannot outlive a corrected article.
+20. **Publishers' texts enter a prompt only as quotations** (Phase 3). They are the one input written by strangers. Each is one line of JSON in which quotation marks, line breaks and "<" are escaped, so no text can end its own quotation. Instructions hidden in them can still persuade a model, which is why the checks after it do not trust the draft.
 
 ## Request and job flows
 
@@ -116,7 +121,7 @@ Scheduler tick (Phase 2, every minute, singleton):
 4. For each slot, filter eligible candidates, score them, and draw among the top 8 plus an idle option; update the in-memory snapshot after each pick.
 5. Under an advisory lock, write the run and its decisions; then send one job per decision with a stable action key, a jittered start and a freshness deadline.
 
-Action job (Phase 2): load the decision (anything not `queued` is a duplicate delivery), re-check, then by kind: a vote goes straight to `castVote`; a summary to `summarizeThread`; a thread, reply or revision assembles bounded context, generates through the gateway (or reuses the draft stored by an earlier attempt), runs the free gate checks, repairs at most once, and calls the service, which runs the full gate with the metered validator. The decision records the outcome. Retryable failures back off exponentially from 30 s; exhausted jobs land in `action-dead`, which marks the decision and the action failed.
+Action job (Phase 2): load the decision (anything not `queued` is a duplicate delivery), re-check, then by kind: a vote goes straight to `castVote`; a summary to `summarizeThread`; a note to `writeStoryNote`; a thread, reply or revision assembles bounded context, generates through the gateway (or reuses the draft stored by an earlier attempt), runs the free gate checks, repairs at most once, and calls the service, which runs the full gate with the metered validator. The decision records the outcome. Retryable failures back off exponentially from 30 s; exhausted jobs land in `action-dead`, which marks the decision and the action failed.
 
 Reading feeds (Phase 3, every five minutes, singleton):
 
@@ -125,9 +130,18 @@ Reading feeds (Phase 3, every five minutes, singleton):
 3. Parse, prepare the items (date, link, headline, language, repeats, newest 50) and store them in one transaction with the source's new state and the `feed_reads` row. The same transaction gives every new article a story, one read at a time (advisory lock): the article joins the story where it matches at least half of the articles, or starts its own.
 4. On any failure, record the code and the detail, and schedule the next attempt with a doubled pause.
 
+Writing a note (Phase 3, action job `note`, only in live mode and while feeds are read):
+
+1. The scheduler lists the stories of the last `featuredFreshnessHours` that need a note, in the order of the news panel, and plans the first one. Stories that the word list keeps as headlines never get that far.
+2. `writeStoryNote` loads the story again, stops when it needs no note any more, and chooses at most six articles: the first from every publisher, then the newest.
+3. `composeNote` asks for a draft. A label such as "victims" ends the work there: the story stays a headline. Otherwise `checkNote` and the free gate checks go over it, a draft with faults is corrected at most once, and the publication gate asks the validator, which sees every sentence beside the texts it names.
+4. In one transaction: lock the action row, insert the `story_notes` row, finish the action. A stopped draft waits in the quarantine queue.
+
+Every reader of a story goes through `noteState`, which compares the stored note with the publishers' present texts: the pages show what it allows, and the scheduler plans what it finds missing. `npm run eval:notes` runs `composeNote` as well, so it measures the same steps.
+
 The news panel reads `getNewsOverview`: the first `maxFeaturedStories` stories published within `featuredFreshnessHours`, plus one of seven states (demo, off, waiting, failing, stale, quiet, fresh) that decides what the panel may claim.
 
-Only articles from enabled sources count, and hidden stories are left out. An independent source is worth as much as being twelve hours newer, and every further story led by the same publisher costs half a source. Independent sources are counted when the page is read, so a corrected credit or owner takes effect at once.
+Only articles from enabled sources count, and hidden stories are left out. An independent source is worth as much as being twelve hours newer, a note is worth half a source, and every further story led by the same publisher costs half a source. Independent sources are counted when the page is read, so a corrected credit or owner takes effect at once.
 
 ## Deployment shape (Phase 5)
 

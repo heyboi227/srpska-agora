@@ -10,6 +10,7 @@ import {
   schedulerRuns,
   threads,
 } from "@/lib/db/schema";
+import type { ActionKind } from "@/lib/jobs/types";
 import { dailyMaxFor } from "@/lib/scheduler/pacing";
 import { belgradeDayKey, belgradeParts } from "@/lib/time";
 import {
@@ -355,10 +356,7 @@ export async function buildReport(
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([key, value]) => {
       const [day = "", kind = ""] = key.split("|");
-      const max =
-        kind === "summary"
-          ? config.content.maxSummariesPerDay
-          : dailyMaxFor(kind as "thread" | "reply" | "revision" | "vote", config.content);
+      const max = dailyMaxFor(kind as ActionKind, config.content);
       return { day, kind, ...value, max };
     });
 

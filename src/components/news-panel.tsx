@@ -6,6 +6,7 @@ import type { DemoArticle, NewsOverview } from "@/lib/queries/sources";
 import type { NewsStory } from "@/lib/queries/stories";
 import { formatBelgradeDateTime } from "@/lib/time";
 import { PublishedTime } from "./published-time";
+import { StoryNote } from "./story-note";
 import { Badge } from "./ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 
@@ -65,7 +66,8 @@ export function NewsPanel({
 
 /**
  * The headline of the first article, its publisher and time, and one link to
- * the full text; then the other publishers that write about the same event.
+ * the full text; then the other publishers that write about the same event, and
+ * the forum's own note if there is one.
  */
 function Story({ story, now }: { story: NewsStory; now: Date }) {
   const { lead } = story;
@@ -112,6 +114,11 @@ function Story({ story, now }: { story: NewsStory; now: Date }) {
             </Fragment>
           ))}
         </p>
+      )}
+      {story.note && (
+        <div className="mt-1.5">
+          <StoryNote note={story.note} now={now} />
+        </div>
       )}
     </li>
   );

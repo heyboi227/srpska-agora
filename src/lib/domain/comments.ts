@@ -159,6 +159,7 @@ export async function addComment(
     {
       config: ctx.config,
       validator: ctx.providers.validation,
+      now: ctx.now(),
       transientValidatorErrors: ctx.transientValidatorErrors,
     },
   );

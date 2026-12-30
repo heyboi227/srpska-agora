@@ -196,6 +196,7 @@ describe("mock summary", () => {
           facts,
           memory: [],
         },
+        now: "2026-09-01T08:00:00Z",
         seed: "summary-test",
         maxOutputTokens: 1000,
         maxBodyCharacters: 1500,
@@ -220,7 +221,7 @@ describe("mock summary", () => {
           claimedEvidenceIds: result.evidenceIds,
           seed: "summary-test",
         },
-        { config: STANDARD_PRESET, validator },
+        { config: STANDARD_PRESET, validator, now: new Date("2026-09-01T08:00:00Z") },
       );
       expect(report.codes).toEqual([]);
       expect(report.outcome).toBe("pass");

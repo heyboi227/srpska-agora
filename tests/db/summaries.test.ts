@@ -155,6 +155,7 @@ describe("summarizeThread", () => {
     expect(one?.lastCommentAt).not.toBeNull();
     expect(requests[0]?.purpose).toBe("summary");
     expect(requests[0]?.persona.id).toBe("system-summary");
+    expect(requests[0]?.context.threadBody).toBe(SERBIAN_THREAD.body);
     expect(requests[0]?.context.threadSummary).toBeUndefined();
     expect(requests[0]?.context.recentComments).toHaveLength(EVERY);
     expect(requests[0]?.context.memory).toEqual([]);

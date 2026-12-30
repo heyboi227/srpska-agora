@@ -1,7 +1,16 @@
-import { and, asc, eq, gt, isNotNull, isNull } from "drizzle-orm";
 import type { DbOrTx } from "@/lib/db/client";
-import { articles, sources, stories } from "@/lib/db/schema";
-import { countIndependentSources, type ArticleOrigin } from "@/lib/news/origins";
+import {
+  noteState,
+  type ArticleRecord,
+  type NoteState,
+  type StoryRecord,
+} from "@/lib/news/note-state";
+import { countIndependentSources } from "@/lib/news/origins";
+import { loadStories } from "@/lib/news/story-records";
+
+/** A story's place on the administrator's page, which lists the latest ones. */
+export const storyAnchor = (storyId: string) => `vest-${storyId}`;
+export const storyHref = (storyId: string) => `/admin/vesti#${storyAnchor(storyId)}`;
 
 export interface StoryArticle {
   id: string;
@@ -14,6 +23,15 @@ export interface StoryArticle {
   originCredit: string | null;
 }
 
+/** The forum's own note, as readers see it. */
+export interface StoryNote {
+  points: { text: string; publishers: string[] }[];
+  unclear: string | null;
+  writtenAt: Date;
+  /** A publisher changed a text after the note was written. */
+  textsChanged: boolean;
+}
+
 export interface NewsStory {
   id: string;
   firstPublishedAt: Date;
@@ -24,73 +42,59 @@ export interface NewsStory {
   others: StoryArticle[];
   publishers: number;
   independentSources: number;
+  /** null when there is none to show; `noteState` tells the administrator why. */
+  note: StoryNote | null;
+  noteState: NoteState;
 }
 
-/**
- * Stories first published after `since`, newest first. Only articles from
- * sources that are on count, so a story can lose its lead, or disappear, when a
- * source is switched off.
- */
+/** Stories first published after `since`, newest first, without the publishers' texts. */
 export async function listStories(
   db: DbOrTx,
   { since, hidden }: { since: Date; hidden: boolean },
 ): Promise<NewsStory[]> {
-  const rows = await db
-    .select({
-      storyId: stories.id,
-      firstPublishedAt: stories.firstPublishedAt,
-      hiddenAt: stories.hiddenAt,
-      article: {
-        id: articles.id,
-        title: articles.title,
-        canonicalUrl: articles.canonicalUrl,
-        publishedAt: articles.publishedAt,
-        publishedDateOnly: articles.publishedDateOnly,
-        publisher: sources.publisherName,
-        originCredit: articles.originCredit,
-      },
-      // For counting only: the excerpt must not leave this function.
-      excerpt: articles.excerpt,
-      sourceId: articles.sourceId,
-      ownershipGroup: sources.ownershipGroup,
-    })
-    .from(stories)
-    .innerJoin(articles, eq(articles.storyId, stories.id))
-    .innerJoin(sources, eq(sources.id, articles.sourceId))
-    .where(
-      and(
-        eq(sources.isEnabled, true),
-        gt(stories.firstPublishedAt, since),
-        hidden ? isNotNull(stories.hiddenAt) : isNull(stories.hiddenAt),
-      ),
-    )
-    .orderBy(asc(articles.publishedAt), articles.id);
+  return (await loadStories(db, { since, hidden })).map(toNewsStory);
+}
 
-  const found = new Map<string, NewsStory>();
-  const origins = new Map<string, ArticleOrigin[]>();
-  for (const { storyId, firstPublishedAt, hiddenAt, article, ...facts } of rows) {
-    const story = found.get(storyId);
-    if (story) story.others.push(article);
-    else {
-      found.set(storyId, {
-        id: storyId,
-        firstPublishedAt,
-        hiddenAt,
-        lead: article,
-        others: [],
-        publishers: 0,
-        independentSources: 0,
-      });
-    }
-    const origin = { ...facts, ...article };
-    origins.set(storyId, [...(origins.get(storyId) ?? []), origin]);
-  }
-  for (const story of found.values()) {
-    const all = origins.get(story.id) ?? [];
-    story.publishers = new Set(all.map((origin) => origin.sourceId)).size;
-    story.independentSources = countIndependentSources(all);
-  }
-  return [...found.values()].sort(
-    (a, b) => b.firstPublishedAt.getTime() - a.firstPublishedAt.getTime(),
-  );
+function toStoryArticle(article: ArticleRecord): StoryArticle {
+  const { id, title, canonicalUrl, publishedAt, publishedDateOnly, publisher, originCredit } =
+    article;
+  return {
+    id,
+    title,
+    canonicalUrl,
+    publishedAt,
+    publishedDateOnly,
+    publisher,
+    originCredit,
+  };
+}
+
+function toStoryNote(state: NoteState, articles: readonly ArticleRecord[]): StoryNote | null {
+  if (state.kind !== "shown") return null;
+  const publisherOf = new Map(articles.map(({ id, publisher }) => [id, publisher]));
+  return {
+    points: state.note.points.map(({ text, articleIds }) => ({
+      text,
+      publishers: [...new Set(articleIds.flatMap((id) => publisherOf.get(id) ?? []))],
+    })),
+    unclear: state.note.unclear,
+    writtenAt: state.note.createdAt,
+    textsChanged: state.textsChanged,
+  };
+}
+
+export function toNewsStory(story: StoryRecord): NewsStory {
+  const [lead, ...others] = story.articles;
+  const state = noteState(story);
+  return {
+    id: story.id,
+    firstPublishedAt: story.firstPublishedAt,
+    hiddenAt: story.hiddenAt,
+    lead: toStoryArticle(lead),
+    others: others.map(toStoryArticle),
+    publishers: new Set(story.articles.map(({ sourceId }) => sourceId)).size,
+    independentSources: countIndependentSources(story.articles),
+    note: toStoryNote(state, story.articles),
+    noteState: state,
+  };
 }

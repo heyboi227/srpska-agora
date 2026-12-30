@@ -2,16 +2,24 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { PublishedTime } from "@/components/published-time";
+import { StoryNote } from "@/components/story-note";
 import { Button } from "@/components/ui/button";
 import { getActiveConfig } from "@/lib/config/service";
 import { getDb } from "@/lib/db/client";
-import { describeCoverage } from "@/lib/news/explain";
+import { describeCoverage, explainMissingNote } from "@/lib/news/explain";
+import { writesNotes } from "@/lib/news/notes";
 import { newsNotice } from "@/lib/news/panel";
+import { listActiveCommunities } from "@/lib/queries/communities";
 import { getNewsOverview } from "@/lib/queries/sources";
-import { listStories, type NewsStory, type StoryArticle } from "@/lib/queries/stories";
+import {
+  listStories,
+  storyAnchor,
+  type NewsStory,
+  type StoryArticle,
+} from "@/lib/queries/stories";
 import { formatBelgradeDateTime } from "@/lib/time";
 import { requireAdmin } from "@/server/auth";
-import { setStoryHiddenAction } from "./actions";
+import { setNoteRemovedAction, setStoryHiddenAction } from "./actions";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Vesti", robots: { index: false } };
@@ -26,13 +34,15 @@ export default async function AdminStoriesPage() {
   const config = await getActiveConfig(db);
   const now = new Date();
   const { maxFeaturedStories, featuredFreshnessHours, candidateFreshnessHours } = config.news;
-  const [news, hidden] = await Promise.all([
+  const [news, hidden, communities] = await Promise.all([
     getNewsOverview(db, config, { now, limit: maxFeaturedStories + NEXT_STORIES }),
     listStories(db, {
       since: new Date(now.getTime() - candidateFreshnessHours * HOUR_MS),
       hidden: true,
     }),
+    listActiveCommunities(db),
   ]);
+  const communityNames = new Map(communities.map(({ id, name }) => [id, name]));
   const shown = news.stories.slice(0, maxFeaturedStories);
   const next = news.stories.slice(maxFeaturedStories);
   const notice = newsNotice(news.state, featuredFreshnessHours);
@@ -47,6 +57,11 @@ export default async function AdminStoriesPage() {
           sakrijete. Sa njom ostaju sakrivene i objave koje joj se kasnije pridruže. Šta se
           čita, određuje se na stranici <Link href="/admin/izvori">Izvori</Link>.
         </p>
+        <p className="mt-2 max-w-3xl text-sm text-text-muted">
+          {writesNotes(config)
+            ? `Uz vesti forum piše kratke AI beleške, najviše ${config.content.maxStoryNotesPerDay} dnevno, a ostale vesti čekaju na red. Belešku koja ne valja ovde možete da uklonite; za tu vest se nova onda ne piše.`
+            : "Beleške uz vesti se trenutno ne pišu: za njih forum mora da radi uživo i da čita vesti."}
+        </p>
         {notice && (
           <p
             role="status"
@@ -60,9 +75,10 @@ export default async function AdminStoriesPage() {
       <Section
         id="na-pocetnoj"
         title="Na početnoj strani"
-        note={`Najviše ${maxFeaturedStories}, ne starije od ${featuredFreshnessHours} h. Napred idu vesti koje prenosi više nezavisnih izvora i novije vesti, a svaka sledeća vest istog izdavača ide malo niže.`}
+        note={`Najviše ${maxFeaturedStories}, ne starije od ${featuredFreshnessHours} h. Napred idu vesti koje prenosi više nezavisnih izvora, novije vesti i vesti sa beleškom, a svaka sledeća vest istog izdavača ide malo niže.`}
         empty="Na početnoj strani trenutno nema stvarnih vesti."
         stories={shown}
+        communityNames={communityNames}
         now={now}
       />
       <Section
@@ -75,6 +91,7 @@ export default async function AdminStoriesPage() {
         }
         empty="Nema drugih vesti iz ovog perioda."
         stories={next}
+        communityNames={communityNames}
         now={now}
       />
       <Section
@@ -83,6 +100,7 @@ export default async function AdminStoriesPage() {
         note={`Vesti iz poslednja ${candidateFreshnessHours} h.`}
         empty="Nijedna vest nije sakrivena."
         stories={hidden}
+        communityNames={communityNames}
         now={now}
       />
     </div>
@@ -95,6 +113,7 @@ function Section({
   note,
   empty,
   stories,
+  communityNames,
   now,
 }: {
   id: string;
@@ -102,6 +121,7 @@ function Section({
   note?: string;
   empty: string;
   stories: NewsStory[];
+  communityNames: ReadonlyMap<string, string>;
   now: Date;
 }) {
   return (
@@ -117,7 +137,12 @@ function Section({
       ) : (
         <ul className="flex flex-col gap-2">
           {stories.map((story) => (
-            <StoryEntry key={story.id} story={story} now={now} />
+            <StoryEntry
+              key={story.id}
+              story={story}
+              communityNames={communityNames}
+              now={now}
+            />
           ))}
         </ul>
       )}
@@ -125,11 +150,22 @@ function Section({
   );
 }
 
-function StoryEntry({ story, now }: { story: NewsStory; now: Date }) {
+function StoryEntry({
+  story,
+  communityNames,
+  now,
+}: {
+  story: NewsStory;
+  communityNames: ReadonlyMap<string, string>;
+  now: Date;
+}) {
   const isHidden = story.hiddenAt !== null;
   return (
-    <li className="flex flex-col gap-2 rounded-lg border border-border bg-surface p-4 text-sm sm:flex-row sm:items-start sm:justify-between">
-      <div className="min-w-0">
+    <li
+      id={storyAnchor(story.id)}
+      className="flex scroll-mt-4 flex-col gap-2 rounded-lg border border-border bg-surface p-4 text-sm sm:flex-row sm:items-start sm:justify-between"
+    >
+      <div className="min-w-0 flex-1">
         <p className="font-medium">
           <ArticleLink article={story.lead} />
         </p>
@@ -148,6 +184,7 @@ function StoryEntry({ story, now }: { story: NewsStory; now: Date }) {
             ))}
           </ul>
         )}
+        <NoteEntry story={story} communityNames={communityNames} now={now} />
       </div>
       <form action={setStoryHiddenAction} className="shrink-0">
         <input type="hidden" name="storyId" value={story.id} />
@@ -158,6 +195,53 @@ function StoryEntry({ story, now }: { story: NewsStory; now: Date }) {
         </Button>
       </form>
     </li>
+  );
+}
+
+/** The note as readers see it, or why there is none, and the switch for it. */
+function NoteEntry({
+  story,
+  communityNames,
+  now,
+}: {
+  story: NewsStory;
+  communityNames: ReadonlyMap<string, string>;
+  now: Date;
+}) {
+  const { note, noteState: state } = story;
+  if (state.kind === "missing") return null;
+  return (
+    <div className="mt-3 flex max-w-3xl flex-col items-start gap-2">
+      {note && <StoryNote note={note} now={now} />}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-text-muted">
+        <p>
+          {state.kind === "shown" ? (
+            <>
+              Zajednica: {communityNames.get(state.note.communityId ?? "") ?? "nijedna"}
+              {state.note.isPartyPolitical && " · partijska politika"}
+            </>
+          ) : (
+            explainMissingNote(state)
+          )}
+          {state.kind === "rejected" && (
+            <>
+              {" "}
+              Razlozi: {state.codes.join(", ")}. <Link href="/admin/karantin">Karantin</Link>
+            </>
+          )}
+        </p>
+        {(state.kind === "shown" || state.kind === "removed") && (
+          <form action={setNoteRemovedAction}>
+            <input type="hidden" name="storyId" value={story.id} />
+            <input type="hidden" name="removed" value={String(state.kind === "shown")} />
+            <Button type="submit" size="sm" variant="secondary">
+              {state.kind === "shown" ? "Ukloni belešku" : "Vrati belešku"}
+              <span className="sr-only"> za vest: {story.lead.title}</span>
+            </Button>
+          </form>
+        )}
+      </div>
+    </div>
   );
 }
 

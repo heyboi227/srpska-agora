@@ -77,7 +77,7 @@ export interface EffortSummary {
   callCount: number;
 }
 
-function averages(calls: CallRecord[]): TokenAverages {
+export function averageTokens(calls: CallRecord[]): TokenAverages {
   return {
     calls: calls.length,
     input: mean(calls.map((c) => c.usage.inputTokens)),
@@ -97,7 +97,7 @@ export function summarizeEffort(effort: string, all: EvalSample[]): EffortSummar
     if (s.verdict) verdicts[s.verdict] = (verdicts[s.verdict] ?? 0) + 1;
   }
   const generation = (purpose: EvalPurpose) =>
-    averages(
+    averageTokens(
       samples
         .filter((s) => s.purpose === purpose)
         .flatMap((s) => s.calls.filter((c) => c.purpose !== "validation")),

@@ -34,7 +34,7 @@ const PAUSE_WAIT_HOURS = 0.25;
 /** Same for the outage: it begins at a tick that left jobs in the queue. */
 const OUTAGE_WAIT_HOURS = 0.5;
 const FINAL_DRAIN_MS = 2 * HOUR;
-const MODEL_KINDS = new Set(["thread", "reply", "revision", "summary"]);
+const MODEL_KINDS = new Set(["thread", "reply", "revision", "summary", "note"]);
 
 export interface Progress {
   tick: number;
@@ -260,6 +260,7 @@ export async function runSimulation(
           {
             mode: "mock",
             generation: faults.wrap(baseProviders.generation),
+            notes: baseProviders.notes,
             validation: baseProviders.validation,
             search: baseProviders.search,
           },
