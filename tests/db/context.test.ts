@@ -135,10 +135,21 @@ function replyParams(s: Setup, parentCommentId: string | null) {
     communityId: s.thread.communityId,
     threadId: s.thread.id,
     parentCommentId,
+    takesSides: true,
   };
 }
 
 describe("assembleGenerationContext", () => {
+  it("tells the writer its convictions only while the personas take sides", async () => {
+    const s = await setup();
+    const politicsWhen = async (takesSides: boolean) => {
+      const params = { ...replyParams(s, null), takesSides };
+      return (await assembleGenerationContext(s.db, params, s.ctx.now())).persona.politics;
+    };
+    expect(await politicsWhen(true)).toMatch(/^Autonomaškinja: /);
+    expect(await politicsWhen(false)).toBeUndefined();
+  });
+
   it("gives a reply the thread's opening post, whitespace-folded and capped at 1,000 characters", async () => {
     const s = await setup();
     const long = `Početni post o ajvaru.${String.fromCharCode(10)}${"x".repeat(1500)}`;
@@ -167,6 +178,7 @@ describe("assembleGenerationContext", () => {
         targetType: "thread",
         targetId: s.thread.id,
         revisionReason: "Dopuna.",
+        takesSides: true,
       },
       s.ctx.now(),
     );
@@ -254,8 +266,12 @@ describe("assembleGenerationContext", () => {
       { targetType: "comment", targetId: good.id, articleId: onThread.id, claimExcerpt: "y" },
     ]);
     const out = await assembleGenerationContext(s.db, replyParams(s, null), s.ctx.now());
-    expect(out.context.facts?.map((f) => f.id)).toEqual([onComment.id, onThread.id]);
-    expect(out.offeredFactIds).toEqual([onComment.id, onThread.id]);
+    // The model gets short names, and the map leads back to the articles.
+    expect(out.context.facts?.map((f) => f.id)).toEqual(["S1", "S2"]);
+    expect([...out.factNames]).toEqual([
+      ["S1", onComment.id],
+      ["S2", onThread.id],
+    ]);
     expect(out.context.facts?.[0]?.publisher).toBe("Izvor Info");
     expect(out.context.facts?.every((f) => f.summary.length <= 400)).toBe(true);
   });
@@ -269,13 +285,14 @@ describe("assembleGenerationContext", () => {
         personaId: s.fx.personaAId,
         communityId: s.thread.communityId,
         topicHint: "Zimnica",
+        takesSides: true,
       },
       s.ctx.now(),
     );
     expect(out.context.topicHint).toBe("Zimnica");
     expect(out.context.threadTitle).toBeUndefined();
     expect(out.context.facts).toBeUndefined();
-    expect(out.offeredFactIds).toEqual([]);
+    expect(out.factNames.size).toBe(0);
   });
 
   it("selects memory: not expired, same thread first, at most 8 entries and 800 characters", async () => {
@@ -372,7 +389,7 @@ describe("assembleGenerationContext", () => {
     );
     expect(out.stats.totalChars).toBeLessThanOrEqual(6000);
     expect(out.stats.trimmed.length).toBeGreaterThan(0);
-    expect(out.offeredFactIds.length).toBeLessThanOrEqual(4);
+    expect(out.factNames.size).toBeLessThanOrEqual(4);
     expect(out.context.parentChain).toHaveLength(4);
     expect(out.context.parentChain?.every((t) => t.body.length <= 500)).toBe(true);
     expect(out.context.threadSummary?.length ?? 0).toBeLessThanOrEqual(1200);
@@ -389,6 +406,7 @@ describe("assembleGenerationContext", () => {
         targetType: "thread",
         targetId: s.thread.id,
         revisionReason: "Preciznija formulacija",
+        takesSides: true,
       },
       s.ctx.now(),
     );

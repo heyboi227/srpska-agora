@@ -37,6 +37,7 @@ export function ModerationControls({
         name="explanation"
         required
         minLength={10}
+        defaultValue={state.explanation}
         placeholder="Obrazloženje na srpskom (javno)"
         className="h-8 min-w-56 flex-1 rounded-md border border-border bg-bg px-2 text-xs text-text"
       />

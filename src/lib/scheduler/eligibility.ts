@@ -1,5 +1,7 @@
 import type { AgoraConfig } from "@/lib/config/schema";
 import type { ActionKind } from "@/lib/jobs/types";
+import { hasRoomForPartyPolitics } from "@/lib/news/party-politics";
+import type { StoryTopic } from "./news";
 import { dailyMaxFor } from "./pacing";
 import {
   usageOf,
@@ -8,7 +10,7 @@ import {
   type SnapshotComment,
   type SnapshotThread,
 } from "./snapshot";
-import { MAX_FAILED_NOTES_PER_DAY, MAX_REVISION_NUMBER } from "./weights";
+import { MAX_FAILURES_PER_STORY, MAX_REVISION_NUMBER } from "./weights";
 
 /** Why a candidate was removed. Tests assert these codes. */
 export type IneligibleReason =
@@ -35,6 +37,11 @@ export type IneligibleReason =
   | "summary_in_flight"
   | "note_in_flight"
   | "note_failed_today"
+  | "story_closed"
+  | "thread_in_flight"
+  | "thread_failed_today"
+  | "news_share"
+  | "party_politics_limit"
   | "stage_zero";
 
 /** True when `hour` lies in [from, to), wrapping past midnight when from > to; from === to means all day. */
@@ -136,6 +143,7 @@ export function replyReason(
   target: ReplyTarget,
 ): IneligibleReason | null {
   const { thread } = target;
+  if (thread.story === "closed") return "story_closed";
   if (!persona.affinity.has(thread.communityId)) return "not_member";
   const targetId = target.type === "thread" ? thread.id : target.comment.id;
   if (snap.queuedReplyTargets.has(targetId)) return "reply_in_flight";
@@ -176,11 +184,31 @@ export function threadReason(
   return null;
 }
 
+/** Limits on a thread about a story, whoever would open it. */
+export function storyTopicReason(
+  snap: SchedulerSnapshot,
+  config: AgoraConfig,
+  { storyId, communityId, isPartyPolitical }: StoryTopic,
+): IneligibleReason | null {
+  if (snap.queuedThreadStories.has(storyId)) return "thread_in_flight";
+  if (hasFailedToday(snap, "thread", storyId)) return "thread_failed_today";
+  // The personas' own topics keep their half of the day's threads.
+  if (snap.newsThreadsToday * 2 > snap.usedToday.thread) return "news_share";
+  if (
+    isPartyPolitical &&
+    !hasRoomForPartyPolitics(config, snap.recentThreads.get(communityId))
+  ) {
+    return "party_politics_limit";
+  }
+  return null;
+}
+
 export function revisionReason(
   snap: SchedulerSnapshot,
   persona: PersonaInfo,
   comment: SnapshotComment,
 ): IneligibleReason | null {
+  if (snap.threadsById.get(comment.threadId)?.story === "closed") return "story_closed";
   if (comment.authorPersonaId !== persona.id) return "not_author";
   if (comment.revision >= MAX_REVISION_NUMBER) return "revision_limit";
   if (snap.queuedRevisionTargets.has(comment.id)) return "revision_in_flight";
@@ -204,11 +232,14 @@ export function summaryReason(
   snap: SchedulerSnapshot,
   thread: SnapshotThread,
 ): IneligibleReason | null {
+  if (thread.story === "closed") return "story_closed";
   return snap.queuedSummaryThreads.has(thread.id) ? "summary_in_flight" : null;
 }
 
 export function noteReason(snap: SchedulerSnapshot, storyId: string): IneligibleReason | null {
   if (snap.queuedNoteStories.has(storyId)) return "note_in_flight";
-  const failures = snap.failedNotesToday.get(storyId) ?? 0;
-  return failures >= MAX_FAILED_NOTES_PER_DAY ? "note_failed_today" : null;
+  return hasFailedToday(snap, "note", storyId) ? "note_failed_today" : null;
 }
+
+const hasFailedToday = (snap: SchedulerSnapshot, kind: ActionKind, storyId: string) =>
+  (snap.failuresToday.get(`${kind}:${storyId}`) ?? 0) >= MAX_FAILURES_PER_STORY;

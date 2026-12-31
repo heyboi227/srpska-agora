@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ThreadListItem } from "@/lib/queries/threads";
 import { formatBelgradeDateTime, formatRelative } from "@/lib/time";
 import { pluralSr } from "@/lib/utils";
+import { LaterNewsBadge } from "./later-news-badge";
 import { PersonaBadge } from "./persona-badge";
 import { Badge } from "./ui/badge";
 import { VoteBadge } from "./vote-badge";
@@ -35,6 +36,7 @@ export function ThreadCard({
         </time>
         {thread.isPinned && <Badge variant="accent">Zakačeno</Badge>}
         {thread.featuredRank !== null && <Badge variant="accent">U fokusu</Badge>}
+        {thread.hasLaterNews && <LaterNewsBadge />}
         {thread.revision > 1 && (
           <Badge title="Autor je menjao tekst; istorija je na stranici teme.">Izmenjeno</Badge>
         )}

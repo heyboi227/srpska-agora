@@ -28,10 +28,18 @@ export const generationJsonSchema = {
     title: { type: ["string", "null"] },
     body: { type: "string" },
     script: { type: "string", enum: ["Latin", "Cyrillic"] },
-    evidenceIds: { type: "array", items: { type: "string" } },
+    citations: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { source: { type: "string" }, sentence: { type: "string" } },
+        required: ["source", "sentence"],
+        additionalProperties: false,
+      },
+    },
     memoryNote: { type: ["string", "null"] },
   },
-  required: ["title", "body", "script", "evidenceIds", "memoryNote"],
+  required: ["title", "body", "script", "citations", "memoryNote"],
   additionalProperties: false,
 } as const;
 
@@ -90,7 +98,7 @@ export const generationOutputSchema = z.object({
   title: z.string().nullable(),
   body: z.string(),
   script: z.enum(["Latin", "Cyrillic"]),
-  evidenceIds: z.array(z.string()),
+  citations: z.array(z.object({ source: z.string(), sentence: z.string() })),
   memoryNote: z.string().nullable(),
 });
 

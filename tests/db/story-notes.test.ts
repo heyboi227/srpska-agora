@@ -18,19 +18,18 @@ import { listStories } from "@/lib/queries/stories";
 import { SYSTEM_ACTOR } from "@/lib/domain/actors";
 import { createCommunity } from "@/lib/domain/communities";
 import { testDb } from "./helpers";
-import { jobHarness, jobsConfig, type JobHarness } from "./jobs-fixture";
-import { addArticle, addSource, addStory, changeArticle, switchSource } from "./news-fixture";
+import { jobHarness, type JobHarness } from "./jobs-fixture";
+import {
+  addArticle,
+  addSource,
+  addStory,
+  changeArticle,
+  newsConfig,
+  switchSource,
+} from "./news-fixture";
 
 const db = testDb();
 const HOUR = 3_600_000;
-
-const newsConfig = (over: (config: AgoraConfig) => void = () => {}) =>
-  jobsConfig((config) => {
-    // Live rules with the mock's texts: only then does the forum write notes.
-    config.runtime.mode = "live";
-    config.news.readFeeds = true;
-    over(config);
-  });
 
 let h: JobHarness;
 beforeEach(async () => {

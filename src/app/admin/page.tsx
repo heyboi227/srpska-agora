@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { PoliticsSwitch } from "@/components/admin/politics-switch";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -17,13 +18,15 @@ import {
 import { formatMicrosUsd } from "@/lib/queries/costs";
 import { getSchedulerSummary, RUN_STATE_LABELS } from "@/lib/queries/scheduler";
 import { getReadingStatus } from "@/lib/queries/sources";
-import { storyHref } from "@/lib/queries/stories";
+import { hasSensitiveThread, listStories, storyHref } from "@/lib/queries/stories";
 import { formatBelgradeDateTime, formatRelative } from "@/lib/time";
 import { requireAdmin } from "@/server/auth";
 import { applyPresetAction, setPauseAction } from "./actions";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Administracija", robots: { index: false } };
+
+const DAY_MS = 86_400_000;
 
 const STATUS_VARIANT: Record<string, "ok" | "warn" | "danger" | "default"> = {
   published: "ok",
@@ -37,18 +40,25 @@ const STATUS_VARIANT: Record<string, "ok" | "warn" | "danger" | "default"> = {
 export default async function AdminDashboard() {
   await requireAdmin();
   const db = getDb();
+  const now = new Date();
   const [config, revision, counts, actions, heartbeats, schedulerSummary] = await Promise.all([
     getActiveConfig(db),
     getActiveConfigRevision(db),
     getDashboardCounts(db),
     listRecentActions(db, 25),
     listWorkerHeartbeats(db),
-    getSchedulerSummary(db, new Date()),
+    getSchedulerSummary(db, now),
   ]);
-  const [budget, reading] = await Promise.all([
+  const [budget, reading, discussed] = await Promise.all([
     getBudgetStatus(db, config, systemClock),
     getReadingStatus(db, config),
+    listStories(db, {
+      since: new Date(now.getTime() - config.news.retentionDays * DAY_MS),
+      hidden: false,
+      discussed: true,
+    }),
   ]);
+  const sensitive = discussed.filter(hasSensitiveThread);
   const providers = describeProviders(
     createProviders(config.runtime.mode, { openaiApiKey: getEnv().OPENAI_API_KEY }),
   );
@@ -74,6 +84,10 @@ export default async function AdminDashboard() {
               </Badge>
               <Badge>režim: {config.runtime.mode}</Badge>
               <Badge>preset: {config.preset}</Badge>
+              <Badge>
+                politički stavovi:{" "}
+                {config.personas.takePoliticalSides ? "uključeni" : "isključeni"}
+              </Badge>
               <Badge>revizija {revision?.revision ?? "—"}</Badge>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -124,6 +138,7 @@ export default async function AdminDashboard() {
                 </form>
               ))}
             </div>
+            <PoliticsSwitch takesSides={config.personas.takePoliticalSides} />
             <p className="text-xs text-text-muted">
               Pauza zaustavlja nove akcije sagovornika, uključujući već zakazane. Moderacija
               radi i tokom pauze.
@@ -253,6 +268,18 @@ export default async function AdminDashboard() {
               Uključenih izvora: {reading.enabledSources}. Poslednje uspešno čitanje:{" "}
               {reading.lastSuccessAt ? formatBelgradeDateTime(reading.lastSuccessAt) : "nikad"}.
             </p>
+            {sensitive.length > 0 && (
+              <div className="rounded-md border border-warn/50 px-3 py-2">
+                <p>Vest je postala osetljiva, a tema o njoj je još vidljiva:</p>
+                <ul>
+                  {sensitive.map(({ id, lead }) => (
+                    <li key={id}>
+                      <Link href={storyHref(id)}>{lead.title}</Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <p className="flex gap-3">
               <Link href="/admin/vesti">Pregled vesti</Link>
               <Link href="/admin/izvori">Izvori</Link>
@@ -354,8 +381,8 @@ export default async function AdminDashboard() {
                       </Link>
                     ) : action.status === "quarantined" ? (
                       <Link href="/admin/karantin">karantin</Link>
-                    ) : action.actionType === "write_note" && action.targetId ? (
-                      <Link href={storyHref(action.targetId)}>vest</Link>
+                    ) : action.storyId ? (
+                      <Link href={storyHref(action.storyId)}>vest</Link>
                     ) : (
                       "—"
                     )}

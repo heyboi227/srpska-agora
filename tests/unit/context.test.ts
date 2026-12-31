@@ -202,7 +202,7 @@ describe("mock summary", () => {
         maxBodyCharacters: 1500,
       });
       expect(result.script).toBe(script);
-      expect(result.evidenceIds).toEqual([facts[0]!.id]);
+      expect(result.citations.map(({ source }) => source)).toEqual([facts[0]!.id]);
       expect(result.body).not.toContain("Izvori: u ovoj");
       // One script only, even when a participant name is in the other.
       expect(/[Ѐ-ӿ]/.test(result.body)).toBe(script === "Cyrillic");
@@ -218,7 +218,7 @@ describe("mock summary", () => {
             threadTitle: "Kako čuvate ajvar preko zime u Srbiji?",
           },
           evidence: facts,
-          claimedEvidenceIds: result.evidenceIds,
+          claimedEvidenceIds: result.citations.map(({ source }) => source),
           seed: "summary-test",
         },
         { config: STANDARD_PRESET, validator, now: new Date("2026-09-01T08:00:00Z") },

@@ -31,6 +31,7 @@ const shared = {
     maxContentActionsPerPersonaPerDay: 12,
     minimumReplyCooldownMinutes: 10,
     maxConsecutivePairReplies: 4,
+    takePoliticalSides: true,
   },
   scheduler: DEFAULT_SCHEDULER_CONFIG,
   storage: {
@@ -130,7 +131,8 @@ export function getPreset(name: PresetName): AgoraConfig {
 
 /**
  * A preset changes limits and budgets. The administrator's switches stay as
- * they are: the runtime mode, both pauses and the reading of news.
+ * they are: the runtime mode, both pauses, the reading of news and whether the
+ * personas take sides in politics.
  */
 export function switchToPreset(current: AgoraConfig, name: PresetName): AgoraConfig {
   const next = getPreset(name);
@@ -138,5 +140,6 @@ export function switchToPreset(current: AgoraConfig, name: PresetName): AgoraCon
   next.runtime.pauseAllActions = current.runtime.pauseAllActions;
   next.runtime.pausePaidActions = current.runtime.pausePaidActions;
   next.news.readFeeds = current.news.readFeeds;
+  next.personas.takePoliticalSides = current.personas.takePoliticalSides;
   return next;
 }

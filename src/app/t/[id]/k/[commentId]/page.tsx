@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { CommentTree } from "@/components/comment-tree";
 import { getDb } from "@/lib/db/client";
 import { loadCommentSubtree } from "@/lib/queries/comments";
@@ -18,6 +18,8 @@ export default async function CommentSubtreePage(props: Props) {
   const db = getDb();
   const thread = await getThreadDetail(db, id);
   if (!thread || thread.status === "quarantined") notFound();
+  // The thread's page says why it is gone; its comments are gone with it.
+  if (thread.status === "hidden") redirect(`/t/${thread.id}`);
   const subtree = await loadCommentSubtree(db, thread.id, commentId);
   if (!subtree) notFound();
   const isAdmin = await isAdminViewer();

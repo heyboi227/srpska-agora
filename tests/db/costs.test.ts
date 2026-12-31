@@ -401,7 +401,7 @@ describe("metered providers", () => {
     await metered.generation.generate(GEN_REQUEST);
     await metered.generation.generate({
       ...GEN_REQUEST,
-      repair: { previousBody: "x", codes: ["empty_body"] },
+      repair: { previousBody: "x", problems: [{ code: "empty_body" }] },
     });
     await metered.search.search({ query: "ajvar", maxResults: 2, seed: "s" });
     const rows = await db.select().from(providerRequests);

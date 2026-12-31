@@ -28,7 +28,7 @@ export function ThreadSummary({ summary }: { summary: ThreadSummaryView }) {
         </time>
       </p>
       <ForumText text={summary.body} className="mt-3" />
-      <CitationList citations={summary.sources} />
+      <CitationList sources={summary.sources} />
     </section>
   );
 }

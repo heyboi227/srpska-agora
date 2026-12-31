@@ -15,15 +15,14 @@ import {
   setSourceEnabled,
 } from "@/lib/news/switches";
 import { formatBelgradeDate, formatBelgradeDateTime } from "@/lib/time";
+import { isUuid } from "@/lib/uuid";
 import { requireAdmin } from "@/server/auth";
 
 /** Actions of the sources page. As everywhere in the admin area, each one checks the session. */
 
-const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-
 function sourceIdOf(formData: FormData): string | null {
   const id = String(formData.get("sourceId"));
-  return UUID.test(id) ? id : null;
+  return isUuid(id) ? id : null;
 }
 
 function refreshNews(): void {

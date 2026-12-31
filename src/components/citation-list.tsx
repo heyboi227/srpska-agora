@@ -1,24 +1,16 @@
+import type { CitedSource } from "@/lib/queries/citations";
 import { formatBelgradeDate } from "@/lib/time";
 import { Badge } from "./ui/badge";
 
-export interface CitationView {
-  claimExcerpt: string;
-  title: string;
-  canonicalUrl: string;
-  publisher: string;
-  isFixture: boolean;
-  publishedAt?: Date;
-}
-
-/** Sources cited by a contribution: publisher, title, link, and the claim they support. */
+/** The sources of a contribution, each with the sentences that it supports. */
 export function CitationList({
-  citations,
+  sources,
   compact = false,
 }: {
-  citations: CitationView[];
+  sources: CitedSource[];
   compact?: boolean;
 }) {
-  if (citations.length === 0) return null;
+  if (sources.length === 0) return null;
   return (
     <section
       aria-label="Izvori"
@@ -30,21 +22,21 @@ export function CitationList({
     >
       {!compact && <h4 className="mb-2 font-semibold">Izvori</h4>}
       <ol className="flex flex-col gap-1.5">
-        {citations.map((cite, index) => (
+        {sources.map((source) => (
           <li
-            key={`${cite.canonicalUrl}-${index}`}
-            className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5"
+            key={source.id}
+            className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 break-words"
           >
-            <span className="font-medium">{cite.publisher}</span>
-            {cite.isFixture && <Badge variant="warn">fikstura</Badge>}
-            <a href={cite.canonicalUrl} rel="noopener noreferrer nofollow" target="_blank">
-              {cite.title}
+            <span className="font-medium">{source.publisher}</span>
+            {source.isFixture && <Badge variant="warn">fikstura</Badge>}
+            <a href={source.canonicalUrl} rel="noopener noreferrer nofollow" target="_blank">
+              {source.title}
             </a>
-            {cite.publishedAt && (
-              <span className="text-text-muted">({formatBelgradeDate(cite.publishedAt)})</span>
-            )}
-            {cite.claimExcerpt && (
-              <span className="w-full text-text-muted">Podržava: „{cite.claimExcerpt}“</span>
+            <span className="text-text-muted">({formatBelgradeDate(source.publishedAt)})</span>
+            {source.sentences.length > 0 && (
+              <span className="w-full text-text-muted">
+                Podržava: {source.sentences.map((sentence) => `„${sentence}“`).join(" ")}
+              </span>
             )}
           </li>
         ))}

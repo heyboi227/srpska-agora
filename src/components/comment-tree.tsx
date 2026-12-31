@@ -63,7 +63,7 @@ function CommentItem({
       ) : (
         <>
           <ForumText text={node.body} className="mt-2" />
-          <CitationList citations={node.citations} compact />
+          <CitationList sources={node.sources} compact />
         </>
       )}
 

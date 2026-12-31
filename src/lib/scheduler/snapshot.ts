@@ -12,15 +12,12 @@ import {
 } from "@/lib/db/schema";
 import type { PersonaLimits } from "@/lib/db/schema/personas";
 import type { ActionKind } from "@/lib/jobs/types";
-import { needsNote } from "@/lib/news/note-state";
-import { HEADLINE_ONLY, writesNotes } from "@/lib/news/notes";
-import { rankStories } from "@/lib/news/ranking";
-import { loadStories } from "@/lib/news/story-records";
+import { HEADLINE_ONLY } from "@/lib/news/notes";
 import type { Intent } from "@/lib/providers/types";
-import { toNewsStory } from "@/lib/queries/stories";
 import { belgradeDayStart, belgradeHour } from "@/lib/time";
+import { loadNews, type NewsSnapshot } from "./news";
 import { emptyCounts, type SlotCounts } from "./pacing";
-import { SNAPSHOT_LIMITS } from "./weights";
+import { MAX_REPLIES_WITH_NEWS, SNAPSHOT_LIMITS } from "./weights";
 
 const HOUR_MS = 3_600_000;
 const COUNTED_OUTCOMES = new Set(["queued", "published", "quarantined"]);
@@ -55,6 +52,11 @@ export interface SnapshotThread {
   hasFreshEvidence: boolean;
   commentsLast24h: number;
   summaryCovers: number;
+  /**
+   * The news behind the thread. It is closed while the forum may not discuss it,
+   * and has moved on when something is known that nobody there has mentioned.
+   */
+  story: "none" | "closed" | "open" | "moved_on";
 }
 
 export interface SnapshotComment {
@@ -72,21 +74,13 @@ export interface SnapshotComment {
   intent: Intent | null;
 }
 
-/** A story that waits for a note. */
-export interface SnapshotStory {
-  id: string;
-  firstPublishedAt: Date;
-  independentSources: number;
-  isOnHomePage: boolean;
-}
-
 export interface SnapshotCommunity {
   id: string;
   isActive: boolean;
   newestThreadAt: Date | null;
 }
 
-export interface SchedulerSnapshot {
+export interface SchedulerSnapshot extends NewsSnapshot {
   now: Date;
   hour: number;
   dayStart: Date;
@@ -97,8 +91,6 @@ export interface SchedulerSnapshot {
   threadsById: Map<string, SnapshotThread>;
   comments: SnapshotComment[];
   commentsById: Map<string, SnapshotComment>;
-  /** In the order of the news panel; empty while the forum writes no notes. */
-  storiesWithoutNote: SnapshotStory[];
   /** Scheduler decisions counted toward the Belgrade day's maxima. */
   usedToday: SlotCounts;
   /** Everything planned in the last 60 minutes, whatever its outcome. */
@@ -119,7 +111,11 @@ export interface SchedulerSnapshot {
   queuedRevisionTargets: Set<string>;
   queuedSummaryThreads: Set<string>;
   queuedNoteStories: Set<string>;
-  failedNotesToday: Map<string, number>;
+  queuedThreadStories: Set<string>;
+  /** `${kind}:${storyId}` -> notes and threads about the story that came to nothing. */
+  failuresToday: Map<string, number>;
+  /** The part of `usedToday.thread` that is about news. */
+  newsThreadsToday: number;
   sizes: Record<string, number>;
 }
 
@@ -152,30 +148,9 @@ interface DecisionRow {
   createdAt: Date;
 }
 
-/** Stories fresh enough for the news panel that need a note, best first. */
-async function loadStoriesWithoutNote(
-  db: DbOrTx,
-  config: AgoraConfig,
-  now: Date,
-): Promise<SnapshotStory[]> {
-  if (!writesNotes(config)) return [];
-  const { featuredFreshnessHours, maxFeaturedStories } = config.news;
-  const since = new Date(now.getTime() - featuredFreshnessHours * HOUR_MS);
-  const records = await loadStories(db, { since, hidden: false });
-  const waiting = new Set(records.filter(needsNote).map(({ id }) => id));
-  return rankStories(records.map(toNewsStory), { now, limit: records.length })
-    .map(({ id, firstPublishedAt, independentSources }, place) => ({
-      id,
-      firstPublishedAt,
-      independentSources,
-      isOnHomePage: place < maxFeaturedStories,
-    }))
-    .filter(({ id }) => waiting.has(id));
-}
-
 /**
- * Loads everything one tick needs in a fixed, small number of queries: ten, two
- * more while the forum writes notes about news, and the budget status.
+ * Loads everything one tick needs in a fixed, small number of queries: ten, at
+ * most four more while the forum writes about news, and the budget status.
  */
 export async function loadSnapshot(
   db: DbOrTx,
@@ -257,6 +232,7 @@ export async function loadSnapshot(
       id: threads.id,
       communityId: threads.communityId,
       title: threads.title,
+      storyId: threads.storyId,
       authorPersonaId: threads.authorPersonaId,
       commentCount: threads.commentCount,
       createdAt: threads.createdAt,
@@ -361,6 +337,9 @@ export async function loadSnapshot(
         from communities c left join threads t on t.community_id = c.id group by c.id, c.is_active`,
   );
 
+  // 11-14. The news, and which threads have fallen behind it.
+  const { openDiscussions, ...news } = await loadNews(db, config, { threads: threadRows, now });
+
   // ---- Assemble. ----
   const snap: SchedulerSnapshot = {
     now,
@@ -373,7 +352,7 @@ export async function loadSnapshot(
     threadsById: new Map(),
     comments: [],
     commentsById: new Map(),
-    storiesWithoutNote: await loadStoriesWithoutNote(db, config, now),
+    ...news,
     usedToday: emptyCounts(),
     plannedLastHour: emptyCounts(),
     usage: new Map(),
@@ -387,7 +366,9 @@ export async function loadSnapshot(
     queuedRevisionTargets: new Set(),
     queuedSummaryThreads: new Set(),
     queuedNoteStories: new Set(),
-    failedNotesToday: new Map(),
+    queuedThreadStories: new Set(),
+    failuresToday: new Map(),
+    newsThreadsToday: 0,
     sizes: {},
   };
 
@@ -412,6 +393,20 @@ export async function loadSnapshot(
     last24hByThread.set(row.threadId, (last24hByThread.get(row.threadId) ?? 0) + row.last24h);
   }
 
+  const storyStateOf = (threadId: string): SnapshotThread["story"] => {
+    const discussion = openDiscussions.get(threadId);
+    if (!discussion) return "closed";
+    const { newsSince } = discussion;
+    if (!newsSince) return "open";
+    const attempts = decisionRows.filter(
+      (d) =>
+        d.kind === "reply" &&
+        d.targetId === threadId &&
+        d.outcome !== "skipped" &&
+        d.createdAt >= newsSince,
+    );
+    return attempts.length < MAX_REPLIES_WITH_NEWS ? "moved_on" : "open";
+  };
   for (const t of threadRows) {
     const thread: SnapshotThread = {
       id: t.id,
@@ -427,6 +422,7 @@ export async function loadSnapshot(
       hasFreshEvidence: Boolean(t.hasFreshEvidence),
       commentsLast24h: last24hByThread.get(t.id) ?? 0,
       summaryCovers: Number(t.summaryCovers ?? 0),
+      story: t.storyId ? storyStateOf(t.id) : "none",
     };
     snap.threads.push(thread);
     snap.threadsById.set(thread.id, thread);
@@ -465,6 +461,7 @@ export async function loadSnapshot(
     const counted = COUNTED_OUTCOMES.has(d.outcome) || d.outcomeCode === HEADLINE_ONLY;
     if (counted && d.createdAt >= dayStart) {
       snap.usedToday[d.kind] += 1;
+      if (d.kind === "thread" && d.targetId) snap.newsThreadsToday += 1;
       if (d.personaId) {
         const u = usageOf(snap, d.personaId);
         if (d.kind === "vote") u.votesToday += 1;
@@ -498,9 +495,13 @@ export async function loadSnapshot(
       if (d.kind === "vote" && d.personaId)
         snap.votedTargets.add(`${d.personaId}:${d.targetId}`);
       if (d.kind === "note") snap.queuedNoteStories.add(d.targetId);
+      if (d.kind === "thread") snap.queuedThreadStories.add(d.targetId);
     }
-    if (d.kind === "note" && d.outcome === "failed" && d.targetId && d.createdAt >= dayStart) {
-      bump(snap.failedNotesToday, d.targetId);
+    // A note that was stopped is not tried again on the same texts; a thread may be.
+    const isFailure =
+      d.outcome === "failed" || (d.kind === "thread" && d.outcome === "quarantined");
+    if (isFailure && d.targetId && d.createdAt >= dayStart) {
+      bump(snap.failuresToday, `${d.kind}:${d.targetId}`);
     }
     if (d.outcome === "queued" && d.notAfter > now && d.kind === "summary" && d.threadId) {
       snap.queuedSummaryThreads.add(d.threadId);
@@ -514,6 +515,7 @@ export async function loadSnapshot(
     decisions: decisionRows.length,
     votes: voteRows.length,
     storiesWithoutNote: snap.storiesWithoutNote.length,
+    storyTopics: snap.storyTopics.length,
   };
   return snap;
 }
@@ -546,6 +548,10 @@ export function applyPick(snap: SchedulerSnapshot, pick: PickEffect): void {
     case "thread": {
       const community = communityId ? snap.communities.get(communityId) : undefined;
       if (community) community.newestThreadAt = snap.now;
+      if (targetId) {
+        snap.queuedThreadStories.add(targetId);
+        snap.newsThreadsToday += 1;
+      }
       break;
     }
     case "reply": {

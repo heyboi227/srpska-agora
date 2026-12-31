@@ -1,9 +1,11 @@
 import type { AgoraConfig } from "@/lib/config/schema";
 import { BudgetRefusedError } from "@/lib/costs/gateway";
 import { NOTE_LIMITS } from "@/lib/news/notes";
+import { checkPost, type NewsThread } from "@/lib/news/post-checks";
 import {
   ProviderCallError,
   ProviderNotConfiguredError,
+  type DraftProblem,
   type EvidencedClaim,
   type FactItem,
   type GateKind,
@@ -45,10 +47,14 @@ export interface GateInput {
   };
   evidence?: FactItem[];
   claimedEvidenceIds?: string[];
-  /** The body passage by passage, where the text names evidence for each. */
+  /** Passages of the body that name evidence for themselves: a post's citations, a note's sentences. */
   claims?: EvidencedClaim[];
+  /** Set for posts about a news story, whose facts are then all in `evidence`. */
+  news?: NewsThread;
   /** New threads only: existing threads on the same topic, found by the caller. */
   similarThreads?: { id: string; title: string }[];
+  /** New threads only: this one is about party politics, which has had its share. */
+  exceedsPartyPolitics?: boolean;
   /** Stable key so validator calls are reproducible and retries identical. */
   seed: string;
 }
@@ -56,6 +62,7 @@ export interface GateInput {
 export interface GateReport {
   outcome: GateOutcome;
   codes: string[];
+  problems: DraftProblem[];
   /** Script the text will be stored under; null when it could not be determined. */
   script: "Latin" | "Cyrillic" | null;
   language: LanguageAssessment;
@@ -92,7 +99,15 @@ export function isTransientValidatorError(error: unknown): boolean {
 }
 
 const TITLE_KINDS = new Set<GateKind>(["thread", "revision_thread"]);
+const POST_KINDS = new Set<GateKind>([
+  "thread",
+  "comment",
+  "revision_thread",
+  "revision_comment",
+]);
 const TOPICAL_KINDS = new Set<GateKind>(["thread", "revision_thread", "summary"]);
+/** What speaks for one persona. Everything else is the forum's own voice, which has no side. */
+const PERSONA_KINDS = new Set<GateKind>([...POST_KINDS, "persona_profile"]);
 
 function bodyLimit(kind: GateKind, config: AgoraConfig): number {
   switch (kind) {
@@ -115,15 +130,32 @@ function bodyLimit(kind: GateKind, config: AgoraConfig): number {
 
 export interface FreeChecks {
   codes: string[];
-  /** Codes that block publication on their own (everything except soft codes). */
-  blocking: string[];
+  /** What blocks publication, with the words at fault where a check can name them. */
+  problems: DraftProblem[];
   script: "Latin" | "Cyrillic" | null;
   language: LanguageAssessment;
   topical: TopicalCheck;
   limits: { maxTitle: number | null; maxBody: number };
 }
 
-/** Steps 1 to 6: every check that costs nothing and needs no provider. */
+/** What a post says against what it cites; for a summary, which cites as a whole, less of it. */
+function checkFacts(input: GateInput): DraftProblem[] {
+  const { kind, title, body, claims = [], evidence = [], news } = input;
+  if (POST_KINDS.has(kind)) {
+    return checkPost(
+      { title: TITLE_KINDS.has(kind) ? title : undefined, body, claims },
+      evidence,
+      news,
+    );
+  }
+  if (kind !== "summary" || !news) return [];
+  const isCited = (input.claimedEvidenceIds ?? []).length > 0;
+  return checkPost({ body, claims: [] }, evidence, news).filter(
+    ({ code }) => !(isCited && code === "person_without_source"),
+  );
+}
+
+/** Steps 1 to 8: every check that costs nothing and needs no provider. */
 export function runFreeChecks(input: GateInput, config: AgoraConfig): FreeChecks {
   const codes: string[] = [];
   const title = input.title?.trim() ?? "";
@@ -184,13 +216,25 @@ export function runFreeChecks(input: GateInput, config: AgoraConfig): FreeChecks
   const claimed = input.claimedEvidenceIds ?? [];
   if (claimed.some((id) => !offered.has(id))) codes.push("invented_citation");
 
-  // 6. A new thread must not repeat a recent one.
+  // 6. What a post says must stand in what it cites.
+  const wrongFacts = checkFacts(input);
+  codes.push(...new Set(wrongFacts.map(({ code }) => code)));
+
+  // 7. A new thread must not repeat a recent one.
   if ((input.similarThreads ?? []).length > 0) codes.push("near_duplicate_thread");
+
+  // 8. While the personas are neutral, party politics gets a third of the new threads.
+  if (input.exceedsPartyPolitics) codes.push("party_politics_limit");
 
   const limits = { maxTitle, maxBody };
   // Soft codes are recorded but do not block on their own.
-  const blocking = codes.filter((code) => !SOFT_CODES.has(code));
-  return { codes, blocking, script, language, topical, limits };
+  const problems = codes
+    .filter((code) => !SOFT_CODES.has(code))
+    .flatMap((code) => {
+      const details = wrongFacts.filter((problem) => problem.code === code);
+      return details.length > 0 ? details : [{ code }];
+    });
+  return { codes, problems, script, language, topical, limits };
 }
 
 export async function runPublicationGate(
@@ -198,27 +242,29 @@ export async function runPublicationGate(
   deps: GateDependencies,
 ): Promise<GateReport> {
   const { config } = deps;
-  const { codes, blocking, script, language, topical, limits } = runFreeChecks(input, config);
-  const title = input.title?.trim() ?? "";
-  const body = input.body.trim();
-  const needsTitle = TITLE_KINDS.has(input.kind);
-  const claimed = input.claimedEvidenceIds ?? [];
-  if (blocking.length > 0) {
-    return { outcome: "quarantine", codes, script, language, topical, validator: null, limits };
-  }
+  const free = runFreeChecks(input, config);
+  const { codes, language, topical } = free;
+  const report = (outcome: GateOutcome, validator: ValidationVerdict | null): GateReport => ({
+    ...free,
+    outcome,
+    validator,
+  });
+  if (free.problems.length > 0) return report("quarantine", null);
 
-  // 7. Structured validation, bounded and only after the cheap checks pass.
+  // 9. Structured validation, bounded and only after the cheap checks pass.
   let validator: ValidationVerdict | null = null;
   try {
     validator = await deps.validator.validate({
       kind: input.kind,
-      title: needsTitle ? title : undefined,
-      body,
+      title: TITLE_KINDS.has(input.kind) ? (input.title?.trim() ?? "") : undefined,
+      body: input.body.trim(),
       context: input.context,
       heuristics: { language, topical },
       evidence: input.evidence ?? [],
-      claimedEvidenceIds: claimed,
+      claimedEvidenceIds: input.claimedEvidenceIds ?? [],
       claims: input.claims,
+      news: input.news && { unclear: input.news.unclear },
+      takesSides: config.personas.takePoliticalSides && PERSONA_KINDS.has(input.kind),
       now: deps.now.toISOString(),
       seed: input.seed,
       maxOutputTokens: config.budget.validationMaxBilledOutputTokens,
@@ -233,16 +279,16 @@ export async function runPublicationGate(
           ? NO_VERDICT.notConfigured
           : NO_VERDICT.unavailable,
     );
-    return { outcome: "quarantine", codes, script, language, topical, validator: null, limits };
+    return report("quarantine", null);
   }
 
   if (validator.verdict !== "pass") {
     codes.push(validator.verdict === "reject" ? "validator_rejected" : "validator_review");
     for (const reason of validator.reasons) codes.push(reason);
-    return { outcome: "quarantine", codes, script, language, topical, validator, limits };
+    return report("quarantine", validator);
   }
 
-  return { outcome: "pass", codes, script, language, topical, validator, limits };
+  return report("pass", validator);
 }
 
 /** The validator could not be asked, so the text was neither accepted nor refused. */

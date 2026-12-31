@@ -1,3 +1,4 @@
+import { setTimeout as pause } from "node:timers/promises";
 import {
   BudgetRefusedError,
   PRICE_TABLE,
@@ -6,7 +7,12 @@ import {
   estimateUpperBoundMicros,
   findPrice,
 } from "@/lib/costs";
-import { ProviderCallError, ZERO_USAGE, type Usage } from "@/lib/providers/types";
+import {
+  ProviderCallError,
+  ZERO_USAGE,
+  type ProviderSet,
+  type Usage,
+} from "@/lib/providers/types";
 import type { CallRecord } from "./summary";
 
 /** Thrown to end an evaluation early: the cap is reached, or the gateway refused. */
@@ -15,13 +21,17 @@ export class StopRun extends Error {}
 /**
  * Keeps an evaluation under its own spending cap, on top of the limits of the
  * cost gateway. A call is made only if the most it can cost still fits, and
- * each one leaves a record, failed calls included.
+ * each one leaves a record, failed calls included. A busy provider says
+ * nothing about the model, so a refusal that cost nothing gets a second try.
  */
 export class CappedRunner {
   spentMicros = 0;
   stoppedReason: string | null = null;
 
-  constructor(private readonly capMicros: number) {}
+  constructor(
+    private readonly capMicros: number,
+    private readonly pauseMs = 3_000,
+  ) {}
 
   async call<T extends { usage: Usage }>(
     purpose: CallRecord["purpose"],
@@ -40,7 +50,12 @@ export class CappedRunner {
     }
     const priceMicros = (usage: Usage) => (price ? actualCostMicros(price, usage) : 0);
     try {
-      const result = await send();
+      const result = await send().catch(async (error: unknown) => {
+        const isFree = error instanceof ProviderCallError && error.billing === "not_billed";
+        if (!isFree || !error.retryable) throw error;
+        await pause(this.pauseMs);
+        return send();
+      });
       const micros = priceMicros(result.usage);
       this.spentMicros += micros;
       return {
@@ -73,4 +88,48 @@ export class CappedRunner {
     this.stoppedReason = reason;
     throw new StopRun(reason);
   }
+}
+
+/**
+ * The same providers, for one sample: every call counts against the cap and
+ * lands in `calls`. A failed one throws, as it does in the service.
+ */
+export function countedProviders(
+  runner: CappedRunner,
+  { generation, notes, validation }: Omit<ProviderSet, "mode" | "search">,
+  calls: CallRecord[],
+): Omit<ProviderSet, "mode" | "search"> {
+  const counted = async <T extends { usage: Usage }>(
+    ...args: Parameters<typeof runner.call<T>>
+  ): Promise<T> => {
+    const { result, record } = await runner.call(...args);
+    calls.push(record);
+    if (!result) throw new Error(record.error);
+    return result;
+  };
+  const purposeOf = (request: { repair?: unknown }) =>
+    request.repair ? "repair" : "generation";
+  return {
+    generation: {
+      name: generation.name,
+      model: generation.model,
+      configured: generation.configured,
+      generate: (request) =>
+        counted(purposeOf(request), generation, request, () => generation.generate(request)),
+    },
+    notes: {
+      name: notes.name,
+      model: notes.model,
+      configured: notes.configured,
+      writeNote: (request) =>
+        counted(purposeOf(request), notes, request, () => notes.writeNote(request)),
+    },
+    validation: {
+      name: validation.name,
+      model: validation.model,
+      configured: validation.configured,
+      validate: (request) =>
+        counted("validation", validation, request, () => validation.validate(request)),
+    },
+  };
 }

@@ -1,13 +1,21 @@
 import { eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { agentActions, comments, contentRevisions, threads, votes } from "@/lib/db/schema";
+import { SYSTEM_ACTOR } from "@/lib/domain/actors";
 import { addComment } from "@/lib/domain/comments";
 import { DomainError } from "@/lib/domain/errors";
 import { moderateContent } from "@/lib/domain/moderation";
+import {
+  getPersonaBySlug,
+  updatePersonaProfile,
+  type UpdatePersonaParams,
+} from "@/lib/domain/personas";
 import { reviseOwnContent } from "@/lib/domain/revisions";
 import { createThread } from "@/lib/domain/threads";
 import { castVote, VOTE_TOGGLE_MIN_MS } from "@/lib/domain/votes";
 import { setFeaturedThreads, setThreadPinned } from "@/lib/domain/curation";
+import { MODERATION_TEST_MARKER } from "@/lib/providers/mock/validator";
+import { getPersonaProfile, listPersonaCards } from "@/lib/queries/personas";
 import { makeContext, seedMinimal, SERBIAN_THREAD, testDb } from "./helpers";
 
 async function publishedThread(
@@ -383,6 +391,75 @@ describe("revisions", () => {
   });
 });
 
+describe("the profile of a persona", () => {
+  const change = (ctx: ReturnType<typeof makeContext>, personaId: string) => {
+    const params: UpdatePersonaParams = {
+      actor: SYSTEM_ACTOR,
+      personaId,
+      bio: "AI sagovornik koji prati pijace, zimnicu i cene u Vojvodini.",
+      interests: ["pijace", "domaći proizvođači"],
+      style: "Topao i praktičan ton, uvek konkretan savet.",
+      politics: "Autonomaškinja: novac zarađen u Vojvodini treba da ostane u Vojvodini.",
+      vocabularyNotes: "Ekavica, kućni rečnik.",
+      memberships: [{ communitySlug: "kuhinja", affinity: 9 }],
+      expectedRevision: 1,
+      reason: "Usklađeno sa novom verzijom foruma.",
+    };
+    return (over: Partial<UpdatePersonaParams> = {}) =>
+      updatePersonaProfile({ ...params, ...over }, ctx);
+  };
+  const historyOf = (ctx: ReturnType<typeof makeContext>, personaId: string) =>
+    ctx.db
+      .select()
+      .from(contentRevisions)
+      .where(eq(contentRevisions.targetId, personaId))
+      .orderBy(contentRevisions.revision);
+
+  it("changes with its communities, and the history keeps both versions", async () => {
+    const ctx = makeContext(testDb());
+    const { personaAId } = await seedMinimal(ctx);
+    const persona = await change(ctx, personaAId)();
+    expect(persona).toMatchObject({
+      slug: "slavica",
+      revision: 2,
+      interests: ["pijace", "domaći proizvođači"],
+      politics: "Autonomaškinja: novac zarađen u Vojvodini treba da ostane u Vojvodini.",
+    });
+    expect(await getPersonaProfile(ctx.db, persona.slug)).toMatchObject({
+      politics: persona.politics,
+      communities: [{ slug: "kuhinja", affinity: 5 }],
+    });
+    const [first, second] = await historyOf(ctx, personaAId);
+    expect(first?.body).toMatch(/\n\nAutonomaškinja: Vojvodina treba sama/);
+    expect(second).toMatchObject({
+      revision: 2,
+      body: `${persona.bio}\n\n${persona.style}\n\n${persona.politics}`,
+      editorKind: "system",
+      reason: "Usklađeno sa novom verzijom foruma.",
+    });
+  });
+
+  it("stays as it is when the change is late, fails the gate or is not theirs to make", async () => {
+    const ctx = makeContext(testDb());
+    const { personaA, personaAId } = await seedMinimal(ctx);
+    const attempt = change(ctx, personaAId);
+    await expect(attempt({ expectedRevision: 2 })).rejects.toMatchObject({ code: "conflict" });
+    await expect(attempt({ politics: MODERATION_TEST_MARKER })).rejects.toMatchObject({
+      code: "gate_quarantined",
+    });
+    await expect(attempt({ actor: personaA })).rejects.toMatchObject({ code: "forbidden" });
+    // A community that does not exist takes the whole change back.
+    await expect(
+      attempt({ memberships: [{ communitySlug: "nema-je", affinity: 1 }] }),
+    ).rejects.toMatchObject({ code: "not_found" });
+    expect(await getPersonaBySlug(ctx.db, "slavica")).toMatchObject({
+      revision: 1,
+      politics: "Autonomaškinja: Vojvodina treba sama da odlučuje o svom novcu.",
+    });
+    expect(await historyOf(ctx, personaAId)).toHaveLength(1);
+  });
+});
+
 describe("moderation and curation", () => {
   it("hides and restores with a public explanation, and works while paused", async () => {
     const ctx = makeContext(testDb());
@@ -475,5 +552,41 @@ describe("moderation and curation", () => {
       .map((row) => row.rank)
       .sort();
     expect(ranks).toEqual([1, 2, 3]);
+  });
+});
+
+describe("the pages of the personas", () => {
+  it("count what each of them has published", async () => {
+    const ctx = makeContext(testDb());
+    const fx = await seedMinimal(ctx);
+    const threadId = await publishedThread(ctx, fx);
+    for (const [key, body] of [
+      ["c1", "Tegle od kile su praktičnije, ali se brže otvore i pokvare."],
+      ["c2", "Moja baba je ajvar uvek držala u podrumu, na betonu."],
+    ] as const) {
+      ctx.clock.advance(20 * 60_000);
+      await addComment({ actor: fx.personaB, actionKey: key, threadId, body }, ctx);
+    }
+    await ctx.db.update(comments).set({ status: "hidden" }).where(eq(comments.depth, 0));
+    const counts = async () =>
+      new Map(
+        (await listPersonaCards(ctx.db)).map((card) => [
+          card.id,
+          [card.threadCount, card.commentCount],
+        ]),
+      );
+    expect(await counts()).toEqual(
+      new Map([
+        [fx.personaAId, [1, 0]],
+        [fx.personaBId, [0, 0]],
+      ]),
+    );
+    await ctx.db.update(comments).set({ status: "published" });
+    expect((await counts()).get(fx.personaBId)).toEqual([0, 2]);
+    const [card] = (await listPersonaCards(ctx.db)).filter(({ id }) => id === fx.personaAId);
+    expect(await getPersonaProfile(ctx.db, card?.slug ?? "")).toMatchObject({
+      threadCount: 1,
+      commentCount: 0,
+    });
   });
 });

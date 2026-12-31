@@ -7,6 +7,10 @@ import {
   finalizeIntent,
   noteCandidates,
   replyCandidates,
+  revisionCandidates,
+  summaryCandidates,
+  threadCandidates,
+  voteCandidates,
   voteValueFor,
   type Candidate,
 } from "@/lib/scheduler/candidates";
@@ -32,6 +36,7 @@ import {
   hourWeight,
   planSlots,
 } from "@/lib/scheduler/pacing";
+import type { SnapshotStory, StoryTopic } from "@/lib/scheduler/news";
 import { chooseAmong, scoreCandidates, scoreFeatures } from "@/lib/scheduler/scoring";
 import {
   applyPick,
@@ -39,7 +44,6 @@ import {
   type PersonaInfo,
   type SchedulerSnapshot,
   type SnapshotComment,
-  type SnapshotStory,
   type SnapshotThread,
 } from "@/lib/scheduler/snapshot";
 import { IDLE_SCORE, WEIGHTS } from "@/lib/scheduler/weights";
@@ -78,6 +82,7 @@ function thread(id: string, over: Partial<SnapshotThread> = {}): SnapshotThread 
     hasFreshEvidence: false,
     commentsLast24h: 3,
     summaryCovers: 0,
+    story: "none",
     ...over,
   };
 }
@@ -120,6 +125,9 @@ function snapshot(over: Partial<SchedulerSnapshot> = {}): SchedulerSnapshot {
     comments,
     commentsById: new Map(comments.map((c) => [c.id, c])),
     storiesWithoutNote: [],
+    storyTopics: [],
+    discussedTopics: [],
+    recentThreads: new Map(),
     usedToday: emptyCounts(),
     plannedLastHour: emptyCounts(),
     usage: new Map(),
@@ -133,7 +141,9 @@ function snapshot(over: Partial<SchedulerSnapshot> = {}): SchedulerSnapshot {
     queuedRevisionTargets: new Set(),
     queuedSummaryThreads: new Set(),
     queuedNoteStories: new Set(),
-    failedNotesToday: new Map(),
+    queuedThreadStories: new Set(),
+    failuresToday: new Map(),
+    newsThreadsToday: 0,
     sizes: {},
     ...over,
   };
@@ -475,6 +485,7 @@ describe("scoring", () => {
     relatedCommentId: null,
     unanswered: false,
     topLevel: false,
+    tellsNews: false,
     challengeIntent: null,
     contentVersion: {},
     sortKey: key,
@@ -650,6 +661,7 @@ describe("notes about news stories", () => {
     firstPublishedAt: new Date(NOW.getTime() - 3_600_000),
     independentSources: 1,
     isOnHomePage: false,
+    isDiscussed: false,
     ...over,
   });
   const next = (snap: SchedulerSnapshot) =>
@@ -666,9 +678,11 @@ describe("notes about news stories", () => {
   it("passes over a story whose note is being written or has failed twice today", () => {
     const snap = snapshot({
       storiesWithoutNote: [story("first"), story("second"), story("third")],
-      failedNotesToday: new Map([
-        ["first", 2],
-        ["second", 1],
+      failuresToday: new Map([
+        ["note:first", 2],
+        ["note:second", 1],
+        // Another kind of work about the same story.
+        ["thread:second", 2],
       ]),
     });
     expect(next(snap)).toEqual(["second"]);
@@ -701,9 +715,181 @@ describe("notes about news stories", () => {
     expect(score(story("carried by three", { independentSources: 3 }), "normal")).toBeCloseTo(
       plain + WEIGHTS.note.independentSources,
     );
+    expect(score(story("being discussed", { isDiscussed: true }), "normal")).toBeCloseTo(
+      plain + WEIGHTS.note.isDiscussed,
+    );
     // Less money means fewer posts first; notes stop only when nearly nothing is left.
     expect(score(story("plain"), "reduced")).toBeCloseTo(plain);
     expect(score(story("plain"), "minimal")).toBe(0);
     expect(score(story("plain"), "paused")).toBe(0);
+  });
+});
+
+describe("threads about news stories", () => {
+  const cfg = config();
+  const hoursAgo = (hours: number) => new Date(NOW.getTime() - hours * 3_600_000);
+  const topic = (storyId: string, over: Partial<StoryTopic> = {}): StoryTopic => ({
+    storyId,
+    communityId: "c1",
+    isPartyPolitical: false,
+    firstPublishedAt: hoursAgo(0),
+    independentSources: 1,
+    text: { title: "Zatvoren most kod Kanjiže", body: "Popravka mosta traje 14 dana." },
+    ...over,
+  });
+  /** Who could open a thread, and about which story; null stands for an interest. */
+  const offered = (over: Partial<SchedulerSnapshot>, config = cfg) =>
+    threadCandidates(snapshot(over), config).map(({ personaId, communityId, targetId }) => [
+      personaId,
+      communityId,
+      targetId,
+    ]);
+  const stories = (over: Partial<SchedulerSnapshot>, config = cfg) => [
+    ...new Set(offered(over, config).flatMap(([, , storyId]) => storyId ?? [])),
+  ];
+
+  it("are open to the members of the community where the note puts the story", () => {
+    const personas = [
+      persona("A"),
+      persona("B", { affinity: new Map([["c2", 5]]) }),
+      persona("C", { affinity: new Map([["c1", 1]]) }),
+    ];
+    expect(offered({ personas, storyTopics: [topic("bridge")] })).toEqual([
+      ["A", "c1", null],
+      ["A", "c1", "bridge"],
+      ["B", "c2", null],
+    ]);
+  });
+
+  it("get no hint at an interest: the story is the topic", () => {
+    const [own, news] = threadCandidates(snapshot({ storyTopics: [topic("bridge")] }), cfg);
+    const hintOf = (candidate: Candidate | undefined) =>
+      candidate && finalizeIntent(candidate, persona("A"), new SeededRandom("s")).topicHint;
+    expect(hintOf(own)).toMatch(/kuhinja|zimnica/);
+    expect(hintOf(news)).toBeNull();
+  });
+
+  it("one story gets one attempt at a time, and two failed ones a day", () => {
+    const storyTopics = [topic("first"), topic("second"), topic("third")];
+    expect(stories({ storyTopics, queuedThreadStories: new Set(["first"]) })).toEqual([
+      "second",
+      "third",
+    ]);
+    const failuresToday = new Map([
+      ["thread:first", 1],
+      ["thread:second", 2],
+      ["note:third", 2],
+    ]);
+    expect(stories({ storyTopics, failuresToday })).toEqual(["first", "third"]);
+  });
+
+  it("take turns with the personas' own topics", () => {
+    const snap = snapshot({ storyTopics: [topic("first"), topic("second")] });
+    const about = () => threadCandidates(snap, cfg).map(({ targetId }) => targetId);
+    const open = (targetId: string | null) =>
+      applyPick(snap, {
+        kind: "thread",
+        personaId: "Z",
+        communityId: "c1",
+        threadId: null,
+        targetId,
+        targetType: null,
+      });
+    expect(about()).toContain("first");
+    open("first");
+    expect(new Set(about())).toEqual(new Set([null]));
+    open(null);
+    expect(new Set(about())).toEqual(new Set([null, "second"]));
+    open("second");
+    expect(new Set(about())).toEqual(new Set([null]));
+  });
+
+  it("leave party politics at a third of a community's threads while the personas are neutral", () => {
+    const storyTopics = [topic("election", { isPartyPolitical: true }), topic("bridge")];
+    const { personas } = cfg;
+    const after = (total: number, partyPolitical: number, takePoliticalSides = false) =>
+      stories(
+        { storyTopics, recentThreads: new Map([["c1", { total, partyPolitical }]]) },
+        { ...cfg, personas: { ...personas, takePoliticalSides } },
+      );
+    expect(after(0, 0)).toEqual(["bridge"]);
+    expect(after(1, 0)).toEqual(["bridge"]);
+    expect(after(2, 0)).toEqual(["election", "bridge"]);
+    expect(after(4, 1)).toEqual(["bridge"]);
+    expect(after(5, 1)).toEqual(["election", "bridge"]);
+    // Personas with a side have no such limit.
+    expect(after(4, 4, true)).toEqual(["election", "bridge"]);
+  });
+
+  it("prefer what is new, confirmed and not discussed yet", () => {
+    const score = (one: Partial<StoryTopic>, over: Partial<SchedulerSnapshot> = {}) => {
+      const snap = snapshot({
+        personas: [persona("A")],
+        storyTopics: [topic("x", one)],
+        ...over,
+      });
+      return scoreCandidates(threadCandidates(snap, cfg), "normal").find(
+        ({ targetId }) => targetId,
+      )?.score;
+    };
+    const interest =
+      scoreCandidates(threadCandidates(snapshot(), cfg), "normal")[0]?.score ?? 0;
+    const { storyRecency, independentSources, coveredEvent } = WEIGHTS.thread;
+    expect(score({})).toBeCloseTo(interest + storyRecency);
+    expect(score({ firstPublishedAt: hoursAgo(12) })).toBeCloseTo(
+      interest + storyRecency / Math.E,
+    );
+    expect(score({ independentSources: 5 })).toBeCloseTo(
+      interest + storyRecency + independentSources,
+    );
+    const discussedTopics = [{ title: "Kanjiža: most zatvoren dve nedelje", body: "" }];
+    expect(score({}, { discussedTopics })).toBeCloseTo(interest + storyRecency - coveredEvent);
+  });
+
+  it("are still opened when little money is left, unlike those about interests", () => {
+    const snap = snapshot({ storyTopics: [topic("bridge")] });
+    const targets = scoreCandidates(threadCandidates(snap, cfg), "minimal").map(
+      ({ targetId }) => targetId,
+    );
+    expect(new Set(targets)).toEqual(new Set(["bridge"]));
+  });
+
+  it("nobody writes in them while the forum may not discuss the story, but votes go on", () => {
+    const challenged = comment("mine", "A");
+    const challenge = comment("answer", "B", {
+      parentCommentId: "mine",
+      intent: "correct_earlier",
+      createdAt: hoursAgo(1),
+    });
+    const planned = (story: SnapshotThread["story"]) => {
+      const snap = snapshot({
+        threads: [thread("t1", { story, commentCount: 30 })],
+        comments: [challenge, challenged],
+      });
+      return [replyCandidates, revisionCandidates, summaryCandidates, voteCandidates].map(
+        (build) => build(snap, cfg).length > 0,
+      );
+    };
+    expect(planned("open")).toEqual([true, true, true, true]);
+    expect(planned("closed")).toEqual([false, false, false, true]);
+  });
+
+  it("news in the story brings a reply to the opening post that adds it", () => {
+    const comments = [comment("c1", "B", { isQuestion: true })];
+    const replies = (story: SnapshotThread["story"]) => {
+      const threads = [thread("t1", { story })];
+      const snap = snapshot({ personas: [persona("A")], threads, comments });
+      return scoreCandidates(replyCandidates(snap, cfg), "normal");
+    };
+    const [before] = replies("open").filter(({ topLevel }) => topLevel);
+    const [after] = replies("moved_on").filter(({ topLevel }) => topLevel);
+    expect(after?.score).toBeCloseTo((before?.score ?? 0) + WEIGHTS.reply.laterDevelopment);
+    const intents = Array.from(
+      { length: 20 },
+      (_, i) => after && finalizeIntent(after, null, new SeededRandom(`i${i}`)).intent,
+    );
+    expect(new Set(intents)).toEqual(new Set(["add_context"]));
+    // Whoever answers somebody else's comment is not sent to tell the news.
+    expect(replies("moved_on").filter(({ tellsNews }) => tellsNews)).toHaveLength(1);
   });
 });

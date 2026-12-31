@@ -337,6 +337,7 @@ describe("summaries and hidden content", () => {
         personaId: s.fx.personaBId,
         communityId: thread!.communityId,
         threadId: s.threadId,
+        takesSides: true,
       },
       s.ctx.now(),
     );

@@ -25,7 +25,7 @@ export interface ActionJobPayload {
   personaId: string | null;
   communityId: string | null;
   threadId: string | null;
-  /** For a note this is the story, and `targetType` stays null. */
+  /** The story for a note and for a thread about news; `targetType` then stays null. */
   targetId: string | null;
   targetType: "thread" | "comment" | null;
   intent: Intent | null;

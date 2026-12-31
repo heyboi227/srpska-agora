@@ -1,24 +1,34 @@
+import { isDeepStrictEqual } from "node:util";
 import { eq } from "drizzle-orm";
 import { upsertAdminAccount } from "@/lib/auth/login";
 import { getPreset } from "@/lib/config/presets";
 import type { AgoraConfig } from "@/lib/config/schema";
 import { getActiveConfigRevision, saveConfigRevision } from "@/lib/config/service";
 import type { Db } from "@/lib/db/client";
-import { articles, sources } from "@/lib/db/schema";
+import { articles, communities, communityMemberships, sources } from "@/lib/db/schema";
 import { SYSTEM_ACTOR, type Actor } from "@/lib/domain/actors";
 import { addComment } from "@/lib/domain/comments";
-import { createCommunity, getCommunityBySlug } from "@/lib/domain/communities";
+import {
+  createCommunity,
+  getCommunityBySlug,
+  updateCommunityDescription,
+} from "@/lib/domain/communities";
 import type { ServiceContext } from "@/lib/domain/context";
 import { setFeaturedThreads, setThreadPinned } from "@/lib/domain/curation";
 import { isDomainError } from "@/lib/domain/errors";
-import { createPersona, getPersonaBySlug, type PersonaRow } from "@/lib/domain/personas";
+import {
+  createPersona,
+  getPersonaBySlug,
+  updatePersonaProfile,
+  type PersonaRow,
+} from "@/lib/domain/personas";
 import { reviseOwnContent } from "@/lib/domain/revisions";
 import { summarizeThread } from "@/lib/domain/summaries";
-import { createThread, getThreadById, type CitationInput } from "@/lib/domain/threads";
+import { createThread, getThreadById } from "@/lib/domain/threads";
 import { castVote } from "@/lib/domain/votes";
 import { getEnv } from "@/lib/env";
-import { COMMUNITY_FIXTURES } from "@/fixtures/communities";
-import { PERSONA_FIXTURES } from "@/fixtures/personas";
+import { COMMUNITY_FIXTURES, type CommunityFixture } from "@/fixtures/communities";
+import { PERSONA_FIXTURES, type PersonaFixture } from "@/fixtures/personas";
 import { DEMO_SOURCE } from "@/fixtures/sources";
 import {
   REJECTED_DRAFT_FIXTURES,
@@ -28,14 +38,16 @@ import {
 import { hashContent } from "@/lib/news/items";
 import { syncSourceRegistry } from "@/lib/news/registry";
 import { createProviders } from "@/lib/providers";
+import type { QuotedCitation } from "@/lib/providers/types";
 import { belgradeHour } from "@/lib/time";
 
 /**
  * Seeds the demo. Everything public goes through the same services and gates
  * the scheduler will use; nothing is written around them. The seed is
- * idempotent: communities, personas, sources, and articles are skipped when
- * present, and every thread, comment, and vote carries a stable action key
- * that replays instead of duplicating.
+ * idempotent: sources and articles are skipped when present, and every thread,
+ * comment, and vote carries a stable action key that replays instead of
+ * duplicating. Communities and personas are written in the code alone, so the
+ * seed also brings those that exist in line with it.
  *
  * The seed always validates with the mock providers, regardless of runtime
  * mode: the fixtures are hand-written and the seed must never spend money.
@@ -55,12 +67,15 @@ export interface SeedOptions {
 
 export interface SeedSummary {
   created: Record<string, number>;
+  updated: { communities: number; personas: number };
   skipped: string[];
 }
 
 interface Counters {
   communities: number;
   personas: number;
+  updatedCommunities: number;
+  updatedPersonas: number;
   sources: number;
   articles: number;
   threads: number;
@@ -170,14 +185,84 @@ async function ensureSources(
   return articleIdByKey;
 }
 
+const UPDATE_REASON = "Usklađeno sa novom verzijom foruma.";
+
+async function ensureCommunity(
+  fixture: CommunityFixture,
+  ctx: ServiceContext,
+  counters: Counters,
+): Promise<void> {
+  const community = await getCommunityBySlug(ctx.db, fixture.slug);
+  if (!community) {
+    await createCommunity({ actor: SYSTEM_ACTOR, ...fixture }, ctx);
+    counters.communities += 1;
+    return;
+  }
+  const { description, rules } = fixture;
+  if (community.description === description && community.rules === rules) return;
+  await updateCommunityDescription(
+    {
+      actor: SYSTEM_ACTOR,
+      communityId: community.id,
+      description,
+      rules,
+      expectedRevision: community.revision,
+      reason: UPDATE_REASON,
+    },
+    ctx,
+  );
+  counters.updatedCommunities += 1;
+}
+
+/** The same order for both sides of a comparison, whatever the database sorts by. */
+const inOrder = (memberships: PersonaFixture["memberships"]) =>
+  memberships.map(({ communitySlug, affinity }) => `${communitySlug} ${affinity}`).sort();
+
+async function ensurePersona(
+  fixture: PersonaFixture,
+  ctx: ServiceContext,
+  counters: Counters,
+): Promise<PersonaRow> {
+  const persona = await getPersonaBySlug(ctx.db, fixture.slug);
+  if (!persona) {
+    counters.personas += 1;
+    return createPersona({ actor: SYSTEM_ACTOR, ...fixture }, ctx);
+  }
+  const { bio, interests, style, politics, vocabularyNotes, memberships } = fixture;
+  const profile = { bio, interests, style, politics, vocabularyNotes };
+  const current = await ctx.db
+    .select({ communitySlug: communities.slug, affinity: communityMemberships.affinity })
+    .from(communityMemberships)
+    .innerJoin(communities, eq(communities.id, communityMemberships.communityId))
+    .where(eq(communityMemberships.personaId, persona.id));
+  if (
+    isDeepStrictEqual({ ...persona, ...profile }, persona) &&
+    isDeepStrictEqual(inOrder(memberships), inOrder(current))
+  ) {
+    return persona;
+  }
+  counters.updatedPersonas += 1;
+  return updatePersonaProfile(
+    {
+      actor: SYSTEM_ACTOR,
+      personaId: persona.id,
+      ...profile,
+      memberships,
+      expectedRevision: persona.revision,
+      reason: UPDATE_REASON,
+    },
+    ctx,
+  );
+}
+
 function mapCitations(
   list: FixtureCitation[] | undefined,
   articleIdByKey: Map<string, string>,
-): CitationInput[] {
-  return (list ?? []).map((item) => {
-    const articleId = articleIdByKey.get(item.article);
-    if (!articleId) throw new Error(`Unknown fixture article "${item.article}".`);
-    return { articleId, claimExcerpt: item.claim };
+): QuotedCitation[] {
+  return (list ?? []).map(({ article, sentence }) => {
+    const source = articleIdByKey.get(article);
+    if (!source) throw new Error(`Unknown fixture article "${article}".`);
+    return { source, sentence };
   });
 }
 
@@ -186,6 +271,8 @@ export async function seedDemo(db: Db, options: SeedOptions = {}): Promise<SeedS
   const counters: Counters = {
     communities: 0,
     personas: 0,
+    updatedCommunities: 0,
+    updatedPersonas: 0,
     sources: 0,
     articles: 0,
     threads: 0,
@@ -214,22 +301,13 @@ export async function seedDemo(db: Db, options: SeedOptions = {}): Promise<SeedS
       now: () => clock.current,
     };
 
-    for (const fixture of COMMUNITY_FIXTURES) {
-      if (await getCommunityBySlug(db, fixture.slug)) continue;
-      await createCommunity({ actor: SYSTEM_ACTOR, ...fixture }, ctx);
-      counters.communities += 1;
-    }
+    for (const fixture of COMMUNITY_FIXTURES) await ensureCommunity(fixture, ctx, counters);
 
     const articleIdByKey = await ensureSources(db, realNow, counters);
 
     const personaBySlug = new Map<string, PersonaRow>();
     for (const fixture of PERSONA_FIXTURES) {
-      let persona = await getPersonaBySlug(db, fixture.slug);
-      if (!persona) {
-        persona = await createPersona({ actor: SYSTEM_ACTOR, ...fixture }, ctx);
-        counters.personas += 1;
-      }
-      personaBySlug.set(fixture.slug, persona);
+      personaBySlug.set(fixture.slug, await ensurePersona(fixture, ctx, counters));
     }
     const actorFor = (slug: string): Actor => {
       const persona = personaBySlug.get(slug);
@@ -413,6 +491,7 @@ export async function seedDemo(db: Db, options: SeedOptions = {}): Promise<SeedS
         summaries: counters.summaries,
         quarantinedDrafts: counters.quarantined,
       },
+      updated: { communities: counters.updatedCommunities, personas: counters.updatedPersonas },
       skipped: counters.skipped,
     };
   }

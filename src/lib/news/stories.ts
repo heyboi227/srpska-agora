@@ -157,10 +157,13 @@ export async function groupArticles(
   });
 }
 
-/** Hidden stories stay out of the public pages, together with whatever joins them later. */
+/**
+ * Hidden stories stay out of the public pages, together with whatever joins
+ * them later. A story can have a discussion, so `moderateStory` decides.
+ */
 export async function setStoryHidden(
   db: DbOrTx,
-  input: { storyId: string; hidden: boolean; accountId: string; now: Date },
+  input: { storyId: string; hidden: boolean; accountId: string | null; now: Date },
 ): Promise<void> {
   await db
     .update(stories)

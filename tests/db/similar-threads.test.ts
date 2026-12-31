@@ -29,7 +29,7 @@ const DIFFERENT = {
 const draft = (text: { title: string; body: string }): GenerationResult => ({
   ...text,
   script: "Latin",
-  evidenceIds: [],
+  citations: [],
   usage: ZERO_USAGE,
   provider: "mock",
   model: "mock-deterministic-v1",
@@ -81,7 +81,7 @@ describe("near-duplicate threads", () => {
     expect(h.gen.requests[0]?.context.topicHint).toBe("bazeni");
     expect(h.gen.requests[1]?.context.topicHint).toBeUndefined();
     expect(h.gen.requests[1]?.repair).toMatchObject({
-      codes: ["near_duplicate_thread"],
+      problems: [{ code: "near_duplicate_thread" }],
       similarThreadTitles: [seeded.title],
     });
   });

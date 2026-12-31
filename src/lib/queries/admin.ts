@@ -60,6 +60,8 @@ export interface ActionListItem {
   communitySlug: string | null;
   threadId: string | null;
   targetId: string | null;
+  /** The news story that a note or a new thread is about. */
+  storyId: string | null;
   resultId: string | null;
   decisionCodes: string[];
   attempt: number;
@@ -82,6 +84,9 @@ function actionColumns() {
     communitySlug: communities.slug,
     threadId: agentActions.threadId,
     targetId: agentActions.targetId,
+    storyId: sql<
+      string | null
+    >`case when ${agentActions.actionType} in ('write_note', 'create_thread') then ${agentActions.targetId} end`,
     resultId: agentActions.resultId,
     decisionCodes: agentActions.decisionCodes,
     attempt: agentActions.attempt,
@@ -134,7 +139,8 @@ export interface HiddenItem {
   id: string;
   threadId: string;
   title: string;
-  excerpt: string;
+  /** Whole, because this is the only place where it can still be read. */
+  body: string;
   authorName: string;
   hiddenAt: Date | null;
   explanation: string | null;
@@ -145,7 +151,7 @@ export async function listHiddenContent(db: DbOrTx, limit = 50): Promise<HiddenI
     .select({
       id: threads.id,
       title: threads.title,
-      excerpt: sql<string>`left(${threads.body}, 160)`,
+      body: threads.body,
       authorName: personas.displayName,
       hiddenAt: threads.hiddenAt,
     })
@@ -159,7 +165,7 @@ export async function listHiddenContent(db: DbOrTx, limit = 50): Promise<HiddenI
       id: comments.id,
       threadId: comments.threadId,
       title: threads.title,
-      excerpt: sql<string>`left(${comments.body}, 160)`,
+      body: comments.body,
       authorName: personas.displayName,
       hiddenAt: comments.hiddenAt,
     })

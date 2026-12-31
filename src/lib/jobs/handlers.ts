@@ -20,24 +20,28 @@ import {
   type ActionResult,
 } from "@/lib/domain/actions";
 import { addComment } from "@/lib/domain/comments";
+import {
+  writePost,
+  type CorrectDraft,
+  type PostDraft,
+  type StoppedDraft,
+} from "@/lib/domain/compose-post";
 import type { ServiceContext } from "@/lib/domain/context";
+import { loadDiscussion, openDiscussion, type Discussion } from "@/lib/domain/discussions";
 import { DomainError } from "@/lib/domain/errors";
 import { rememberView } from "@/lib/domain/personas";
 import { reviseOwnContent } from "@/lib/domain/revisions";
 import { isSummaryDue, summarizeThread } from "@/lib/domain/summaries";
 import { writeStoryNote } from "@/lib/domain/story-notes";
-import { findSimilarThreads, type SimilarThread } from "@/lib/domain/similar-threads";
-import { createThread, type CitationInput } from "@/lib/domain/threads";
+import { createThread } from "@/lib/domain/threads";
 import { castVote } from "@/lib/domain/votes";
-import { runFreeChecks } from "@/lib/gates/publication-gate";
 import { HEADLINE_ONLY } from "@/lib/news/notes";
 import {
   ProviderCallError,
   ProviderNotConfiguredError,
-  type GateKind,
   type GenerationRequest,
   type Intent,
-  type GenerationResult,
+  type QuotedCitation,
 } from "@/lib/providers/types";
 import { dailyMaxFor } from "@/lib/scheduler/pacing";
 import { voteCapPerPersona } from "@/lib/scheduler/eligibility";
@@ -72,7 +76,6 @@ const skipped = (code: string): JobOutcome => ({
 
 /** Public Serbian reason shown in the revision history. */
 const REVISION_REASON = "Dopuna nakon primedbe u raspravi.";
-const CLAIM_EXCERPT_CHARS = 200;
 const CHALLENGE_EXCERPT_CHARS = 240;
 const OUTCOME_CODE_MAX = 60;
 
@@ -330,14 +333,6 @@ function actorOf(persona: PersonaRow): Actor {
   return { kind: "persona", personaId: persona.id, accountId: persona.accountId };
 }
 
-function citationsFor(draft: GenerationResult): CitationInput[] {
-  const claim = draft.body.replace(/\s+/g, " ").trim().slice(0, CLAIM_EXCERPT_CHARS);
-  return [...new Set(draft.evidenceIds)].map((articleId) => ({
-    articleId,
-    claimExcerpt: claim,
-  }));
-}
-
 /** Short Serbian reason for a revision, quoting the reply that challenged the content. */
 async function revisionReasonFor(db: Db, relatedCommentId: string | null | undefined) {
   if (!relatedCommentId) return REVISION_REASON;
@@ -351,279 +346,188 @@ async function revisionReasonFor(db: Db, relatedCommentId: string | null | undef
   return `Odgovor u raspravi je osporio ovaj tekst: „${quote}“. Dopuni ili ispravi tekst tamo gde je primedba opravdana.`;
 }
 
-/** A job-level draft check on top of the gate's free checks: only offered facts may be cited. */
-function blockingCodes(
-  draft: GenerationResult,
-  gateKind: GateKind,
-  payload: ActionJobPayload,
-  ctx: { communitySlug: string; communityName: string; threadTitle?: string },
-  offeredFactIds: string[],
+/** The kinds of work in which a persona writes something. */
+type WritingJob = ActionJobPayload & {
+  kind: "thread" | "reply" | "revision";
+  communityId: string;
+};
+
+/** The news behind the text to be written, if any: of the planned thread, or of the present one. */
+async function discussionFor(
+  { kind, communityId, threadId, targetId }: WritingJob,
+  writer: PersonaRow,
   config: AgoraConfig,
-  notes: string[],
-  similarThreads: SimilarThread[],
-): string[] {
-  const free = runFreeChecks(
-    {
-      kind: gateKind,
-      title: draft.title,
-      body: draft.body,
-      notes,
-      context: {
-        communitySlug: ctx.communitySlug,
-        communityName: ctx.communityName,
-        // A thread must stand on its own topic; replies and revisions of comments inherit it.
-        inheritsTopic: payload.kind === "reply" || gateKind === "revision_comment",
-        threadTitle: ctx.threadTitle,
-      },
-      similarThreads,
-      seed: payload.actionKey,
-    },
-    config,
-  );
-  const blocking = [...free.blocking];
-  const offered = new Set(offeredFactIds);
-  if (
-    draft.evidenceIds.some((id) => !offered.has(id)) &&
-    !blocking.includes("invented_citation")
-  ) {
-    blocking.push("invented_citation");
+  { db, clock }: JobDeps,
+): Promise<Discussion | null> {
+  if (kind === "thread") {
+    if (!targetId) return null;
+    const discussion = await openDiscussion(db, config, {
+      storyId: targetId,
+      writer,
+      now: clock.now(),
+    });
+    // The note was written anew, and names another community than the one planned.
+    if (discussion.brief.communityId !== communityId) {
+      throw new DomainError("conflict", "The story moved to another community.", {
+        code: "content_changed",
+      });
+    }
+    return discussion;
   }
-  return blocking;
+  if (!threadId) return null;
+  const [thread] = await db
+    .select({ id: threads.id, storyId: threads.storyId })
+    .from(threads)
+    .where(eq(threads.id, threadId))
+    .limit(1);
+  return thread ? loadDiscussion(db, config, thread, writer) : null;
 }
 
-/** Generate (plus at most one repair), run the service, return its result. */
+interface WrittenPost {
+  result: ActionResult;
+  threadId: string | null;
+  /** What the persona wants to remember of it; nothing when an earlier attempt wrote the text. */
+  memoryNote?: string;
+}
+
+/** Has the text written, with at most one paid correction, and takes it through its service. */
 async function runContentAction(
-  payload: ActionJobPayload,
+  payload: WritingJob,
   persona: PersonaRow,
   config: AgoraConfig,
   ctx: ServiceContext,
   deps: JobDeps,
-): Promise<{ result: ActionResult; draft: GenerationResult | null; threadId: string | null }> {
+): Promise<WrittenPost> {
   const { db, clock } = deps;
-  const communityId = payload.communityId;
-  if (!communityId) throw new DomainError("not_found", "Job has no community.");
+  const { kind, communityId, threadId, targetType, targetId } = payload;
   const [community] = await db
-    .select()
+    .select({ slug: communities.slug })
     .from(communities)
     .where(eq(communities.id, communityId))
     .limit(1);
   if (!community) throw new DomainError("not_found", "Community not found.");
 
-  const isRevision = payload.kind === "revision";
-  const actor = actorOf(persona);
-  const base = { actor, actionKey: payload.actionKey, intent: payload.intent ?? undefined };
-
-  // A retry after a transient validator failure finds the draft the earlier attempt stored on
-  // the proposed action row; submit it again instead of paying for another generation.
-  const stored = await storedDraft(db, payload);
-  if (stored) {
-    const result = await submitDraft(payload, community.slug, actor, base, stored, ctx);
-    return {
-      result,
-      draft: null,
-      threadId:
-        payload.kind === "thread"
-          ? result.status === "published"
-            ? result.id
-            : null
-          : payload.threadId,
-    };
-  }
-
-  const reason = isRevision ? await revisionReasonFor(db, payload.relatedCommentId) : null;
+  const isRevision = kind === "revision";
   const assembled = await assembleGenerationContext(
     db,
     {
-      purpose:
-        payload.kind === "reply" ? "reply" : payload.kind === "thread" ? "thread" : "revision",
+      purpose: kind,
       personaId: persona.id,
       communityId,
-      threadId: payload.threadId,
-      parentCommentId:
-        payload.kind === "reply" && payload.targetType === "comment" ? payload.targetId : null,
-      targetType: isRevision ? payload.targetType : null,
-      targetId: isRevision ? payload.targetId : null,
-      revisionReason: reason,
+      threadId,
+      parentCommentId: kind === "reply" && targetType === "comment" ? targetId : null,
+      targetType: isRevision ? targetType : null,
+      targetId: isRevision ? targetId : null,
+      revisionReason: isRevision ? await revisionReasonFor(db, payload.relatedCommentId) : null,
       topicHint: payload.topicHint,
+      takesSides: config.personas.takePoliticalSides,
+      discussion: await discussionFor(payload, persona, config, deps),
     },
     clock.now(),
   );
-
-  const targetIsThread = isRevision
-    ? payload.targetType === "thread"
-    : payload.kind === "thread";
-  const maxBodyCharacters = targetIsThread
-    ? config.content.maxThreadCharacters
-    : config.content.maxCommentCharacters;
-  const gateKind: GateKind =
-    payload.kind === "thread"
-      ? "thread"
-      : payload.kind === "reply"
-        ? "comment"
-        : targetIsThread
-          ? "revision_thread"
-          : "revision_comment";
-
+  const isOpeningPost = kind === "thread" || (isRevision && targetType === "thread");
   const request: GenerationRequest = {
-    purpose:
-      payload.kind === "reply" ? "reply" : payload.kind === "thread" ? "thread" : "revision",
+    purpose: kind,
     persona: assembled.persona,
     intent: payload.intent ?? (isRevision ? "correct_earlier" : "add_context"),
     context: assembled.context,
     now: clock.now().toISOString(),
     seed: payload.actionKey,
     maxOutputTokens: config.budget.generationMaxBilledOutputTokens,
-    maxBodyCharacters,
+    maxBodyCharacters: isOpeningPost
+      ? config.content.maxThreadCharacters
+      : config.content.maxCommentCharacters,
   };
 
-  const generation = ctx.providers.generation;
-  let draft = await generation.generate(request);
-  const gateCtx = {
-    communitySlug: community.slug,
-    communityName: community.name,
-    threadTitle: assembled.context.threadTitle,
+  let memoryNote: string | undefined;
+  const write = async (stopped?: StoppedDraft): Promise<PostDraft> => {
+    const { generation } = ctx.providers;
+    const written = await writePost(generation, request, assembled.factNames, stopped);
+    memoryNote = written.memoryNote;
+    return { title: written.title, body: written.body, citations: written.citations };
   };
-  const notes = isRevision ? [REVISION_REASON] : [];
-  const similarThreads =
-    payload.kind === "thread"
-      ? await findSimilarThreads(
-          db,
-          { title: draft.title ?? "", body: draft.body },
-          clock.now(),
-        )
-      : [];
-  const blocking = blockingCodes(
-    draft,
-    gateKind,
-    payload,
-    gateCtx,
-    assembled.offeredFactIds,
-    config,
-    notes,
-    similarThreads,
-  );
-  if (
-    blocking.length > 0 &&
-    config.runtime.maxPaidContentRepairs >= 1 &&
-    !(await hasRepairRequest(db, payload.actionKey))
-  ) {
-    try {
-      draft = await generation.generate({
-        ...request,
-        // The hint led to the repeated topic; the repair is free to leave it.
-        context:
-          similarThreads.length > 0
-            ? { ...request.context, topicHint: undefined }
-            : request.context,
-        repair: {
-          previousTitle: draft.title,
-          previousBody: draft.body,
-          codes: blocking,
-          ...(similarThreads.length > 0
-            ? { similarThreadTitles: similarThreads.map((thread) => thread.title) }
-            : {}),
-        },
-      });
-    } catch {
-      // The repair is a courtesy: the service quarantines the original draft honestly.
-    }
-  }
+  const correct: CorrectDraft = async (draft, why) => {
+    if (config.runtime.maxPaidContentRepairs < 1) return null;
+    if (await hasRepairRequest(db, payload.actionKey)) return null;
+    // The repair is a courtesy: without it the gate stops the first draft honestly.
+    return write({ draft, why }).catch(() => null);
+  };
 
-  const submitted = {
-    title: draft.title,
-    body: draft.body,
-    citations: citationsFor(draft),
-  };
-  const result = await submitDraft(
+  // A retry after a transient failure finds the draft that the earlier attempt paid for.
+  const draft = (await storedDraft(db, payload)) ?? (await write());
+  const result = await submit(
     payload,
     community.slug,
-    actor,
-    { ...base, intent: request.intent },
-    submitted,
+    {
+      ...draft,
+      actor: actorOf(persona),
+      actionKey: payload.actionKey,
+      intent: request.intent,
+      correct,
+    },
     ctx,
   );
-  return {
-    result,
-    draft,
-    threadId:
-      payload.kind === "thread"
-        ? result.status === "published"
-          ? result.id
-          : null
-        : payload.threadId,
-  };
-}
-
-interface SubmittedDraft {
-  title?: string;
-  body: string;
-  citations: CitationInput[];
+  const opened = result.status === "published" ? result.id : null;
+  return { result, threadId: kind === "thread" ? opened : threadId, memoryNote };
 }
 
 /** The draft an earlier attempt stored on this key's still-proposed action row, if any. */
-async function storedDraft(db: Db, payload: ActionJobPayload): Promise<SubmittedDraft | null> {
+async function storedDraft(db: Db, payload: ActionJobPayload): Promise<PostDraft | null> {
   const [row] = await db
     .select({ status: agentActions.status, payload: agentActions.payload })
     .from(agentActions)
     .where(eq(agentActions.actionKey, payload.actionKey))
     .limit(1);
   if (!row || row.status !== "proposed") return null;
-  const stored = row.payload;
-  if (typeof stored.body !== "string" || stored.body.length === 0) return null;
+  const { title, body, citations } = row.payload;
+  if (typeof body !== "string" || body.length === 0) return null;
   return {
-    title: typeof stored.title === "string" ? stored.title : undefined,
-    body: stored.body,
-    citations: Array.isArray(stored.citations) ? (stored.citations as CitationInput[]) : [],
+    title: typeof title === "string" ? title : undefined,
+    body,
+    citations: Array.isArray(citations) ? (citations as QuotedCitation[]) : [],
   };
 }
 
-/** Hands a draft to the domain service for its kind. */
-async function submitDraft(
-  payload: ActionJobPayload,
+type Submission = PostDraft & {
+  actor: Actor;
+  actionKey: string;
+  intent: Intent;
+  correct: CorrectDraft;
+};
+
+/** Hands a text to the domain service for its kind. */
+async function submit(
+  { kind, threadId, targetType, targetId, contentVersion }: WritingJob,
   communitySlug: string,
-  actor: Actor,
-  base: { actor: Actor; actionKey: string; intent?: Intent },
-  draft: SubmittedDraft,
+  post: Submission,
   ctx: ServiceContext,
 ): Promise<ActionResult> {
-  if (payload.kind === "thread") {
+  if (kind === "thread") {
     return createThread(
       {
-        ...base,
+        ...post,
+        title: post.title ?? "",
         communitySlug,
-        title: draft.title ?? "",
-        body: draft.body,
-        citations: draft.citations,
-        rejectNearDuplicates: true,
+        storyId: targetId,
+        limitTopics: true,
       },
       ctx,
     );
   }
-  if (payload.kind === "reply") {
-    if (!payload.threadId) throw new DomainError("not_found", "Reply job has no thread.");
-    return addComment(
-      {
-        ...base,
-        threadId: payload.threadId,
-        parentCommentId: payload.targetType === "comment" ? payload.targetId : null,
-        body: draft.body,
-        citations: draft.citations,
-      },
-      ctx,
-    );
+  if (kind === "reply") {
+    if (!threadId) throw new DomainError("not_found", "Reply job has no thread.");
+    const parentCommentId = targetType === "comment" ? targetId : null;
+    return addComment({ ...post, threadId, parentCommentId }, ctx);
   }
-  if (!payload.targetId || !payload.targetType) {
+  if (!targetId || !targetType) {
     throw new DomainError("not_found", "Revision job has no target.");
   }
   return reviseOwnContent(
     {
-      actor,
-      actionKey: payload.actionKey,
-      targetType: payload.targetType,
-      targetId: payload.targetId,
-      expectedRevision: payload.contentVersion.targetRevision ?? 1,
-      title: payload.targetType === "thread" ? draft.title : undefined,
-      body: draft.body,
+      ...post,
+      targetType,
+      targetId,
+      expectedRevision: contentVersion.targetRevision ?? 1,
       reason: REVISION_REASON,
     },
     ctx,
@@ -693,7 +597,9 @@ async function execute(
       : outcome;
   }
 
+  const { kind, communityId } = payload;
   if (!persona) return skipped("persona_inactive");
+  if (!communityId) return skipped("content_changed");
 
   // A terminal action row means an earlier attempt finished; do not pay for another draft.
   const [earlier] = await db
@@ -706,18 +612,18 @@ async function execute(
     if (replay) return fromActionResult(replay);
   }
 
-  const { result, draft, threadId } = await runContentAction(
-    payload,
+  const { result, threadId, memoryNote } = await runContentAction(
+    { ...payload, kind, communityId },
     persona,
     config,
     ctx,
     deps,
   );
-  if (result.status === "published" && !result.replayed && draft?.memoryNote) {
+  if (result.status === "published" && !result.replayed && memoryNote) {
     try {
       await rememberView(
         db,
-        { personaId: persona.id, threadId, content: draft.memoryNote },
+        { personaId: persona.id, threadId, content: memoryNote },
         clock.now(),
       );
     } catch {

@@ -69,16 +69,36 @@ export interface PersonaBrief {
   scriptPreference: ContentScript;
   vocabularyNotes: string;
   interests: string[];
+  /** The convictions it argues from. Missing when it has to stay neutral. */
+  politics?: string;
 }
 
 export interface FactItem {
-  /** Article id; the server verifies every claimed id against the offered set. */
+  /** The article's id; a model gets a short name instead ("S1"), and the server translates. */
   id: string;
   publisher: string;
   title: string;
   summary: string;
   /** ISO time; only the day when the publisher gives no more than that. */
   publishedAt: string;
+}
+
+/** A news story as its discussion gets to know it: headlines and the forum's own checked note. */
+export interface StoryContext {
+  headlines: {
+    /** "S1", "S2"...: cited like a fact. */
+    id: string;
+    publisher: string;
+    title: string;
+    /** ISO time; only the day when the publisher gives no more than that. */
+    publishedAt: string;
+    /** Came or changed after the discussion began, and nobody has mentioned it yet. */
+    isNew: boolean;
+  }[];
+  /** What is reported, sentence by sentence, with the headlines behind each. */
+  report: EvidencedClaim[];
+  /** What the sources leave open. */
+  unclear: string | null;
 }
 
 export interface ConversationTurn {
@@ -103,6 +123,8 @@ export interface GenerationRequest {
     parentChain?: ConversationTurn[];
     recentComments?: ConversationTurn[];
     facts?: FactItem[];
+    /** Set in a discussion about news, which then has no other facts. */
+    story?: StoryContext;
     memory?: string[];
     /** For revisions: the current text and the reason to revise. */
     currentBody?: string;
@@ -115,22 +137,35 @@ export interface GenerationRequest {
   maxOutputTokens: number;
   /** Length limit for the body, so a live model can be told. */
   maxBodyCharacters: number;
-  /** Feedback for the one paid repair attempt: the previous draft and the gate codes it failed. */
+  /** Feedback for the one paid repair attempt: the previous draft and what was wrong with it. */
   repair?: {
     previousTitle?: string;
     previousBody: string;
-    codes: string[];
+    problems: DraftProblem[];
     /** Titles of the existing threads a near-duplicate draft repeated. */
     similarThreadTitles?: string[];
   };
+}
+
+/** What an automatic check found: its code and, where it can tell, the words at fault. */
+export interface DraftProblem {
+  code: string;
+  detail?: string;
+}
+
+/** A sentence of the text, word for word, and the fact it rests on. */
+export interface QuotedCitation {
+  /** The fact's id. */
+  source: string;
+  sentence: string;
 }
 
 export interface GenerationResult {
   title?: string;
   body: string;
   script: ContentScript;
-  /** Fact ids the text relies on; the gate rejects ids that were not offered. */
-  evidenceIds: string[];
+  /** The gate rejects sources that were not offered and sentences that are not in the text. */
+  citations: QuotedCitation[];
   /** Private note (at most 200 characters) the persona keeps as memory; never public. */
   memoryNote?: string;
   usage: Usage;
@@ -162,7 +197,7 @@ export interface StoryNoteRequest {
   seed: string;
   maxOutputTokens: number;
   /** Feedback for the one paid repair attempt. */
-  repair?: { previous: StoryNoteDraft; problems: { code: string; detail?: string }[] };
+  repair?: { previous: StoryNoteDraft; problems: DraftProblem[] };
 }
 
 export interface StoryNoteResult extends StoryNoteDraft {
@@ -208,6 +243,13 @@ export interface ValidationRequest {
   claimedEvidenceIds: string[];
   /** Which evidence stands behind which passage, where the text says so. */
   claims?: EvidencedClaim[];
+  /** Set when a post is about a news story, which `evidence` then holds in full. */
+  news?: {
+    /** What the story leaves open, in the forum's own words. */
+    unclear: string | null;
+  };
+  /** Set when the author is a persona that may take sides in politics. */
+  takesSides?: boolean;
   /** The moment of the check (ISO). */
   now: string;
   seed: string;

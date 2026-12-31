@@ -29,7 +29,7 @@ import {
   type RegisteredSource,
 } from "@/lib/news/registry";
 import { setFeedReading, setPermissionNote, setSourceEnabled } from "@/lib/news/switches";
-import { getNewsOverview } from "@/lib/queries/sources";
+import { getNewsOverview, listSources } from "@/lib/queries/sources";
 import { seedDemo } from "@/lib/seed/demo";
 import { fakeSite, type FakeSite } from "../fixtures/fake-site";
 import { rfc822, rssFeed, STATISTICS_FEED, type FeedEntry } from "../fixtures/feeds";
@@ -655,6 +655,19 @@ describe("what readers see", () => {
     clock.set(START);
     await setSourceEnabled(db, { sourceId: source.id, enabled: false, now: START });
     expect((await overview()).stories).toEqual([]);
+  });
+
+  it("counts the articles of every publisher separately", async () => {
+    await seedDemo(db, { now: START, createAdmin: false, log: () => {} });
+    const examples = (await stored()).length;
+    await enabledSource();
+    site.feed(rssFeed([entry()]));
+    await read();
+    const counts = (await listSources(db)).map((row) => [row.publisherName, row.articleCount]);
+    expect(counts.filter(([, count]) => count !== 0)).toEqual([
+      ["Izmišljeni dnevnik", 1],
+      ["Demo izvor (fikstura)", examples],
+    ]);
   });
 
   it("never shows a publisher's text", async () => {

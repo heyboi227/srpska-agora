@@ -1,9 +1,10 @@
 import { and, desc, eq, inArray, or } from "drizzle-orm";
 import type { DbOrTx } from "@/lib/db/client";
 import { articles, citations, comments, sources } from "@/lib/db/schema";
+import type { Discussion } from "@/lib/domain/discussions";
 import { publicationTime } from "@/lib/news/dates";
-import type { FactItem } from "@/lib/providers/types";
-import { clip } from "./budget";
+import type { FactItem, GenerationRequest, QuotedCitation } from "@/lib/providers/types";
+import { oneLine } from "./budget";
 
 /**
  * Articles cited by a thread or by its published comments, newest publication
@@ -46,7 +47,53 @@ export async function loadThreadFacts(
     id: row.id,
     publisher: row.publisher,
     title: row.title,
-    summary: clip(row.summary.replace(/\s+/g, " ").trim(), summaryChars),
+    summary: oneLine(row.summary, summaryChars),
     publishedAt: publicationTime(row),
   }));
 }
+
+/** The names under which a model got its facts, with the articles they stand for. */
+export type FactNames = ReadonlyMap<string, string>;
+
+/**
+ * The facts as a model gets to read them: those of the thread or, in a
+ * discussion about news, those of its story. An article goes by a short name,
+ * "S1" or "S2", because a model could garble its id.
+ */
+export function presentFacts(
+  facts: readonly FactItem[],
+  discussion?: Discussion | null,
+): Pick<GenerationRequest["context"], "facts" | "story"> & { names: FactNames } {
+  const offered = discussion?.brief.facts ?? facts;
+  const nameOf = new Map(offered.map(({ id }, index) => [id, `S${index + 1}`]));
+  const names = new Map([...nameOf].map(([id, name]) => [name, id]));
+  const rename = (id: string) => nameOf.get(id) ?? id;
+  if (!discussion) {
+    return { names, facts: facts.map((fact) => ({ ...fact, id: rename(fact.id) })) };
+  }
+  const { brief, newArticleIds } = discussion;
+  return {
+    names,
+    story: {
+      headlines: brief.facts.map(({ id, publisher, title, publishedAt }) => ({
+        id: rename(id),
+        publisher,
+        title,
+        publishedAt,
+        isNew: newArticleIds.has(id),
+      })),
+      report: brief.report.map(({ text, evidenceIds }) => ({
+        text,
+        evidenceIds: evidenceIds.map(rename),
+      })),
+      unclear: brief.unclear,
+    },
+  };
+}
+
+/** Back from names to article ids. The gate refuses a source that nobody offered. */
+export const translateCitations = (
+  citations: readonly QuotedCitation[],
+  names: FactNames,
+): QuotedCitation[] =>
+  citations.map(({ source, sentence }) => ({ source: names.get(source) ?? source, sentence }));

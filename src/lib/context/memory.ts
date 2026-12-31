@@ -1,7 +1,7 @@
 import { and, desc, eq, gt } from "drizzle-orm";
 import type { DbOrTx } from "@/lib/db/client";
 import { personaMemories, threads } from "@/lib/db/schema";
-import { clip } from "./budget";
+import { oneLine } from "./budget";
 
 export interface MemoryCandidate {
   content: string;
@@ -39,7 +39,7 @@ export function rankMemories(
   let total = 0;
   for (const item of ordered) {
     if (picked.length >= limits.items) break;
-    const text = clip(item.content.replace(/\s+/g, " ").trim(), limits.itemChars);
+    const text = oneLine(item.content, limits.itemChars);
     if (text.length === 0) continue;
     if (total + text.length > limits.totalChars) break;
     picked.push(text);

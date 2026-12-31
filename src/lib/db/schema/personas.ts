@@ -41,6 +41,8 @@ export const personas = pgTable("personas", {
   interests: text().array().notNull().default([]),
   /** Serbian, public: a restrained description of the conversational style. */
   style: text().notNull(),
+  /** Serbian, public: what it stands for in politics, whom it is against, and how it argues. */
+  politics: text().notNull().default(""),
   scriptPreference: scriptEnum().notNull(),
   /** Private prompt guidance: vocabulary, Ekavian/Ijekavian, register, evidence habits. */
   vocabularyNotes: text().notNull().default(""),

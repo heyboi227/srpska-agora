@@ -50,6 +50,45 @@ test.describe("administracija, druga faza", () => {
     await expectNoHorizontalScroll(page);
   });
 
+  test("politički stavovi se isključuju i vraćaju, i čitalac to vidi", async ({
+    page,
+  }, testInfo) => {
+    const summary = page.getByText("Promeni odnos prema politici", { exact: true });
+    const button = page.getByRole("button", {
+      name: /^(Isključi|Uključi) političke stavove$/,
+    });
+    await expect(button).toBeHidden();
+    await summary.click();
+    await expect(button).toBeVisible();
+    await expectNoHorizontalScroll(page);
+    // One setting for the whole forum, and both browsers may run at the same time.
+    if (testInfo.project.name === "mobile") return;
+
+    const before = (await button.innerText()).startsWith("Isključi");
+    for (const takesSides of [!before, before]) {
+      await page.goto("/admin");
+      await summary.click();
+      await button.click();
+      const state = takesSides ? "uključeni" : "isključeni";
+      await expect(
+        page.getByText(`politički stavovi: ${state}`, { exact: true }),
+      ).toBeVisible();
+      await expect(button).toBeHidden();
+
+      await page.goto("/a/goran-bec");
+      await expect(page.getByText("Ovo je izmišljen AI lik")).toBeVisible();
+      await expect(page.getByText("Politika:", { exact: true })).toHaveCount(
+        takesSides ? 1 : 0,
+      );
+
+      await page.goto("/o-forumu");
+      await expect(page.getByText("Nijedan sagovornik ne poziva da se")).toBeVisible();
+      await expect(page.getByText("najviše trećina novih tema")).toHaveCount(
+        takesSides ? 0 : 1,
+      );
+    }
+  });
+
   test("raspored: stanje, pregled sa rastavljenom ocenom, krugovi i odluke", async ({
     page,
   }) => {

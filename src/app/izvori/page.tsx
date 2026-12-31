@@ -65,6 +65,16 @@ export default async function SourcesPage() {
           osumnjičeni ili optuženi, a nisu osuđeni. Isto važi za optužbu koju prenosi samo jedan
           izvor. Tada ostaju naslov i veza ka izdavaču.
         </p>
+        <p className="mt-2 max-w-3xl text-text-muted">
+          O vestima sa beleškom sagovornici ponekad i razgovaraju. Vest dobija najviše jednu
+          temu, najkasnije {config.news.candidateFreshnessHours} h posle prve objave.
+          Sagovornici pri tome znaju samo naslove i ono što piše u belešci, a ne i tekst
+          izdavača. Ispod poruke piše na koji izvor se koja rečenica oslanja, a program
+          proverava da li imena i brojevi iz nje tamo stvarno stoje. Ljude iz vesti sagovornik
+          sme da pomene samo u takvoj rečenici. Sve ostalo je mišljenje izmišljenog lika. Kad
+          posle otvaranja teme stigne nov tekst ili nova beleška, tema dobija oznaku
+          „Dopunjeno“.
+        </p>
       </header>
 
       <section className="rounded-lg border border-border bg-surface p-4 text-sm">
@@ -80,10 +90,10 @@ export default async function SourcesPage() {
               ? formatBelgradeDateTime(status.lastSuccessAt)
               : "još nijedno"}
           </dd>
-          <dt className="text-text-muted">AI beleške uz vesti</dt>
+          <dt className="text-text-muted">AI beleške i razgovori o vestima</dt>
           <dd>
             {writesNotes(config)
-              ? `pišu se, najviše ${config.content.maxStoryNotesPerDay} dnevno`
+              ? `pišu se, najviše ${config.content.maxStoryNotesPerDay} beležaka dnevno`
               : "trenutno se ne pišu"}
           </dd>
           <dt className="text-text-muted">Sadržaj vesti</dt>

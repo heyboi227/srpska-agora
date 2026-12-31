@@ -1,9 +1,19 @@
 import { eq } from "drizzle-orm";
+import type { AgoraConfig } from "@/lib/config/schema";
 import type { Db } from "@/lib/db/client";
-import { articles, sources, stories } from "@/lib/db/schema";
+import { articles, sources, stories, storyNotes } from "@/lib/db/schema";
 import { hashContent } from "@/lib/news/items";
+import { jobsConfig } from "./jobs-fixture";
 
-/** Publishers, articles and stories put straight into the database, without a feed. */
+/** Publishers, articles, stories and notes put straight into the database, without a feed. */
+
+/** Live rules with the mock's texts: only then does the forum write about news. */
+export const newsConfig = (over: (config: AgoraConfig) => void = () => {}) =>
+  jobsConfig((config) => {
+    config.runtime.mode = "live";
+    config.news.readFeeds = true;
+    over(config);
+  });
 
 export async function addSource(
   db: Db,
@@ -79,6 +89,20 @@ export async function addStory(
     articleIds.push(await addArticle(db, { ...item, storyId: story.id }));
   }
   return { storyId: story.id, articleIds };
+}
+
+type NewNote = typeof storyNotes.$inferInsert;
+
+/** A note written from all the articles of the story, as they are now. */
+export async function addNote(
+  db: Db,
+  note: Pick<NewNote, "storyId" | "communityId" | "createdAt"> & Partial<NewNote>,
+): Promise<void> {
+  const readArticles = await db
+    .select({ id: articles.id, contentHash: articles.contentHash })
+    .from(articles)
+    .where(eq(articles.storyId, note.storyId));
+  await db.insert(storyNotes).values({ status: "published", readArticles, ...note });
 }
 
 /** The publisher changes a text, as the feed reader would store it. */

@@ -9,7 +9,7 @@ import {
 } from "@/fixtures/story-notes";
 import { STANDARD_PRESET } from "@/lib/config/presets";
 import { runFreeChecks } from "@/lib/gates/publication-gate";
-import { checkNote, findUnknownFacts, type SourceText } from "@/lib/news/note-checks";
+import { checkNote } from "@/lib/news/note-checks";
 import {
   NOTE_LIMITS,
   chooseNoteArticles,
@@ -19,6 +19,7 @@ import {
 } from "@/lib/news/notes";
 import { sensitiveWords } from "@/lib/news/sensitivity";
 import { toExcerpt } from "@/lib/news/text";
+import { findUnknownFacts, type SourceText } from "@/lib/news/text-checks";
 import { MockStoryNoteProvider } from "@/lib/providers/mock/notes";
 import { buildStoryNotePrompt } from "@/lib/providers/openai";
 import type { NewsSource, StoryNoteRequest } from "@/lib/providers/types";
@@ -40,7 +41,7 @@ function freeCodes(note: NoteText, sources: readonly NewsSource[]): string[] {
     },
     STANDARD_PRESET,
   );
-  return [...checkNote(note, byId(sources)).map(({ code }) => code), ...gate.blocking];
+  return [...checkNote(note, byId(sources)), ...gate.problems].map(({ code }) => code);
 }
 
 const source = (title: string, excerpt = ""): SourceText => ({

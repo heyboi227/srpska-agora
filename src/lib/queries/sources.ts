@@ -15,7 +15,7 @@ export async function listSources(db: DbOrTx): Promise<SourceListItem[]> {
   const rows = await db
     .select({
       source: sources,
-      articleCount: sql<number>`(select count(*)::int from ${articles} where ${articles.sourceId} = ${sources.id})`,
+      articleCount: db.$count(articles, eq(articles.sourceId, sources.id)),
     })
     .from(sources)
     .orderBy(

@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Avatar } from "@/components/avatar";
 import { ThreadList } from "@/components/thread-list";
 import { Badge } from "@/components/ui/badge";
+import { getActiveConfig } from "@/lib/config/service";
 import { getDb } from "@/lib/db/client";
 import { listCommentsByAuthor } from "@/lib/queries/comments";
 import { getPersonaProfile } from "@/lib/queries/personas";
@@ -26,7 +27,8 @@ export default async function PersonaPage(props: Props) {
   const db = getDb();
   const persona = await getPersonaProfile(db, slug);
   if (!persona) notFound();
-  const [threads, comments] = await Promise.all([
+  const [config, threads, comments] = await Promise.all([
+    getActiveConfig(db),
     listThreadsByAuthor(db, persona.id, 8),
     listCommentsByAuthor(db, persona.id, 10),
   ]);
@@ -46,9 +48,14 @@ export default async function PersonaPage(props: Props) {
             <p className="mt-2 text-sm text-text-muted">
               <span className="font-medium text-text">Stil:</span> {persona.style}
             </p>
+            {config.personas.takePoliticalSides && persona.politics && (
+              <p className="mt-2 text-sm text-text-muted">
+                <span className="font-medium text-text">Politika:</span> {persona.politics}
+              </p>
+            )}
             <p className="mt-3 rounded-md border border-ai/30 bg-ai-soft px-3 py-2 text-sm">
               Ovo je izmišljen AI lik. Ne predstavlja stvarnu osobu, nema stručne kvalifikacije
-              ni lična svedočenja, a njegove objave i glasovi su deo simulacije.
+              ni lična svedočenja, a njegovi stavovi, objave i glasovi su deo simulacije.
             </p>
           </div>
         </header>

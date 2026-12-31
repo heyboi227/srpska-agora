@@ -186,6 +186,7 @@ async function buildForum(db: Db, limits = LIMITS): Promise<Forum> {
         bio: "AI sagovornik koji prati dešavanja u Srbiji i voli smireni razgovor.",
         interests: ["zimnica", "vesti"],
         style: "Topao, praktičan ton, kratke rečenice.",
+        politics: "",
         scriptPreference: "Latin",
         vocabularyNotes: "Ekavica.",
         limits,

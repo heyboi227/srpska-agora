@@ -1,10 +1,10 @@
-import type { storyNotes } from "@/lib/db/schema";
+import type { storyNotes, threads } from "@/lib/db/schema";
 import { lacksVerdict } from "@/lib/gates/publication-gate";
 import { publicationTime } from "./dates";
-import { findUnknownFacts, type SourceText } from "./note-checks";
 import { headlineReasons } from "./notes";
 import { countIndependentSources, type ArticleOrigin } from "./origins";
 import { sensitiveWords, type Sensitivity } from "./sensitivity";
+import { findUnknownFacts, type SourceText } from "./text-checks";
 
 /**
  * What the notes of a story are worth now. Publishers change their texts,
@@ -21,7 +21,17 @@ export interface ArticleRecord extends ArticleOrigin {
   canonicalUrl: string;
   publishedAt: Date;
   publishedDateOnly: boolean;
+  /** When the forum first saw it, which can be long after its publication. */
+  retrievedAt: Date;
   contentHash: string;
+}
+
+/** The discussion that a story has for good, even when it is hidden. */
+export interface StoryThread {
+  id: string;
+  title: string;
+  status: (typeof threads.$inferSelect)["status"];
+  commentCount: number;
 }
 
 export interface StoryRecord {
@@ -29,6 +39,7 @@ export interface StoryRecord {
   firstPublishedAt: Date;
   hiddenAt: Date | null;
   noteRemovedAt: Date | null;
+  thread: StoryThread | null;
   /** From sources that are on, oldest first. */
   articles: [ArticleRecord, ...ArticleRecord[]];
   /** Every attempt at a note, newest first. */

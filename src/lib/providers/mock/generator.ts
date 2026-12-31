@@ -1,12 +1,17 @@
+import { readConvictions } from "@/lib/context/persona";
 import { SeededRandom } from "@/lib/random";
 import { latinToCyrillic } from "@/lib/serbian/latin-to-cyrillic";
+import { splitSentences } from "@/lib/serbian/sentences";
 import { findTopicalMarkers } from "@/lib/serbian/topics";
 import { cyrillicToLatin } from "@/lib/serbian/transliterate";
 import {
   syntheticUsage,
+  type FactItem,
   type GenerationRequest,
   type GenerationResult,
   type Intent,
+  type QuotedCitation,
+  type StoryContext,
   type TextGenerationProvider,
 } from "../types";
 
@@ -76,11 +81,35 @@ const QUESTION_TAILS: readonly string[] = [
   "Postoji li zvaničan izvor koji to potvrđuje?",
 ];
 
-function factSentence(request: GenerationRequest, rng: SeededRandom): string | null {
-  const facts = request.context.facts ?? [];
-  if (facts.length === 0) return null;
-  const fact = rng.pick(facts);
-  return `Prema izvoru „${fact.publisher}“ (${fact.title}): ${fact.summary}`;
+/** The first sentence of the source, so that one sentence of the post can cite it. */
+function factSentence({ publisher, title, summary }: FactItem): string {
+  const said = splitSentences(summary)[0] ?? title;
+  return `Prema izvoru „${publisher}“: ${said}${/[.!?…]$/.test(said) ? "" : "."}`;
+}
+
+/** What the post takes from the news, preferably something nobody has mentioned yet. */
+function reportSentence({ report, headlines }: StoryContext, rng: SeededRandom): string {
+  const isNew = new Set(headlines.filter((item) => item.isNew).map(({ id }) => id));
+  const news = report.filter(({ evidenceIds }) => evidenceIds.some((id) => isNew.has(id)));
+  return rng.pick(news.length > 0 ? news : report).text;
+}
+
+/** Every sentence of the report that stands in the text, with the headlines behind it. */
+function citeReport({ report }: StoryContext, body: string): QuotedCitation[] {
+  const text = cyrillicToLatin(body);
+  return report
+    .filter((claim) => text.includes(claim.text))
+    .flatMap(({ text: sentence, evidenceIds }) =>
+      evidenceIds.map((source) => ({ source, sentence })),
+    );
+}
+
+const MAX_NEWS_TITLE = 120;
+
+/** The beginning of a sentence that the body cites: a title names nobody whom the body does not. */
+function newsTitle(sentence: string): string {
+  const end = sentence.lastIndexOf(" ", MAX_NEWS_TITLE);
+  return `Razgovor: ${sentence.length > MAX_NEWS_TITLE ? `${sentence.slice(0, end)}…` : sentence}`;
 }
 
 function parentSentence(request: GenerationRequest): string | null {
@@ -91,8 +120,11 @@ function parentSentence(request: GenerationRequest): string | null {
   return `Odgovor na komentar korisnika ${parent.author}: „${excerpt}${parent.body.length > 90 ? "…" : ""}“.`;
 }
 
-function styleSentence(request: GenerationRequest): string {
-  const interest = request.persona.interests[0];
+function styleSentence({ persona, context }: GenerationRequest): string {
+  if (persona.politics && context.community.slug === "politika") {
+    return `Moj stav je poznat: ${cyrillicToLatin(readConvictions(persona.politics).thesis)}`;
+  }
+  const interest = persona.interests[0];
   if (interest) {
     return `Iz ugla nekoga koga zanima ${interest}, ovo je važno i za lokalnu zajednicu.`;
   }
@@ -109,8 +141,9 @@ const SUMMARY_VERDICTS: readonly string[] = [
 function summaryBody(
   request: GenerationRequest,
   rng: SeededRandom,
-): { body: string; ids: string[] } {
-  const { threadTitle, recentComments = [], facts = [], threadSummary } = request.context;
+): { body: string; citations: QuotedCitation[] } {
+  const { threadTitle, recentComments = [], threadSummary, story } = request.context;
+  const facts = story?.headlines ?? request.context.facts ?? [];
   const names = [...new Set(recentComments.map((turn) => turn.author))].slice(0, 4);
   const parts: string[] = [
     `Sažetak rasprave o temi „${threadTitle ?? request.context.community.name}“.`,
@@ -126,12 +159,15 @@ function summaryBody(
   parts.push(rng.pick(SUMMARY_VERDICTS));
   parts.push("Ono što nije potvrđeno izvorima treba uzeti sa rezervom.");
   const publishers = [...new Set(facts.map((fact) => fact.publisher))];
-  parts.push(
+  const sentence =
     publishers.length > 0
       ? `Izvori: ${publishers.join(", ")}.`
-      : "Izvori: u ovoj raspravi nisu navedeni.",
-  );
-  return { body: parts.join(" "), ids: facts.map((fact) => fact.id) };
+      : "Izvori: u ovoj raspravi nisu navedeni.";
+  parts.push(sentence);
+  return {
+    body: parts.join(" "),
+    citations: facts.map(({ id }) => ({ source: id, sentence })),
+  };
 }
 
 export class MockGenerationProvider implements TextGenerationProvider {
@@ -149,34 +185,39 @@ export class MockGenerationProvider implements TextGenerationProvider {
       return {
         body,
         script,
-        evidenceIds: summary.ids,
+        citations: summary.citations,
         usage: syntheticUsage(request, body),
         provider: this.name,
         model: "mock-deterministic-v1",
       };
     }
     const rng = new SeededRandom(request.repair ? `${request.seed}:repair` : request.seed);
+    const { story, facts = [] } = request.context;
     const parts: string[] = [];
-    const usedFacts: string[] = [];
+    let citations: QuotedCitation[] = [];
 
     const opener = rng.pick(OPENERS[request.intent]);
     parts.push(opener);
 
-    const parent = parentSentence(request);
-    if (parent && request.purpose === "reply") parts.push(parent);
-
-    const fact = factSentence(request, rng);
-    if (fact) {
-      parts.push(fact);
-      const chosen = (request.context.facts ?? []).find((item) => fact.includes(item.title));
-      if (chosen) usedFacts.push(chosen.id);
-    } else if (request.context.threadTitle) {
-      parts.push(
-        `Tema „${request.context.threadTitle}“ otvara više pitanja nego što na prvi pogled izgleda.`,
-      );
+    const reported = story && reportSentence(story, rng);
+    if (reported) {
+      // Nothing of the parent: it may name somebody, and a quotation is no source.
+      parts.push(reported);
+    } else {
+      const parent = parentSentence(request);
+      if (parent && request.purpose === "reply") parts.push(parent);
+      if (facts.length > 0) {
+        const fact = rng.pick(facts);
+        const sentence = factSentence(fact);
+        parts.push(sentence);
+        citations.push({ source: fact.id, sentence });
+      } else if (request.context.threadTitle) {
+        parts.push(
+          `Tema „${request.context.threadTitle}“ otvara više pitanja nego što na prvi pogled izgleda.`,
+        );
+      }
+      parts.push(styleSentence(request));
     }
-
-    parts.push(styleSentence(request));
 
     if (request.intent === "ask_question") parts.push(rng.pick(QUESTION_TAILS));
     else parts.push(rng.pick(CLOSERS));
@@ -185,7 +226,7 @@ export class MockGenerationProvider implements TextGenerationProvider {
     let title: string | undefined;
     if (request.purpose === "thread") {
       const hint = request.context.topicHint ?? request.context.community.name;
-      title = `Razgovor: ${hint}`;
+      title = reported ? newsTitle(reported) : `Razgovor: ${hint}`;
       // A new thread must tie to Serbia (the gate's topical check). When the
       // template names nothing Serbian, add a plain, gender-neutral anchor.
       const communityName = request.context.community.name;
@@ -196,8 +237,10 @@ export class MockGenerationProvider implements TextGenerationProvider {
     }
     if (request.purpose === "revision" && request.context.currentBody) {
       const reason = request.context.revisionReason ?? "preciznije formulisano";
-      body = `${request.context.currentBody}\n\nDopuna (${reason}): ${body}`;
+      const label = story ? "Dopuna:" : `Dopuna (${reason}):`;
+      body = `${request.context.currentBody}\n\n${label} ${body}`;
     }
+    if (story) citations = citeReport(story, body);
 
     const script = request.persona.scriptPreference;
     if (script === "Cyrillic") {
@@ -228,7 +271,7 @@ export class MockGenerationProvider implements TextGenerationProvider {
       title,
       body,
       script,
-      evidenceIds: usedFacts,
+      citations,
       memoryNote,
       usage: syntheticUsage(request, outputText),
       provider: this.name,

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { asc, eq } from "drizzle-orm";
-import { agentActions, communities, storyNotes } from "@/lib/db/schema";
+import { agentActions, communities, stories, storyNotes } from "@/lib/db/schema";
 import type { ReadArticle } from "@/lib/db/schema/sources";
 import { composeNote, noteBody } from "@/lib/news/compose-note";
 import { needsNote, sourceTextOf, type StoryRecord } from "@/lib/news/note-state";
@@ -39,7 +39,7 @@ async function loadWaitingStory(storyId: string, ctx: ServiceContext): Promise<S
       code: "notes_off",
     });
   }
-  const [story] = await loadStories(ctx.db, { id: storyId });
+  const [story] = await loadStories(ctx.db, eq(stories.id, storyId));
   if (!story) throw new DomainError("not_found", "Story not found.", { code: "story_gone" });
   if (story.hiddenAt) {
     throw new DomainError("forbidden", "The story is hidden.", { code: "story_hidden" });
@@ -90,7 +90,7 @@ export async function writeStoryNote(
 
   // The writer knows the articles as S1, S2...; it could garble a longer id.
   const byName = new Map(articles.map((article, index) => [`S${index + 1}`, article]));
-  const { draft, outcome, codes, report } = await composeNote(
+  const { draft, outcome, codes, problems, report } = await composeNote(
     {
       sources: [...byName].map(([id, article]) => ({ id, ...sourceTextOf(article) })),
       communities: active.map(({ slug, name, description }) => ({ slug, name, description })),
@@ -149,7 +149,7 @@ export async function writeStoryNote(
       {
         status: ACTION_STATUS[outcome],
         decisionCodes: codes,
-        gateReport: report ? gateReportForStorage(report) : null,
+        gateReport: report ? gateReportForStorage(report) : { problems },
         resultId: passed ? id : null,
       },
       now,

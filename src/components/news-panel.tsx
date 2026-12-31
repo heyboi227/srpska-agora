@@ -1,12 +1,11 @@
 import Link from "next/link";
-import { Fragment } from "react";
-import { describeCoverage } from "@/lib/news/explain";
 import { newsNotice } from "@/lib/news/panel";
 import type { DemoArticle, NewsOverview } from "@/lib/queries/sources";
 import type { NewsStory } from "@/lib/queries/stories";
 import { formatBelgradeDateTime } from "@/lib/time";
+import { pluralSr } from "@/lib/utils";
 import { PublishedTime } from "./published-time";
-import { StoryNote } from "./story-note";
+import { Story } from "./story";
 import { Badge } from "./ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 
@@ -49,7 +48,10 @@ export function NewsPanel({
         {(news.stories.length > 0 || news.examples.length > 0) && (
           <ul className="flex flex-col gap-3">
             {news.stories.map((story) => (
-              <Story key={story.id} story={story} now={now} />
+              <li key={story.id} className="text-sm">
+                <Story story={story} now={now} />
+                <Discussion thread={story.thread} />
+              </li>
             ))}
             {news.examples.map((article) => (
               <Example key={article.id} article={article} now={now} />
@@ -64,63 +66,14 @@ export function NewsPanel({
   );
 }
 
-/**
- * The headline of the first article, its publisher and time, and one link to
- * the full text; then the other publishers that write about the same event, and
- * the forum's own note if there is one.
- */
-function Story({ story, now }: { story: NewsStory; now: Date }) {
-  const { lead } = story;
-  // One link per publisher, to its first article.
-  const others = story.others.filter(
-    (article, index, all) =>
-      article.publisher !== lead.publisher &&
-      all.findIndex((other) => other.publisher === article.publisher) === index,
-  );
+/** The discussion about a story, as long as readers can open it. */
+function Discussion({ thread }: { thread: NewsStory["thread"] }) {
+  if (thread?.status !== "published") return null;
   return (
-    <li className="text-sm">
-      <a
-        href={lead.canonicalUrl}
-        rel="noopener noreferrer nofollow"
-        target="_blank"
-        className="group block no-underline hover:no-underline"
-      >
-        <span className="font-medium group-hover:underline">{lead.title}</span>
-        <span className="mt-0.5 block text-xs text-text-muted">
-          <span className="font-medium text-text">{lead.publisher}</span>
-          <span aria-hidden> · </span>
-          <PublishedTime article={lead} now={now} />
-          <span aria-hidden> · </span>
-          <span>{describeCoverage(story)}</span>
-        </span>
-        <span className="block text-xs underline">
-          Ceo tekst na {new URL(lead.canonicalUrl).hostname.replace(/^www\./, "")}
-        </span>
-      </a>
-      {others.length > 0 && (
-        <p className="mt-0.5 text-xs text-text-muted">
-          O istom događaju:{" "}
-          {others.map((article, index) => (
-            <Fragment key={article.id}>
-              {index > 0 && ", "}
-              <a
-                href={article.canonicalUrl}
-                title={article.title}
-                rel="noopener noreferrer nofollow"
-                target="_blank"
-              >
-                {article.publisher}
-              </a>
-            </Fragment>
-          ))}
-        </p>
-      )}
-      {story.note && (
-        <div className="mt-1.5">
-          <StoryNote note={story.note} now={now} />
-        </div>
-      )}
-    </li>
+    <p className="mt-1.5 text-xs text-text-muted">
+      Na forumu: <Link href={`/t/${thread.id}`}>{thread.title}</Link> (
+      {pluralSr(thread.commentCount, "komentar", "komentara", "komentara")})
+    </p>
   );
 }
 

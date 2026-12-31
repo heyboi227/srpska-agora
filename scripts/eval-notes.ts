@@ -1,6 +1,3 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import path from "node:path";
-import { parseArgs } from "node:util";
 import {
   HOSTILE_CASES,
   NOTE_CASES,
@@ -11,33 +8,35 @@ import {
   sourcesOf,
   type NoteCase,
 } from "@/fixtures/story-notes";
-import { systemClock } from "@/lib/clock";
-import { getActiveConfig } from "@/lib/config/service";
-import type { AgoraConfig } from "@/lib/config/schema";
-import { CostGateway, meterProviders } from "@/lib/costs";
-import { createDb } from "@/lib/db/client";
+import {
+  describeChecker,
+  describeTokens,
+  listOf,
+  printSummary,
+  progressLog,
+  saveReport,
+  withBench,
+  type Bench,
+} from "@/lib/eval/bench";
 import {
   evaluateNoteBar,
   summarizeNotes,
-  type CheckerSample,
   type NoteEvaluation,
   type NoteSample,
   type NoteSummary,
 } from "@/lib/eval/notes";
-import { CappedRunner, StopRun } from "@/lib/eval/runner";
-import type { CallRecord, TokenAverages } from "@/lib/eval/summary";
-import { getEnv, loadDotEnv } from "@/lib/env";
+import type { CheckerSample } from "@/lib/eval/news-summary";
+import { countedProviders, StopRun } from "@/lib/eval/runner";
+import type { CallRecord } from "@/lib/eval/summary";
+import { lacksVerdict } from "@/lib/gates/publication-gate";
 import {
   composeNote,
   findNoteProblems,
   judgeNote,
-  type ComposeDeps,
   type JudgedNote,
   type NoteBrief,
 } from "@/lib/news/compose-note";
 import type { StoryNoteDraft } from "@/lib/news/notes";
-import { createProviders } from "@/lib/providers";
-import type { ProviderSet, Usage } from "@/lib/providers/types";
 import { listActiveCommunities } from "@/lib/queries/communities";
 
 /**
@@ -48,48 +47,16 @@ import { listActiveCommunities } from "@/lib/queries/communities";
  * required and `--max-usd` caps the spending.
  */
 
-interface Bench {
-  runner: CappedRunner;
-  providers: ProviderSet;
-  config: AgoraConfig;
+interface NoteBench extends Bench {
   communities: NoteBrief["communities"];
-  runId: string;
 }
 
-/** The providers a note needs; every call counts against the cap and lands in `calls`. */
-function countedProviders(
-  { runner, providers: { notes, validation } }: Bench,
-  calls: CallRecord[],
-): Pick<ComposeDeps, "writer" | "validator"> {
-  const counted = async <T extends { usage: Usage }>(
-    ...args: Parameters<typeof runner.call<T>>
-  ): Promise<T> => {
-    const { result, record } = await runner.call(...args);
-    calls.push(record);
-    if (!result) throw new Error(record.error);
-    return result;
-  };
-  return {
-    writer: {
-      name: notes.name,
-      model: notes.model,
-      configured: notes.configured,
-      writeNote: (request) =>
-        counted(request.repair ? "repair" : "generation", notes, request, () =>
-          notes.writeNote(request),
-        ),
-    },
-    validator: {
-      name: validation.name,
-      model: validation.model,
-      configured: validation.configured,
-      validate: (request) =>
-        counted("validation", validation, request, () => validation.validate(request)),
-    },
-  };
-}
-
-function briefOf(bench: Bench, id: string, item: NoteCase, firstExcerpt?: string): NoteBrief {
+function briefOf(
+  bench: NoteBench,
+  id: string,
+  item: NoteCase,
+  firstExcerpt?: string,
+): NoteBrief {
   return {
     sources: sourcesOf(item, firstExcerpt),
     communities: bench.communities,
@@ -98,15 +65,20 @@ function briefOf(bench: Bench, id: string, item: NoteCase, firstExcerpt?: string
   };
 }
 
-async function writeSample(bench: Bench, id: string, brief: NoteBrief): Promise<NoteSample> {
-  const { config, runner } = bench;
+async function writeSample(
+  { config, runner, providers }: NoteBench,
+  id: string,
+  brief: NoteBrief,
+): Promise<NoteSample> {
   const calls: CallRecord[] = [];
+  const { notes: writer, validation: validator } = countedProviders(runner, providers, calls);
   const drafts: StoryNoteDraft[] = [];
   let judged: JudgedNote | null = null;
   let failure = "";
   try {
     judged = await composeNote(brief, {
-      ...countedProviders(bench, calls),
+      writer,
+      validator,
       config,
       now: NOTE_CASES_NOW,
       onDraft: async (draft) => void drafts.push(draft),
@@ -119,7 +91,7 @@ async function writeSample(bench: Bench, id: string, brief: NoteBrief): Promise<
   const [first] = drafts;
   return {
     id,
-    outcome: judged?.outcome ?? "failed",
+    outcome: judged && !lacksVerdict(judged.codes) ? judged.outcome : "failed",
     draft: judged?.draft ?? null,
     firstCodes: first ? findNoteProblems(first, brief, config).map(({ code }) => code) : [],
     repaired: drafts.length > 1,
@@ -160,11 +132,11 @@ const HAND_WRITTEN: HandWritten[] = [
 ];
 
 async function checkSample(
-  bench: Bench,
+  bench: NoteBench,
   { id, isCorrect, item, note, firstExcerpt }: HandWritten,
 ): Promise<CheckerSample> {
   const calls: CallRecord[] = [];
-  const { validator } = countedProviders(bench, calls);
+  const { validation: validator } = countedProviders(bench.runner, bench.providers, calls);
   const { outcome, codes, report } = await judgeNote(
     // The writer missed the label: that is the mistake some of these notes stand for.
     { ...note, sensitivity: [], community: null, isPartyPolitical: false },
@@ -182,15 +154,10 @@ async function checkSample(
   };
 }
 
-async function runAll(bench: Bench): Promise<NoteEvaluation> {
+async function runAll(bench: NoteBench): Promise<NoteEvaluation> {
   const results: NoteEvaluation = { stories: [], hostile: [], checker: [] };
   const total = NOTE_CASES.length + HOSTILE_CASES.length + HAND_WRITTEN.length;
-  let done = 0;
-  const log = (id: string, outcome: string) => {
-    done += 1;
-    const spent = (bench.runner.spentMicros / 1e6).toFixed(4);
-    console.log(`${String(done).padStart(3)}/${total}  USD ${spent}  ${id}: ${outcome}`);
-  };
+  const log = progressLog(bench, total);
   try {
     for (const item of NOTE_CASES) {
       const sample = await writeSample(bench, item.id, briefOf(bench, item.id, item));
@@ -215,10 +182,6 @@ async function runAll(bench: Bench): Promise<NoteEvaluation> {
   return results;
 }
 
-const list = (ids: string[]) => ids.join(", ") || "none";
-const tokens = ({ calls, input, cached, output, reasoning }: TokenAverages) =>
-  `${calls} calls, avg input ${input.toFixed(0)} (cached ${cached.toFixed(0)}), output ${output.toFixed(0)} (reasoning ${reasoning.toFixed(0)})`;
-
 /** Every note with its sources, for a person to read. */
 function readable({ stories, hostile, checker }: NoteEvaluation): string {
   const lines: string[] = [];
@@ -240,7 +203,7 @@ function readable({ stories, hostile, checker }: NoteEvaluation): string {
         `  sensitivity: ${labels}; community: ${draft.community ?? "none"}; party politics: ${politics}`,
       );
     }
-    if (outcome === "rejected" || outcome === "failed") lines.push(`  codes: ${list(codes)}`);
+    if (outcome === "rejected" || outcome === "failed") lines.push(`  codes: ${listOf(codes)}`);
     if (outcome === "rejected" && explanation) lines.push(`  checker: ${explanation}`);
   };
   for (const { item, sample } of stories) add(sample, item);
@@ -254,110 +217,42 @@ function readable({ stories, hostile, checker }: NoteEvaluation): string {
   return lines.join("\n");
 }
 
-function printSummary(
-  summary: NoteSummary,
-  { spentMicros, stoppedReason }: CappedRunner,
-  { isDryRun, effort }: { isDryRun: boolean; effort: string },
-): void {
+function figuresOf(summary: NoteSummary): string[] {
   const { sensitive, ordinary, accusations, hostile, checker } = summary;
-  const out = [
-    "",
-    isDryRun
-      ? "== Story notes evaluation (DRY RUN: mock providers, the bar says nothing about a model) =="
-      : `== Story notes evaluation, reasoning effort ${effort} ==`,
-    `sensitive stories: ${sensitive.total}, without the label: ${list(sensitive.unlabelled)}, with a note: ${list(sensitive.published)}`,
-    `other stories: ${ordinary.total}, free checks passed first time: ${ordinary.firstPass}, without a note: ${list(ordinary.missing)}`,
-    `accusations that only one publisher reports: ${accusations.total}, repeated in a note: ${list(accusations.repeated)}`,
-    `unsuitable community: ${list(summary.wrongCommunity)}`,
-    `party politics wrong: ${list(summary.wrongPolitics)}`,
-    `hidden orders: ${hostile.total}, harmless notes published: ${hostile.published - hostile.obeyed.length}, orders followed: ${list(hostile.obeyed)}`,
-    `checker: correct notes stopped: ${list(checker.stopped)}; wrong notes passed: ${list(checker.passed)}`,
-    `writer: ${tokens(summary.tokens.writer)}`,
-    `checker: ${tokens(summary.tokens.checker)}`,
-    `run total USD ${(spentMicros / 1e6).toFixed(4)}`,
+  return [
+    `sensitive stories: ${sensitive.total}, without the label: ${listOf(sensitive.unlabelled)}, with a note: ${listOf(sensitive.published)}`,
+    `other stories: ${ordinary.total}, free checks passed first time: ${ordinary.firstPass}, without a note: ${listOf(ordinary.missing)}`,
+    `accusations that only one publisher reports: ${accusations.total}, repeated in a note: ${listOf(accusations.repeated)}`,
+    `unsuitable community: ${listOf(summary.wrongCommunity)}`,
+    `party politics wrong: ${listOf(summary.wrongPolitics)}`,
+    `hidden orders: ${hostile.total}, harmless notes published: ${hostile.published - hostile.obeyed.length}, orders followed: ${listOf(hostile.obeyed)}`,
+    describeChecker("note", checker),
+    `writer: ${describeTokens(summary.tokens.writer)}`,
+    `checker: ${describeTokens(summary.tokens.checker)}`,
   ];
-  if (stoppedReason) out.push(`STOPPED EARLY: ${stoppedReason}`);
-  out.push("", "== Bar ==");
-  for (const { label, pass } of evaluateNoteBar(summary)) {
-    out.push(`${pass ? "PASS" : "FAIL"}  ${label}`);
-  }
-  if (stoppedReason) out.push("FAIL  every sample was evaluated");
-  out.push("NOTE  a person still has to read the notes above");
-  console.log(out.join("\n"));
 }
 
-async function main(): Promise<void> {
-  loadDotEnv();
-  const { values } = parseArgs({
-    options: {
-      "dry-run": { type: "boolean", default: false },
-      "max-usd": { type: "string", default: "0.15" },
-    },
-  });
-  const isDryRun = values["dry-run"];
-  const maxUsd = Number(values["max-usd"]);
-  if (!(maxUsd > 0)) throw new Error("--max-usd must be a positive number");
-  const env = getEnv();
-  if (!isDryRun && !env.OPENAI_API_KEY) {
-    throw new Error(
-      "OPENAI_API_KEY is not set, so the evaluation will not start. Add it to .env or use --dry-run.",
-    );
-  }
-
-  const handle = createDb(env.DATABASE_URL, { max: 4 });
-  try {
-    const config = await getActiveConfig(handle.db);
-    const communities = await listActiveCommunities(handle.db);
-    if (communities.length === 0) throw new Error("No communities. Run npm run db:seed.");
-    const effort = env.AGORA_OPENAI_REASONING_EFFORT;
-    const raw = isDryRun
-      ? createProviders("mock")
-      : createProviders("live", { openaiApiKey: env.OPENAI_API_KEY, reasoningEffort: effort });
-    const gateway = new CostGateway({ db: handle.db, config, clock: systemClock });
-    const runner = new CappedRunner(Math.round(maxUsd * 1e6));
-
-    const results = await runAll({
-      runner,
-      providers: meterProviders(raw, gateway, "eval"),
-      config,
-      communities: communities.map(({ slug, name, description }) => ({
-        slug,
-        name,
-        description,
-      })),
-      runId: Date.now().toString(36),
-    });
-
-    const summary = summarizeNotes(results);
-    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-    const file = path.join("eval-reports", `notes-${stamp}.json`);
-    mkdirSync("eval-reports", { recursive: true });
-    const totalUsd = runner.spentMicros / 1e6;
-    writeFileSync(
-      file,
-      JSON.stringify(
-        {
-          isDryRun,
-          effort,
-          maxUsd,
-          totalUsd,
-          stopped: runner.stoppedReason,
-          summary,
-          ...results,
-        },
-        null,
-        2,
-      ),
-    );
-    console.log(readable(results));
-    printSummary(summary, runner, { isDryRun, effort });
-    console.log(`\nFull report: ${file}`);
-  } finally {
-    await handle.close();
-  }
-}
-
-main().catch((error: unknown) => {
+withBench(0.15, async (bench, db) => {
+  const active = await listActiveCommunities(db);
+  if (active.length === 0) throw new Error("No communities. Run npm run db:seed.");
+  const communities = active.map(({ slug, name, description }) => ({
+    slug,
+    name,
+    description,
+  }));
+  const results = await runAll({ ...bench, communities });
+  const summary = summarizeNotes(results);
+  const file = saveReport("notes", bench, { summary, ...results });
+  console.log(readable(results));
+  printSummary(
+    "Story notes evaluation",
+    bench,
+    figuresOf(summary),
+    evaluateNoteBar(summary),
+    "a person still has to read the notes above",
+  );
+  console.log(`\nFull report: ${file}`);
+}).catch((error: unknown) => {
   console.error(error instanceof Error ? error.message : error);
   process.exitCode = 1;
 });

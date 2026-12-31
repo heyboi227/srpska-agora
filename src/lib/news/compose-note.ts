@@ -6,7 +6,12 @@ import {
   type GateInput,
   type GateReport,
 } from "@/lib/gates/publication-gate";
-import type { NewsSource, StoryNoteProvider, StoryNoteRequest } from "@/lib/providers/types";
+import type {
+  DraftProblem,
+  NewsSource,
+  StoryNoteProvider,
+  StoryNoteRequest,
+} from "@/lib/providers/types";
 import { checkNote } from "./note-checks";
 import { HEADLINE_ONLY, headlineReasons, tidyDraft, type StoryNoteDraft } from "./notes";
 
@@ -29,6 +34,8 @@ export interface JudgedNote {
   draft: StoryNoteDraft;
   outcome: "published" | "headline_only" | "rejected";
   codes: string[];
+  /** What code alone found wrong. */
+  problems: DraftProblem[];
   /** null when code alone settled the outcome. */
   report: GateReport | null;
 }
@@ -90,16 +97,17 @@ export async function judgeNote(
 ): Promise<JudgedNote> {
   if (isHeadlineOnly(draft, brief)) {
     const labels = draft.sensitivity.map((reason) => `sensitive:${reason}`);
-    return { draft, outcome: "headline_only", codes: [HEADLINE_ONLY, ...labels], report: null };
+    const codes = [HEADLINE_ONLY, ...labels];
+    return { draft, outcome: "headline_only", codes, problems: [], report: null };
   }
   const problems = findNoteProblems(draft, brief, deps.config);
   if (problems.length > 0) {
     const codes = [...new Set(problems.map(({ code }) => code))];
-    return { draft, outcome: "rejected", codes, report: null };
+    return { draft, outcome: "rejected", codes, problems, report: null };
   }
   const report = await runPublicationGate(gateInput(draft, brief), deps);
   const outcome = report.outcome === "pass" ? "published" : "rejected";
-  return { draft, outcome, codes: report.codes, report };
+  return { draft, outcome, codes: report.codes, problems, report };
 }
 
 /** Everything code alone finds wrong; nothing when the story stays a headline anyway. */
@@ -107,11 +115,11 @@ export function findNoteProblems(
   draft: StoryNoteDraft,
   brief: NoteBrief,
   config: AgoraConfig,
-): { code: string; detail?: string }[] {
+): DraftProblem[] {
   if (isHeadlineOnly(draft, brief)) return [];
   return [
     ...checkNote(draft, new Map(brief.sources.map((source) => [source.id, source]))),
-    ...runFreeChecks(gateInput(draft, brief), config).blocking.map((code) => ({ code })),
+    ...runFreeChecks(gateInput(draft, brief), config).problems,
   ];
 }
 

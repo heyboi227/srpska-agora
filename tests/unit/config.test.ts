@@ -83,12 +83,23 @@ describe("configuration presets", () => {
     }
   });
 
+  it("lets the personas take sides, also in revisions stored before they could", () => {
+    expect(STANDARD_PRESET.personas.takePoliticalSides).toBe(true);
+    expect(QUIET_PRESET.personas.takePoliticalSides).toBe(true);
+    const legacy = structuredClone(STANDARD_PRESET) as unknown as {
+      personas: Record<string, unknown>;
+    };
+    delete legacy.personas.takePoliticalSides;
+    expect(safeParseConfig(legacy).data?.personas.takePoliticalSides).toBe(true);
+  });
+
   it("changes limits with a preset, never the administrator's switches", () => {
     const current = structuredClone(STANDARD_PRESET);
     current.runtime.mode = "live";
     current.runtime.pauseAllActions = true;
     current.runtime.pausePaidActions = true;
     current.news.readFeeds = true;
+    current.personas.takePoliticalSides = false;
     const next = switchToPreset(current, "quiet");
     expect(next.content).toEqual(QUIET_PRESET.content);
     expect(next.budget).toEqual(QUIET_PRESET.budget);
@@ -98,6 +109,7 @@ describe("configuration presets", () => {
       pausePaidActions: true,
     });
     expect(next.news.readFeeds).toBe(true);
+    expect(next.personas.takePoliticalSides).toBe(false);
     expect(switchToPreset(STANDARD_PRESET, "quiet")).toEqual(QUIET_PRESET);
   });
 
