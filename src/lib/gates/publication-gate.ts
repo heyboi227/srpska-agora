@@ -51,6 +51,8 @@ export interface GateInput {
   claims?: EvidencedClaim[];
   /** Set for posts about a news story, whose facts are then all in `evidence`. */
   news?: NewsThread;
+  /** Revisions only: sentences that stay although the report no longer has what they rest on. */
+  outdated?: readonly string[];
   /** New threads only: existing threads on the same topic, found by the caller. */
   similarThreads?: { id: string; title: string }[];
   /** New threads only: this one is about party politics, which has had its share. */
@@ -140,10 +142,10 @@ export interface FreeChecks {
 
 /** What a post says against what it cites; for a summary, which cites as a whole, less of it. */
 function checkFacts(input: GateInput): DraftProblem[] {
-  const { kind, title, body, claims = [], evidence = [], news } = input;
+  const { kind, title, body, claims = [], outdated, evidence = [], news } = input;
   if (POST_KINDS.has(kind)) {
     return checkPost(
-      { title: TITLE_KINDS.has(kind) ? title : undefined, body, claims },
+      { title: TITLE_KINDS.has(kind) ? title : undefined, body, claims, outdated },
       evidence,
       news,
     );

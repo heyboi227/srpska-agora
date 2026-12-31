@@ -21,10 +21,26 @@ export const NEGATIVE_VOTE_CHANCE = 0.15;
 /** A comment is revised at most this many times by the scheduler. */
 export const MAX_REVISION_NUMBER = 3;
 
-/** After this many failed notes or threads about one story in a day, the next story gets its turn. */
-export const MAX_FAILURES_PER_STORY = 2;
+/** After so many failed attempts in a day at a story's note, its thread or one revision, others get their turn. */
+export const MAX_FAILURES_PER_TARGET = 2;
 
-/** So many replies may be planned to bring one piece of news into a thread. */
+/**
+ * A thread where so many replies were stopped today, and no fewer than were
+ * published, rests until tomorrow: every further attempt would be paid for.
+ */
+export const MIN_STOPPED_REPLIES = 3;
+
+/**
+ * After this long, a report that concerns a discussion gets its note even if the
+ * pace of the hour has no room for one: it may be that people were hurt. The
+ * discussion rests until somebody has read it.
+ */
+export const MAX_NOTE_WAIT_HOURS = 1;
+
+/** One note in so many is kept for such reports, so that those of the evening are read too. */
+export const ONE_NOTE_KEPT_IN = 6;
+
+/** So many replies may fail to bring the latest news into a thread before the forum gives up. */
 export const MAX_REPLIES_WITH_NEWS = 2;
 
 /** Slot kinds are filled in this order... */

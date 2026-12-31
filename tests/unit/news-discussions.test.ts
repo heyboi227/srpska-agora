@@ -1,15 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { storyRecordOf } from "@/fixtures/news-posts";
+import { PERSONA_FIXTURES } from "@/fixtures/personas";
 import { NOTE_CASES, NOTE_CASES_NOW } from "@/fixtures/story-notes";
 import { STANDARD_PRESET } from "@/lib/config/presets";
 import { presentFacts, translateCitations } from "@/lib/context/facts";
+import { briefPersona, readConvictions } from "@/lib/context/persona";
+import { keptCitations } from "@/lib/domain/compose-post";
 import type { Discussion } from "@/lib/domain/discussions";
 import { runFreeChecks } from "@/lib/gates/publication-gate";
 import type { NoteRow, StoryRecord } from "@/lib/news/note-state";
+import { knownPolitics } from "@/lib/news/political-background";
 import { readClaims } from "@/lib/news/post-checks";
 import { newFacts, storyBrief, type CitedArticle } from "@/lib/news/story-brief";
 import { MockGenerationProvider } from "@/lib/providers/mock/generator";
-import type { GenerationRequest } from "@/lib/providers/types";
+import type { GenerationRequest, PersonaBrief } from "@/lib/providers/types";
 
 function briefOf(story: StoryRecord) {
   const brief = storyBrief(story);
@@ -79,6 +83,40 @@ describe("what is new since a discussion began", () => {
     expect(news(before, {}, [{ articleId: S1, citedAt: hoursLater(4) }])).toEqual([S2]);
   });
 
+  it("not again when the next report repeats it", () => {
+    const later = (points: NoteRow["points"]) => ({
+      ...bridge,
+      notes: [
+        { ...present, id: "latest", points, createdAt: hoursLater(5) },
+        { ...present, id: "later", createdAt: hoursLater(3) },
+        { ...present, points: [first] },
+      ],
+    });
+    const newAfter = (points: NoteRow["points"]) => {
+      const story = later(points);
+      const cited = [{ articleId: S2, citedAt: hoursLater(4) }];
+      return newFacts(story, briefOf(story), { openedAt, cited }).map(({ id }) => id);
+    };
+    expect(newAfter([first, second])).toEqual([]);
+    expect(newAfter([first, { ...second, text: "Autobusi idu preko Ade." }])).toEqual([]);
+    expect(
+      newAfter([first, { ...second, text: `${second.text} Važi do 17. januara.` }]),
+    ).toEqual([S2]);
+  });
+
+  it("not when another publisher brings what the thread has heard", () => {
+    const bothSay = (point: typeof first) => ({ ...point, articleIds: [S1, S2] });
+    // It began with this sentence.
+    expect(news({ points: [first] }, { points: [bothSay(first)] })).toEqual([]);
+    // Somebody has told it from the other article.
+    const twoNew = { points: [first, bothSay(second)] };
+    const early = { points: [{ ...first, articleIds: ["elsewhere"] }] };
+    expect(news(early, twoNew)).toEqual([S1, S2]);
+    const told = (articleId: string) => [{ articleId, citedAt: hoursLater(4) }];
+    expect(news(early, twoNew, told(S1))).toEqual([]);
+    expect(news(early, twoNew, told(S2))).toEqual([]);
+  });
+
   it("a draft that was refused was never the report", () => {
     const refused = { ...present, id: "refused", status: "rejected" as const };
     const story = { ...bridge, notes: [{ ...present, createdAt: hoursLater(3) }, refused] };
@@ -125,6 +163,25 @@ describe("a story as the writer gets it", () => {
       { text: "Toga u tekstu nema.", evidenceIds: ["c"] },
     ]);
   });
+
+  it("what a revision leaves as it was keeps its sources, unless it names others", () => {
+    const cite = (source: string, sentence: string) => ({ source, sentence });
+    const revised = {
+      body: "Most je zatvoren zbog pukotine. Kola idu na Gazelu i na Adu. Popravka je počela.",
+      citations: [cite("d", "kola idu na gazelu i na adu")],
+    };
+    expect(
+      keptCitations(revised, [
+        cite("a", "Most je zatvoren zbog pukotine."),
+        cite("b", "Most je zatvoren zbog pukotine."),
+        cite("b", "Kola idu na Gazelu i na Adu."),
+        cite("c", "Popravka traje 14 dana."),
+      ]),
+    ).toEqual([
+      cite("a", "Most je zatvoren zbog pukotine."),
+      cite("b", "Most je zatvoren zbog pukotine."),
+    ]);
+  });
 });
 
 describe("the summary of a discussion about news", () => {
@@ -162,27 +219,28 @@ describe("the mock writer on a story", () => {
     ["revision", "revision_comment"],
   ] as const;
   const stories = NOTE_CASES.flatMap(({ id, note }) => (note ? [id] : []));
+  const goran = {
+    id: "goran-bec",
+    slug: "goran-bec",
+    displayName: "Goran iz Beča",
+    style: "Smiren.",
+    vocabularyNotes: "",
+    interests: ["dijaspora"],
+  };
 
   const write = async (
     discussion: Discussion,
     purpose: GenerationRequest["purpose"],
-    scriptPreference: "Latin" | "Cyrillic",
+    persona: PersonaBrief,
+    slug = "vesti-i-drustvo",
   ) => {
     const { names, ...offered } = presentFacts([], discussion);
     const post = await new MockGenerationProvider().generate({
       purpose,
-      persona: {
-        id: "goran-bec",
-        slug: "goran-bec",
-        displayName: "Goran iz Beča",
-        style: "Smiren.",
-        scriptPreference,
-        vocabularyNotes: "",
-        interests: ["dijaspora"],
-      },
+      persona,
       intent: purpose === "thread" ? "introduce_topic" : "add_context",
       context: {
-        community: { slug: "vesti-i-drustvo", name: "Vesti i društvo", description: "" },
+        community: { slug, name: "Vesti i društvo", description: "" },
         parentChain: [{ author: "Student iz Niša", body: "To je rekao i Novak Đoković." }],
         ...offered,
       },
@@ -191,37 +249,54 @@ describe("the mock writer on a story", () => {
       maxOutputTokens: 1000,
       maxBodyCharacters: 6000,
     });
-    return { post, claims: readClaims(post.body, translateCitations(post.citations, names)) };
+    const claims = readClaims(post.body, translateCitations(post.citations, names));
+    const { problems } = runFreeChecks(
+      {
+        kind: KINDS.find(([written]) => written === purpose)![1],
+        title: post.title,
+        body: post.body,
+        context: { communitySlug: "v", communityName: "V", inheritsTopic: true },
+        evidence: discussion.brief.facts,
+        claimedEvidenceIds: claims.flatMap(({ evidenceIds }) => evidenceIds),
+        claims,
+        news: discussion.thread,
+        seed: discussion.brief.storyId,
+      },
+      STANDARD_PRESET,
+    );
+    return { post, claims, problems };
   };
 
   it.each(stories)("%s: posts of every kind and in both scripts pass", async (id) => {
-    const discussion = discussionOf(id);
-    for (const [purpose, kind] of KINDS) {
-      for (const script of ["Latin", "Cyrillic"] as const) {
-        const { post, claims } = await write(discussion, purpose, script);
-        const { problems } = runFreeChecks(
-          {
-            kind,
-            title: post.title,
-            body: post.body,
-            context: { communitySlug: "v", communityName: "V", inheritsTopic: true },
-            evidence: discussion.brief.facts,
-            claimedEvidenceIds: claims.flatMap(({ evidenceIds }) => evidenceIds),
-            claims,
-            news: discussion.thread,
-            seed: id,
-          },
-          STANDARD_PRESET,
-        );
-        expect(problems, `${purpose}, ${script}`).toEqual([]);
-        expect(claims, `${purpose}, ${script}`).not.toEqual([]);
+    for (const [purpose] of KINDS) {
+      for (const scriptPreference of ["Latin", "Cyrillic"] as const) {
+        const persona = { ...goran, scriptPreference };
+        const { claims, problems } = await write(discussionOf(id), purpose, persona);
+        expect(problems, `${purpose}, ${scriptPreference}`).toEqual([]);
+        expect(claims, `${purpose}, ${scriptPreference}`).not.toEqual([]);
       }
     }
   });
 
+  it.each(PERSONA_FIXTURES)("$slug argues for its side in politics", async (fixture) => {
+    const persona = briefPersona({ ...fixture, id: fixture.slug }, { takesSides: true });
+    const discussion = discussionOf("koalicija");
+    const politics = knownPolitics(fixture.politics, { takesSides: true });
+    const debate = { ...discussion, thread: { ...discussion.thread, politics } };
+    const { thesis } = readConvictions(fixture.politics);
+    for (const [purpose] of KINDS) {
+      const { post, problems } = await write(debate, purpose, persona, "politika");
+      expect(post.body, purpose).toContain(thesis);
+      expect(problems, purpose).toEqual([]);
+      const elsewhere = await write(debate, purpose, persona, "sport");
+      expect(elsewhere.post.body, purpose).not.toContain(thesis);
+    }
+  });
+
   it("takes up what nobody has mentioned", async () => {
+    const persona = { ...goran, scriptPreference: "Latin" as const };
     for (const id of ["most-S1", "most-S2"]) {
-      const { claims } = await write(discussionOf("most", [id]), "reply", "Latin");
+      const { claims } = await write(discussionOf("most", [id]), "reply", persona);
       expect(claims.map(({ evidenceIds }) => evidenceIds)).toEqual([[id]]);
     }
   });

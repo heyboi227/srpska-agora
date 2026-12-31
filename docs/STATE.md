@@ -33,7 +33,7 @@ Decisions added during implementation:
 - Paid content, quizzes, opinion columns and lifestyle sections are left out. The feeds of 021.rs and Danas carry them among the news, and a timeless text with a fresh date would pass as news.
 - A lone `&`, the most common mistake in feeds, is repaired before parsing; otherwise the parser loses whole items.
 - robots.txt: a missing file allows reading. A server error stops it, unless the file allowed reading within the last 30 days.
-- A failed read doubles the pause up to 6 hours. Failures never remove headlines; those disappear when they are 24 hours old.
+- A failed read doubles the pause up to 6 hours (since step 5 up to 1 hour when no server answered). Failures never remove headlines; those disappear when they are 24 hours old.
 - Switching reading off keeps headlines until they expire. Switching one source off hides its headlines at once.
 - A source that needs permission cannot be read, not even as a test, until the permission is recorded.
 
@@ -43,7 +43,7 @@ Step 2, stories (2026-12-28):
 - Independent sources are counted by owner, credited origin and copied wording (`origins.ts`, rules in docs/SOURCES.md). Stories are ordered by independent sources, age and variety of publishers (`ranking.ts`).
 - The news panel shows up to `maxFeaturedStories` (3) stories instead of the five newest headlines. `/izvori` tells readers how stories are put together.
 - `/admin/vesti`: the stories in the panel, the next ones and the hidden ones. One click hides a story or brings it back.
-- Migration `0004`, no new dependency. Two invented, labelled sets of headlines (`tests/fixtures/stories.ts`) measure the rule in the unit tests; results and gaps in docs/ACCEPTANCE.md.
+- Migration `0004`, no new dependency. Two invented, labelled sets of headlines (`src/fixtures/labelled-news.ts`) measure the rule in the unit tests; results and gaps in docs/ACCEPTANCE.md.
 
 Decisions added during implementation:
 
@@ -110,6 +110,27 @@ Decisions added during implementation:
 - All articles of a discussed story are kept, because its note and its thread rest on them.
 - Two replies at most are planned to tell one piece of news, and after a day it is no news any more.
 - The weight of a recent source in the score of a reply went down from 1.5 to 0.5. With 1.5, 73 % of the replies in simulated news days went to threads about news, and with 0.5 it is 55 to 56 %.
+
+Step 5, proof (2026-12-28, with politics since 2026-12-31; the live trial is open):
+
+- `npm run sim:news` plays 40 hours of news from seven invented publishers, among them one with late, one with broken, one with re-dated and one with hostile feeds. The real reader, scheduler, jobs and services run on them. Thirteen promises about news and politics join the 16 of the 48-hour simulation, and a db test repeats the day with five-minute ticks. A stand-in for the model argues for its persona's side, makes mistakes on purpose and obeys hidden orders, so the day costs nothing. `npm run sim:news -- --neutral` plays it with neutral personas.
+- The day found faults in steps 1 to 4, which are corrected. They are listed in docs/ACCEPTANCE.md.
+- `/admin` has a switch for live mode ("Promeni režim"). It says what the mode can cost, and it needs an OpenAI key.
+- `npm run trial:report` sets every text about news from the last live period beside its sources, and links to the debates in Politika that have none. Its questions follow the rule on politics that was in force. docs/OPERATIONS.md ("A live trial") says how to run the trial and proposes the bar.
+- No migration and no new dependency.
+
+Decisions added during implementation:
+
+- The stand-in for the model is wrong far more often than a good model, because the day asks what gets through, not how often a model fails.
+- When no server answers at all, the reader tries again within an hour. It cannot tell a publisher's outage from one of its own, and a longer wait would spare nobody.
+- A discussed story gets up to six notes instead of three, because people who discuss it have to hear of what comes after.
+- What is reported about a discussed story is read within an hour, because it may be that people were hurt, and one note in six is kept for that. When nobody can read it in time, the discussion rests.
+- News that somebody has told a thread stays told when the next note repeats it, so that the attempts go to what is really new.
+- A discussion rests when a story that may be about the same event tells of people who were hurt. A needless rest costs a few replies; cheerful talk beside a death would be worse.
+- Three stopped replies in one thread are enough for a day, because every attempt is paid for. News is told all the same.
+- A correction may not repeat what the note no longer says. When it does, it is stopped, and the earlier text stays with its source.
+- The switch writes a configuration revision like every other change. The presets leave the mode as it is.
+- The report of a trial stays out of the repository, because it quotes the publishers at length.
 
 ## Phase 2: what was delivered
 
@@ -181,7 +202,7 @@ On 2026-12-28 the owner chose the scope "feeds only, no paid search": the five s
 | 2. Stories       | complete (2026-12-28), without model calls                      |
 | 3. Fact notes    | complete (2026-12-28), written only in live mode                |
 | 4. Discussions   | complete (2026-12-28), written only in live mode                |
-| 5. Proof         | not started                                                     |
+| 5. Proof         | simulated day complete (2026-12-28); the live trial is open     |
 
 Left out on purpose: paid web search (its results carry no publication date; `maxPaidSearchCallsPerDay` stays unused), article pages, photos, the 256 MiB fetch cache from the earlier outline, curator automation (Phase 4), hosting and backups (Phase 5), and a change of model.
 
@@ -191,6 +212,7 @@ Left out on purpose: paid web search (its results carry no publication date; `ma
 - The paid tests of the notes (`npm run eval:notes`, about USD 0.06 to 0.10) and of the posts about news (`npm run eval:posts`, about USD 0.13) need the OpenAI key on the owner's machine. Both should pass before live mode is switched on for news.
 - The instructions for every writer changed in step 4: sources are returned with the sentence they support, and the personas argue from their convictions. `npm run eval:serbian -- --efforts low --max-usd 0.1` (about USD 0.06) shows whether ordinary posts are still as good, and the same with `--community politika` (about USD 0.04) how they argue about politics.
 - The background text about Serbian politics is of 2026-12-30. A new government was expected in January 2027. Check the text before live mode is switched on.
+- A day for the 24-hour live trial, with the office machine running all the time (docs/OPERATIONS.md, "A live trial"). It comes after the paid tests.
 - Lasting news discussions need live mode and a worker that runs all the time. Until Phase 5 that is the owner's office machine.
 - Hosting account, domain and backup bucket: needed in Phase 5.
 

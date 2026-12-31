@@ -64,28 +64,41 @@ export interface CitedArticle {
 
 /**
  * What has happened since a discussion began: facts from articles the report did
- * not rest on then, and facts with a name or a number it did not have. A fact
- * that somebody has cited since the report was last written is no news there.
+ * not rest on then, and facts with a name or a number it did not have. What the
+ * thread began with or somebody has told it meanwhile is no news there, whichever
+ * publisher reports it.
  */
 export function newFacts(
   story: StoryRecord,
   brief: StoryBrief,
   { openedAt, cited }: { openedAt: Date; cited: readonly CitedArticle[] },
 ): FactItem[] {
-  const before = story.notes
-    .filter(({ status, createdAt }) => status === "published" && createdAt <= openedAt)
+  // Newest first.
+  const reports = story.notes.filter(({ status }) => status === "published");
+  const atFirst = reports
+    .filter(({ createdAt }) => createdAt <= openedAt)
     .flatMap(({ points }) => points);
-  const knownArticles = new Set(before.flatMap(({ articleIds }) => articleIds));
-  const said = readVocabulary(
-    [],
-    before.map(({ text }) => text),
-  );
+  /** What the report had from an article each time somebody cited it. */
+  const toldFrom = (id: string) =>
+    cited
+      .filter(({ articleId }) => articleId === id)
+      .flatMap(({ citedAt }) => {
+        const report = reports.find(({ createdAt }) => createdAt <= citedAt);
+        return (report?.points ?? []).filter(({ articleIds }) => articleIds.includes(id));
+      });
+  const told = [...new Set(cited.map(({ articleId }) => articleId))].flatMap(toldFrom);
+  const sentences = new Set([...atFirst, ...told].map(({ text }) => text));
+  const knownArticles = new Set(atFirst.flatMap(({ articleIds }) => articleIds));
+
   return brief.facts.filter(({ id, summary }) => {
-    if (cited.some((c) => c.articleId === id && c.citedAt >= brief.writtenAt)) return false;
-    return (
-      !knownArticles.has(id) ||
-      unknownNames(summary, said).length > 0 ||
-      unknownNumbers(summary, said).length > 0
+    const points = brief.report.filter(({ evidenceIds }) => evidenceIds.includes(id));
+    if (points.every(({ text }) => sentences.has(text))) return false;
+    const toldHere = toldFrom(id);
+    if (!knownArticles.has(id) && toldHere.length === 0) return true;
+    const said = readVocabulary(
+      [],
+      [...atFirst, ...toldHere].map(({ text }) => text),
     );
+    return unknownNames(summary, said).length > 0 || unknownNumbers(summary, said).length > 0;
   });
 }

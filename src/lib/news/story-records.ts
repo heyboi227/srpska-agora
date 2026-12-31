@@ -36,6 +36,7 @@ export async function loadStories(
         publishedAt: articles.publishedAt,
         publishedDateOnly: articles.publishedDateOnly,
         retrievedAt: articles.retrievedAt,
+        contentChangedAt: articles.contentChangedAt,
         contentHash: articles.contentHash,
         sourceId: articles.sourceId,
         publisher: sources.publisherName,

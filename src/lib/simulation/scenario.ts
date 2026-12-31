@@ -2,6 +2,7 @@ import { STANDARD_PRESET } from "@/lib/config/presets";
 import type { AgoraConfig } from "@/lib/config/schema";
 import { SIMULATION_PRICE_TABLE, type PriceTable } from "@/lib/costs";
 import { DEFAULT_BAD_DRAFT_RATE, type FaultRates } from "./faults";
+import { NEWS_DAY_START } from "./news/press";
 
 /** A half-open window measured in simulated hours from the start. */
 export interface HourWindow {
@@ -45,6 +46,8 @@ export interface Scenario {
   /** The first model-driven decision planned at or after this hour fails on every attempt. */
   scriptedFailureHour: number | null;
   retention: RetentionFixtures;
+  /** Whether invented publishers bring out news, which the forum reads and talks about. */
+  hasNews: boolean;
 }
 
 export const DEFAULT_START = new Date("2026-11-02T04:00:00Z");
@@ -53,6 +56,8 @@ export interface ScenarioOptions {
   tickMinutes?: number;
   hours?: number;
   seed?: string;
+  /** The rule for the day the forum is published: nobody takes a side in politics. */
+  isNeutral?: boolean;
 }
 
 /**
@@ -67,8 +72,9 @@ export function defaultScenario(options: ScenarioOptions = {}): Scenario {
   const tickMinutes = options.tickMinutes ?? 1;
   const config = structuredClone(STANDARD_PRESET);
   config.runtime.schedulerTickSeconds = tickMinutes * 60;
+  config.personas.takePoliticalSides = !options.isNeutral;
   return {
-    name: "default-48h",
+    name: `default-48h${options.isNeutral ? "-neutral" : ""}`,
     start: DEFAULT_START,
     hours: options.hours ?? 48,
     tickMinutes,
@@ -94,6 +100,31 @@ export function defaultScenario(options: ScenarioOptions = {}): Scenario {
       memories: 70,
       expiredMemories: 10,
     },
+    hasNews: false,
+  };
+}
+
+/**
+ * Monday 28 December 2026, 05:00 in Belgrade, until 21:00 on Tuesday, in live mode with
+ * stand-ins for the model. The worker is down from 07:00 to 07:45 on Monday and the forum
+ * paused from 22:00 to 23:00. What the publishers and the administrator do is in `news/`.
+ */
+export function newsDayScenario(options: ScenarioOptions = {}): Scenario {
+  const base = defaultScenario(options);
+  base.config.runtime.mode = "live";
+  base.config.news.readFeeds = true;
+  return {
+    ...base,
+    name: `news-day${options.isNeutral ? "-neutral" : ""}`,
+    start: NEWS_DAY_START,
+    hours: options.hours ?? 40,
+    workerOutage: { fromHour: 2, toHour: 2.75 },
+    forumPause: { fromHour: 17, toHour: 18 },
+    lowerDailyLimit: null,
+    cutDailyLimitHour: null,
+    duplicateDeliveryHour: 10,
+    scriptedFailureHour: 12,
+    hasNews: true,
   };
 }
 

@@ -1,7 +1,7 @@
 import type { AgoraConfig } from "@/lib/config/schema";
 import type { ActionKind } from "@/lib/jobs/types";
 import { hasRoomForPartyPolitics } from "@/lib/news/party-politics";
-import type { StoryTopic } from "./news";
+import type { SnapshotStory, StoryTopic } from "./news";
 import { dailyMaxFor } from "./pacing";
 import {
   usageOf,
@@ -10,7 +10,12 @@ import {
   type SnapshotComment,
   type SnapshotThread,
 } from "./snapshot";
-import { MAX_FAILURES_PER_STORY, MAX_REVISION_NUMBER } from "./weights";
+import {
+  MAX_FAILURES_PER_TARGET,
+  MAX_REVISION_NUMBER,
+  MIN_STOPPED_REPLIES,
+  ONE_NOTE_KEPT_IN,
+} from "./weights";
 
 /** Why a candidate was removed. Tests assert these codes. */
 export type IneligibleReason =
@@ -32,12 +37,15 @@ export type IneligibleReason =
   | "not_author"
   | "revision_limit"
   | "revision_in_flight"
+  | "revision_failed_today"
   | "own_content"
   | "already_voted"
   | "summary_in_flight"
   | "note_in_flight"
   | "note_failed_today"
+  | "note_kept_for_discussions"
   | "story_closed"
+  | "replies_stopped_today"
   | "thread_in_flight"
   | "thread_failed_today"
   | "news_share"
@@ -144,6 +152,11 @@ export function replyReason(
 ): IneligibleReason | null {
   const { thread } = target;
   if (thread.story === "closed") return "story_closed";
+  // Something new is told all the same: it may take away what the replies were stopped for.
+  const { published = 0, stopped = 0 } = snap.repliesToday.get(thread.id) ?? {};
+  if (thread.story !== "moved_on" && stopped >= MIN_STOPPED_REPLIES && stopped >= published) {
+    return "replies_stopped_today";
+  }
   if (!persona.affinity.has(thread.communityId)) return "not_member";
   const targetId = target.type === "thread" ? thread.id : target.comment.id;
   if (snap.queuedReplyTargets.has(targetId)) return "reply_in_flight";
@@ -212,6 +225,7 @@ export function revisionReason(
   if (comment.authorPersonaId !== persona.id) return "not_author";
   if (comment.revision >= MAX_REVISION_NUMBER) return "revision_limit";
   if (snap.queuedRevisionTargets.has(comment.id)) return "revision_in_flight";
+  if (hasFailedToday(snap, "revision", comment.id)) return "revision_failed_today";
   return null;
 }
 
@@ -236,10 +250,19 @@ export function summaryReason(
   return snap.queuedSummaryThreads.has(thread.id) ? "summary_in_flight" : null;
 }
 
-export function noteReason(snap: SchedulerSnapshot, storyId: string): IneligibleReason | null {
-  if (snap.queuedNoteStories.has(storyId)) return "note_in_flight";
-  return hasFailedToday(snap, "note", storyId) ? "note_failed_today" : null;
+export function noteReason(
+  snap: SchedulerSnapshot,
+  config: AgoraConfig,
+  { id, concernsDiscussion }: SnapshotStory,
+): IneligibleReason | null {
+  if (snap.queuedNoteStories.has(id)) return "note_in_flight";
+  if (hasFailedToday(snap, "note", id)) return "note_failed_today";
+  const perDay = config.content.maxStoryNotesPerDay;
+  const forAnyStory = perDay - Math.floor(perDay / ONE_NOTE_KEPT_IN);
+  return !concernsDiscussion && snap.usedToday.note >= forAnyStory
+    ? "note_kept_for_discussions"
+    : null;
 }
 
-const hasFailedToday = (snap: SchedulerSnapshot, kind: ActionKind, storyId: string) =>
-  (snap.failuresToday.get(`${kind}:${storyId}`) ?? 0) >= MAX_FAILURES_PER_STORY;
+const hasFailedToday = (snap: SchedulerSnapshot, kind: ActionKind, targetId: string) =>
+  (snap.failuresToday.get(`${kind}:${targetId}`) ?? 0) >= MAX_FAILURES_PER_TARGET;

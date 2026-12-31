@@ -377,14 +377,14 @@ export function summaryCandidates(snap: SchedulerSnapshot, config: AgoraConfig):
 }
 
 /** Stories that wait for a note and may have one planned now, best first. */
-export function dueNoteStories(snap: SchedulerSnapshot): SnapshotStory[] {
-  return snap.storiesWithoutNote.filter((story) => !noteReason(snap, story.id));
+export function dueNoteStories(snap: SchedulerSnapshot, config: AgoraConfig): SnapshotStory[] {
+  return snap.storiesWithoutNote.filter((story) => !noteReason(snap, config, story));
 }
 
 /** Only the next story in line: a note is not a matter of taste, so nothing is drawn. */
 export function noteCandidates(snap: SchedulerSnapshot, config: AgoraConfig): Candidate[] {
   if (globalReason(snap, config, "note")) return [];
-  return dueNoteStories(snap)
+  return dueNoteStories(snap, config)
     .slice(0, 1)
     .map((story) => ({
       kind: "note" as const,

@@ -35,6 +35,7 @@ import {
   hourlyExpected,
   hourWeight,
   planSlots,
+  type SlotPlanInput,
 } from "@/lib/scheduler/pacing";
 import type { SnapshotStory, StoryTopic } from "@/lib/scheduler/news";
 import { chooseAmong, scoreCandidates, scoreFeatures } from "@/lib/scheduler/scoring";
@@ -143,6 +144,7 @@ function snapshot(over: Partial<SchedulerSnapshot> = {}): SchedulerSnapshot {
     queuedNoteStories: new Set(),
     queuedThreadStories: new Set(),
     failuresToday: new Map(),
+    repliesToday: new Map(),
     newsThreadsToday: 0,
     sizes: {},
     ...over,
@@ -196,6 +198,7 @@ describe("pacing", () => {
     plannedLastHour: emptyCounts(),
     dueSummaries: 0,
     dueNotes: 0,
+    urgentNotes: 0,
     maxActionsPerTick: 10,
     seed: "x",
   });
@@ -254,6 +257,28 @@ describe("pacing", () => {
     expect(drawn(0)).toBe(0);
     expect(drawn(5, maxStoryNotesPerDay)).toBe(0);
     expect(planSlots(input).note.expected).toBe(0);
+  });
+
+  it("gives an urgent note its slot at once, inside the limits of the hour and the day", () => {
+    // Room for everything, so the cap per tick does not trim a vote in exchange.
+    const input = { ...baseInput(), maxActionsPerTick: 100, dueNotes: 3 };
+    const plan = (over: Partial<SlotPlanInput>) =>
+      Array.from({ length: 50 }, (_, i) => planSlots({ ...input, ...over, seed: `seed${i}` }));
+    const slots = (over: Partial<SlotPlanInput>) =>
+      new Set(plan({ urgentNotes: 1, ...over }).map(({ note }) => note.drawn));
+    const { maxStoryNotesPerDay } = cfg.content;
+    const hourly = hourlyExpected(maxStoryNotesPerDay, input.hour, input.scheduler);
+    expect(slots({})).toEqual(new Set([1]));
+    expect(slots({ usedToday: { ...emptyCounts(), note: maxStoryNotesPerDay } })).toEqual(
+      new Set([0]),
+    );
+    expect(
+      slots({ plannedLastHour: { ...emptyCounts(), note: burstLimit(hourly, 0) } }),
+    ).toEqual(new Set([0]));
+
+    const others = (over: Partial<SlotPlanInput>) =>
+      plan(over).map(({ note: _note, ...rest }) => rest);
+    expect(others({ urgentNotes: 2 })).toEqual(others({ urgentNotes: 0 }));
   });
 
   it("a waiting story does not change the draws of the other kinds", () => {
@@ -401,6 +426,20 @@ describe("eligibility", () => {
     expect(replyReason(s, cfg, a, target(fresh))).toBe("reply_in_flight");
   });
 
+  it("lets a thread rest for the day when no fewer replies were stopped than published", () => {
+    const s = snapshot();
+    const reason = (published: number, stopped: number) => {
+      s.repliesToday.set("t1", { published, stopped });
+      return replyReason(s, cfg, s.personas[0]!, { type: "thread", thread: s.threads[0]! });
+    };
+    expect(reason(0, 2)).toBeNull();
+    expect(reason(0, 3)).toBe("replies_stopped_today");
+    expect(reason(3, 3)).toBe("replies_stopped_today");
+    expect(reason(4, 3)).toBeNull();
+    s.threads[0]!.story = "moved_on";
+    expect(reason(0, 3)).toBeNull();
+  });
+
   it("filters thread, revision and vote candidates", () => {
     const s = snapshot();
     const low = persona("L", { affinity: new Map([["c1", 1]]) });
@@ -416,6 +455,11 @@ describe("eligibility", () => {
     );
     s.queuedRevisionTargets.add("m");
     expect(revisionReason(s, persona("A"), mine)).toBe("revision_in_flight");
+    s.queuedRevisionTargets.clear();
+    s.failuresToday.set("revision:m", 1);
+    expect(revisionReason(s, persona("A"), mine)).toBeNull();
+    s.failuresToday.set("revision:m", 2);
+    expect(revisionReason(s, persona("A"), mine)).toBe("revision_failed_today");
 
     const target = { id: "x", authorPersonaId: "B", communityId: "c1" };
     expect(voteReason(s, persona("A"), target)).toBeNull();
@@ -662,6 +706,8 @@ describe("notes about news stories", () => {
     independentSources: 1,
     isOnHomePage: false,
     isDiscussed: false,
+    concernsDiscussion: false,
+    isUrgent: false,
     ...over,
   });
   const next = (snap: SchedulerSnapshot) =>
@@ -696,6 +742,26 @@ describe("notes about news stories", () => {
     });
     expect(snap.usedToday.note).toBe(1);
     expect(next(snap)).toEqual(["third"]);
+  });
+
+  it("keeps one note in six for what concerns a discussion", () => {
+    const quiet = story("quiet");
+    const near = story("near a discussion", { concernsDiscussion: true });
+    const waiting = (note: number) =>
+      next(
+        snapshot({
+          storiesWithoutNote: [quiet, near],
+          usedToday: { ...emptyCounts(), note },
+        }),
+      );
+    expect(cfg.content.maxStoryNotesPerDay).toBe(24);
+    expect(waiting(19)).toEqual(["quiet"]);
+    expect(waiting(20)).toEqual(["near a discussion"]);
+    expect(waiting(23)).toEqual(["near a discussion"]);
+    // Where there are few, none is kept, or no story would ever get one.
+    cfg.content.maxStoryNotesPerDay = 1;
+    expect(waiting(0)).toEqual(["quiet"]);
+    cfg.content.maxStoryNotesPerDay = 24;
   });
 
   it("stops at the daily maximum", () => {

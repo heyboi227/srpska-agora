@@ -51,6 +51,7 @@ export const REASON_LABELS: Record<RejectReason | SkipReason, string> = {
   no_date: "bez ispravnog datuma",
   future_date: "datum u budućnosti",
   bad_link: "veza van sajta izdavača",
+  bad_encoding: "pogrešan zapis slova",
   bad_title: "neupotrebljiv naslov",
   language: "nije na srpskom",
   not_news: "nije vest (oglas, kviz, kolumna)",

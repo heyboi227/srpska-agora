@@ -10,11 +10,12 @@ import type { AgoraConfig } from "@/lib/config/schema";
 import { CostGateway, getBudgetStatus, meterProviders } from "@/lib/costs";
 import type { Db } from "@/lib/db/client";
 import { loginAttempts, personaMemories, personas, sessions, accounts } from "@/lib/db/schema";
-import { buildServiceContext } from "@/lib/domain/context";
+import { buildServiceContext, type ServiceContext } from "@/lib/domain/context";
 import { CLEANUP_SCHEDULE, runCleanup, type CleanupKind } from "@/lib/jobs/cleanup";
 import { recordDeadLetter } from "@/lib/jobs/dead-letter";
 import { executeActionJob, type JobDeps, type JobOutcome } from "@/lib/jobs/handlers";
 import { MemoryJobQueue, type MemoryJob } from "@/lib/jobs/memory-queue";
+import { READING_SCHEDULE } from "@/lib/news/reader";
 import { createProviders } from "@/lib/providers";
 import { SeededRandom } from "@/lib/random";
 import { runSchedulerTick } from "@/lib/scheduler";
@@ -22,6 +23,7 @@ import { seedDemo } from "@/lib/seed/demo";
 import { cronMatches, minutesBetween } from "./cron";
 import type { CleanupSummary, DuplicateDelivery } from "./checks";
 import { FaultInjector, type FaultTally } from "./faults";
+import { openNewsDay, type NewsRecord } from "./news/day";
 import type { Scenario } from "./scenario";
 import { truncateAll } from "./tables";
 
@@ -77,6 +79,8 @@ export interface RunRecord {
   pauseWindow: { from: Date; to: Date | null } | null;
   /** When the worker really went down and when it came back. */
   outageWindow: { from: Date; to: Date } | null;
+  /** What happened to the news; null in a scenario without any. */
+  news: NewsRecord | null;
 }
 
 const quiet = (): void => {};
@@ -221,11 +225,28 @@ export async function runSimulation(
   const rng = new SeededRandom(`${scenario.seed}|queue`);
   const queue = new MemoryJobQueue(() => rng.next());
   const faults = new FaultInjector(scenario.seed, scenario.faults);
-  const baseProviders = createProviders("mock");
   const events: RunRecord["events"] = [];
   const log = (text: string): void => {
     events.push({ at: clock.now(), text });
   };
+  const buildContext = (config: AgoraConfig): ServiceContext =>
+    buildServiceContext({
+      db,
+      config,
+      clock,
+      origin: "simulation",
+      providers: meterProviders(
+        {
+          ...providers,
+          generation: faults.wrap(providers.generation),
+          notes: faults.wrapNotes(providers.notes),
+        },
+        new CostGateway({ db, config, clock, prices: scenario.prices }),
+        "simulation",
+      ),
+    });
+  const news = scenario.hasNews ? await openNewsDay({ db, clock, log, buildContext }) : null;
+  const providers = news?.record.writers.providers ?? createProviders("mock");
 
   const record: RunRecord = {
     end,
@@ -241,6 +262,7 @@ export async function runSimulation(
     events,
     pauseWindow: null,
     outageWindow: null,
+    news: news?.record ?? null,
   };
 
   let current = await loadActive(db);
@@ -250,24 +272,7 @@ export async function runSimulation(
     db,
     clock,
     loadConfig: () => loadActive(db),
-    buildContext: (config) =>
-      buildServiceContext({
-        db,
-        config,
-        clock,
-        origin: "simulation",
-        providers: meterProviders(
-          {
-            mode: "mock",
-            generation: faults.wrap(baseProviders.generation),
-            notes: baseProviders.notes,
-            validation: baseProviders.validation,
-            search: baseProviders.search,
-          },
-          new CostGateway({ db, config, clock, prices: scenario.prices }),
-          "simulation",
-        ),
-      }),
+    buildContext,
     attempt,
     maxAttempts: current.runtime.maxAutomaticJobAttempts,
   });
@@ -370,6 +375,7 @@ export async function runSimulation(
     if (outage && outageStarted && hour < outage.toHour) {
       record.ticksSkippedForOutage += 1;
       lastCronCheck = at;
+      await news?.passTime(current);
       continue;
     }
     if (outage && hour >= outage.toHour && hour < outage.toHour + scenario.tickMinutes / 60) {
@@ -413,8 +419,10 @@ export async function runSimulation(
           await runCleanupJob(entry.name);
         }
       }
+      if (news && cronMatches(READING_SCHEDULE, minute)) await news.readFeeds(current);
     }
     lastCronCheck = at;
+    await news?.passTime(current);
 
     // Consumers start with the worker: anything already due runs before the next plan.
     await queue.runDue(at, handler, hooks);

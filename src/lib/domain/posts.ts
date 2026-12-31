@@ -9,6 +9,7 @@ import type { ActionRow } from "./actions";
 import {
   gateInputFor,
   judgePost,
+  keptCitations,
   type CorrectDraft,
   type JudgedPost,
   type PostDraft,
@@ -27,6 +28,8 @@ import { excerpt } from "./text";
 export interface PostReview extends Pick<PostSetting, "kind" | "notes" | "context"> {
   action: ActionRow;
   draft: PostDraft;
+  /** Revisions only: what the published text cites. */
+  earlier?: readonly QuotedCitation[];
   /** Set in a thread about a news story, whose facts are then the only ones. */
   discussion: Discussion | null;
   /** What only a new thread is asked. */
@@ -38,15 +41,23 @@ export interface PostReview extends Pick<PostSetting, "kind" | "notes" | "contex
 
 /** Takes a draft through the publication gate and lets its author correct it once. */
 export async function reviewPost(
-  { action, draft, discussion, checkTopic, correct, ...post }: PostReview,
+  { action, draft, earlier = [], discussion, checkTopic, correct, ...post }: PostReview,
   ctx: ServiceContext,
 ): Promise<JudgedPost> {
   const setting = { ...post, news: discussion?.thread, seed: action.actionKey };
   const prepare = async (current: PostDraft): Promise<GateInput> => {
-    const citedIds = [...new Set(current.citations.map(({ source }) => source))];
-    const evidence = discussion?.brief.facts ?? (await loadEvidence(ctx.db, citedIds));
+    const kept = keptCitations(current, earlier);
+    const citedIds = new Set([...current.citations, ...kept].map(({ source }) => source));
+    const evidence = discussion?.brief.facts ?? (await loadEvidence(ctx.db, [...citedIds]));
+    const offered = new Set(evidence.map(({ id }) => id));
+    const citations = [
+      ...current.citations,
+      ...kept.filter(({ source }) => offered.has(source)),
+    ];
+    const sourced = new Set(citations.map(({ sentence }) => sentence));
     return {
-      ...gateInputFor(current, setting, evidence),
+      ...gateInputFor({ ...current, citations }, setting, evidence),
+      outdated: kept.map(({ sentence }) => sentence).filter((text) => !sourced.has(text)),
       ...(await checkTopic?.(current)),
     };
   };

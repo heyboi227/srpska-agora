@@ -1,4 +1,4 @@
-import { asc, eq, gte, sql } from "drizzle-orm";
+import { asc, gte, inArray, sql } from "drizzle-orm";
 import type { BudgetStage } from "@/lib/costs";
 import type { Db } from "@/lib/db/client";
 import {
@@ -12,8 +12,9 @@ import {
 } from "@/lib/db/schema";
 import type { ActionKind } from "@/lib/jobs/types";
 import { dailyMaxFor } from "@/lib/scheduler/pacing";
-import { belgradeDayKey, belgradeParts } from "@/lib/time";
+import { belgradeDayKey } from "@/lib/time";
 import {
+  belgradeLabel,
   evaluateChecks,
   groupCount,
   isExecuted,
@@ -27,11 +28,12 @@ import {
   type RetentionState,
   type RunFact,
 } from "./checks";
+import { evaluateNews } from "./news/checks";
+import { loadNewsFacts } from "./news/facts";
 import type { RunRecord } from "./run";
 import type { Scenario } from "./scenario";
 
 const HOUR = 3_600_000;
-const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 export interface SimulationReport {
   scenario: {
@@ -104,13 +106,11 @@ export interface SimulationReport {
   violations: string[];
 }
 
+/** What the administrator has hidden since was published too. */
+const WAS_PUBLIC = ["published" as const, "hidden" as const];
+
 const iso = (d: Date): string => d.toISOString();
 const usd = (micros: number): number => Math.round(micros) / 1e6;
-
-function belgradeLabel(date: Date): string {
-  const p = belgradeParts(date);
-  return `${WEEKDAYS[p.weekday]} ${String(p.hour).padStart(2, "0")}:${String(p.minute).padStart(2, "0")}`;
-}
 
 async function loadFacts(
   db: Db,
@@ -161,7 +161,7 @@ async function loadFacts(
       createdAt: threads.createdAt,
     })
     .from(threads)
-    .where(eq(threads.status, "published"));
+    .where(inArray(threads.status, WAS_PUBLIC));
   const commentRows = await db
     .select({
       id: comments.id,
@@ -171,7 +171,7 @@ async function loadFacts(
       createdAt: comments.createdAt,
     })
     .from(comments)
-    .where(eq(comments.status, "published"));
+    .where(inArray(comments.status, WAS_PUBLIC));
   const content: ContentFact[] = [
     ...threadRows.map((t) => ({
       id: t.id,
@@ -340,7 +340,16 @@ export async function buildReport(
     scenario,
     record,
   );
-  const checks = evaluateChecks(input);
+  const news =
+    record.news &&
+    (await loadNewsFacts(db, {
+      record: record.news,
+      start: scenario.start,
+      end: record.end,
+      workerOutage: record.outageWindow,
+      limits: scenario.config.personas,
+    }));
+  const checks = [...evaluateChecks(input), ...(news ? evaluateNews(news) : [])];
   const { config } = scenario;
 
   // Published and quarantined per Belgrade day and kind, against the maxima.
@@ -509,7 +518,7 @@ function statusMark(c: CheckResult): string {
   return c.status === "pass" ? "ok  " : c.status === "fail" ? "FAIL" : "n/a ";
 }
 
-/** What `npm run sim:48h` prints. */
+/** What the simulation prints. */
 export function consoleSummary(r: SimulationReport): string {
   const lines: string[] = [];
   const s = r.scenario;

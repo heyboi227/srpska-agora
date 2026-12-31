@@ -20,7 +20,7 @@ import {
   type ActionJobPayload,
   type ActionKind,
 } from "@/lib/jobs/types";
-import { readDueFeeds } from "@/lib/news/reader";
+import { readDueFeeds, READING_SCHEDULE } from "@/lib/news/reader";
 import { syncSourceRegistry } from "@/lib/news/registry";
 import { groupArticles } from "@/lib/news/stories";
 import { runSchedulerTick } from "@/lib/scheduler";
@@ -232,7 +232,7 @@ async function main(): Promise<void> {
     retentionSeconds: 3600,
     deleteAfterSeconds: startConfig.storage.completedJobRetentionDays * 86_400,
   });
-  await boss.schedule(READ_FEEDS_QUEUE, "*/5 * * * *", {}, { tz: TIMEZONE });
+  await boss.schedule(READ_FEEDS_QUEUE, READING_SCHEDULE, {}, { tz: TIMEZONE });
   await boss.work(READ_FEEDS_QUEUE, { batchSize: 1, pollingIntervalSeconds: 10 }, async () => {
     await clock.syncIfStale();
     const config = await getActiveConfig(db);

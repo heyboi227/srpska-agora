@@ -3,15 +3,22 @@ import type { AgoraConfig } from "@/lib/config/schema";
 import type { DbOrTx } from "@/lib/db/client";
 import { stories, storyNotes } from "@/lib/db/schema";
 import { countRecentThreads, loadCitedArticles } from "@/lib/domain/discussions";
-import { needsNote, type StoryRecord } from "@/lib/news/note-state";
+import {
+  hasUnreadReport,
+  needsNote,
+  unreadSince,
+  type StoryRecord,
+} from "@/lib/news/note-state";
+import { findNeighbours, tellsOfHarm } from "@/lib/news/neighbours";
 import { writesNotes } from "@/lib/news/notes";
 import { countIndependentSources } from "@/lib/news/origins";
 import type { RecentThreads } from "@/lib/news/party-politics";
 import { rankStories } from "@/lib/news/ranking";
-import { newFacts, storyBrief } from "@/lib/news/story-brief";
+import { newFacts, storyBrief, type CitedArticle } from "@/lib/news/story-brief";
 import { loadStories } from "@/lib/news/story-records";
 import { toNewsStory } from "@/lib/queries/stories";
 import type { TopicText } from "@/lib/serbian/similarity";
+import { MAX_NOTE_WAIT_HOURS } from "./weights";
 
 /** The part of the scheduler's snapshot that comes from the news. */
 
@@ -25,6 +32,10 @@ export interface SnapshotStory {
   isOnHomePage: boolean;
   /** Its thread waits for the note as well. */
   isDiscussed: boolean;
+  /** It is discussed, or may be about the same event as a story that is. */
+  concernsDiscussion: boolean;
+  /** It concerns a discussion, and a report in it has waited long enough. */
+  isUrgent: boolean;
 }
 
 /** A story with a note and without a thread: something to open one about. */
@@ -55,10 +66,10 @@ interface LoadedThread {
 }
 
 /**
- * The threads whose story the forum may go on discussing. A date says since when
- * something is known that nobody in the thread has mentioned.
+ * The threads whose story the forum may go on discussing. Some have not heard of
+ * everything in the latest note: since when, and how much of it was told already.
  */
-type OpenDiscussions = Map<string, { newsSince: Date | null }>;
+type OpenDiscussions = Map<string, { news: { since: Date; told: number } | null }>;
 
 /** Everything is empty while the forum does not write about news, so nothing of it is planned. */
 export async function loadNews(
@@ -81,6 +92,7 @@ export async function loadNews(
   const panelSince = hoursAgo(featuredFreshnessHours);
   /** ...and about those a thread may still be opened. */
   const threadsSince = hoursAgo(candidateFreshnessHours);
+  const longAgo = hoursAgo(MAX_NOTE_WAIT_HOURS);
   const publishedNote = db
     .select({ id: storyNotes.id })
     .from(storyNotes)
@@ -101,43 +113,86 @@ export async function loadNews(
   const recent = records.filter(
     ({ hiddenAt, firstPublishedAt }) => !hiddenAt && firstPublishedAt > threadsSince,
   );
+  const withBrief = records.filter((story) => storyBrief(story));
+  const neighbours = findNeighbours(withBrief, recent);
+  const neighboursOf = ({ id }: StoryRecord) => neighbours.get(id) ?? [];
+  const isUnreadForLong = (story: StoryRecord) => (unreadSince(story) ?? now) <= longAgo;
+  const talkable = withBrief.filter(
+    (story) => !isUnreadForLong(story) && !neighboursOf(story).some(tellsOfHarm),
+  );
   return {
-    storiesWithoutNote: waitingForNote(recent, { panelSince, maxFeaturedStories, now }),
-    storyTopics: recent.filter(({ thread }) => !thread).flatMap(topicOf),
+    storiesWithoutNote: waitingForNote(recent, {
+      nearDiscussed: new Set(records.filter(isDiscussed).flatMap(neighboursOf)),
+      panelSince,
+      longAgo,
+      maxFeaturedStories,
+      now,
+    }),
+    storyTopics: talkable
+      .filter(({ thread, firstPublishedAt }) => !thread && firstPublishedAt > threadsSince)
+      .flatMap(topicOf),
     discussedTopics: records.filter(({ thread }) => thread).map(textOf),
     recentThreads: await countRecentThreads(db, now),
-    openDiscussions: await findOpenDiscussions(db, { threads, records, newsUntil: panelSince }),
+    openDiscussions: await findOpenDiscussions(db, {
+      threads,
+      stories: talkable,
+      newsUntil: panelSince,
+    }),
   };
 }
 
-/** The stories being discussed come first, then the rest of the news panel in its order. */
+const isDiscussed = ({ thread }: StoryRecord) => thread?.status === "published";
+
+/**
+ * The stories being discussed come first, then whatever may belong to a discussion,
+ * because it can tell of people who were hurt. The ones on the home page follow, and
+ * then the news panel in its order. A report that concerns a discussion and has waited
+ * for long passes them all.
+ */
 function waitingForNote(
   recent: readonly StoryRecord[],
   {
+    nearDiscussed,
     panelSince,
+    longAgo,
     maxFeaturedStories,
     now,
-  }: { panelSince: Date; maxFeaturedStories: number; now: Date },
+  }: {
+    nearDiscussed: ReadonlySet<StoryRecord>;
+    panelSince: Date;
+    longAgo: Date;
+    maxFeaturedStories: number;
+    now: Date;
+  },
 ): SnapshotStory[] {
   const onPanel = recent.filter(({ firstPublishedAt }) => firstPublishedAt > panelSince);
   const ranked = rankStories(onPanel.map(toNewsStory), { now, limit: onPanel.length });
-  const place = new Map(ranked.map(({ id }, index) => [id, index]));
-  const placeOf = ({ id }: { id: string }) => place.get(id) ?? Infinity;
+  const places = new Map(ranked.map(({ id }, index) => [id, index]));
   return recent
-    .map((story) => ({ story, isDiscussed: story.thread?.status === "published" }))
-    .filter(
-      ({ story, isDiscussed }) => (isDiscussed || place.has(story.id)) && needsNote(story),
+    .filter((story) => (isDiscussed(story) || places.has(story.id)) && needsNote(story))
+    .map((story) => {
+      const place = places.get(story.id) ?? onPanel.length;
+      const isOnHomePage = place < maxFeaturedStories;
+      const groups = [isDiscussed(story), nearDiscussed.has(story), isOnHomePage, true];
+      const group = groups.indexOf(true);
+      const concernsDiscussion = group < 2;
+      const since = (concernsDiscussion ? unreadSince(story) : null) ?? now;
+      const isUrgent = since <= longAgo;
+      const turn = isUrgent ? -1 : group;
+      return { story, isOnHomePage, place, turn, concernsDiscussion, since, isUrgent };
+    })
+    .sort(
+      (a, b) => a.turn - b.turn || a.since.getTime() - b.since.getTime() || a.place - b.place,
     )
-    .map(({ story, isDiscussed }) => ({
+    .map(({ story, isOnHomePage, concernsDiscussion, isUrgent }) => ({
       id: story.id,
       firstPublishedAt: story.firstPublishedAt,
       independentSources: countIndependentSources(story.articles),
-      isOnHomePage: placeOf(story) < maxFeaturedStories,
-      isDiscussed,
-    }))
-    .sort(
-      (a, b) => Number(b.isDiscussed) - Number(a.isDiscussed) || placeOf(a) - placeOf(b) || 0,
-    );
+      isOnHomePage,
+      isDiscussed: isDiscussed(story),
+      concernsDiscussion,
+      isUrgent,
+    }));
 }
 
 /** The headline and the sentences of the latest note. */
@@ -148,7 +203,7 @@ const textOf = ({ articles: [lead], notes }: StoryRecord): TopicText => {
 
 function topicOf(story: StoryRecord): StoryTopic[] {
   const brief = storyBrief(story);
-  if (!brief) return [];
+  if (!brief || hasUnreadReport(story)) return [];
   return [
     {
       storyId: story.id,
@@ -163,30 +218,32 @@ function topicOf(story: StoryRecord): StoryTopic[] {
 
 async function findOpenDiscussions(
   db: DbOrTx,
-  {
-    threads,
-    records,
-    newsUntil,
-  }: { threads: readonly LoadedThread[]; records: readonly StoryRecord[]; newsUntil: Date },
+  given: { threads: readonly LoadedThread[]; stories: readonly StoryRecord[]; newsUntil: Date },
 ): Promise<OpenDiscussions> {
-  const byId = new Map(records.map((story) => [story.id, story]));
-  const open = threads.flatMap(({ id, storyId, createdAt }) => {
+  const byId = new Map(given.stories.map((story) => [story.id, story]));
+  const open = given.threads.flatMap(({ id, storyId, createdAt }) => {
     const story = byId.get(storyId ?? "");
     const brief = story && storyBrief(story);
     return brief ? [{ id, openedAt: createdAt, story, brief }] : [];
   });
   // A note from before the thread has nothing new for it, and after a day it is no news.
   const renewed = open.filter(
-    ({ openedAt, brief }) => brief.writtenAt > openedAt && brief.writtenAt > newsUntil,
+    ({ openedAt, brief }) => brief.writtenAt > openedAt && brief.writtenAt > given.newsUntil,
   );
   const cited = await loadCitedArticles(
     db,
     renewed.map(({ id }) => id),
   );
-  const withNews = renewed.filter(({ id, story, brief, openedAt }) => {
-    const news = newFacts(story, brief, { openedAt, cited: cited.get(id) ?? [] });
-    return news.length > 0;
-  });
-  const newsSince = new Map(withNews.map(({ id, brief }) => [id, brief.writtenAt]));
-  return new Map(open.map(({ id }) => [id, { newsSince: newsSince.get(id) ?? null }]));
+  const news = new Map(
+    renewed.flatMap(({ id, story, brief, openedAt }) => {
+      const since = brief.writtenAt;
+      const countNew = (citations: readonly CitedArticle[]) =>
+        newFacts(story, brief, { openedAt, cited: citations }).length;
+      const all = cited.get(id) ?? [];
+      const untold = countNew(all);
+      const told = countNew(all.filter(({ citedAt }) => citedAt < since)) - untold;
+      return untold > 0 ? [[id, { since, told }] as const] : [];
+    }),
+  );
+  return new Map(open.map(({ id }) => [id, { news: news.get(id) ?? null }]));
 }

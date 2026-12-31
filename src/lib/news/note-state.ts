@@ -1,7 +1,7 @@
 import type { storyNotes, threads } from "@/lib/db/schema";
 import { lacksVerdict } from "@/lib/gates/publication-gate";
 import { publicationTime } from "./dates";
-import { headlineReasons } from "./notes";
+import { chooseNoteArticles, headlineReasons } from "./notes";
 import { countIndependentSources, type ArticleOrigin } from "./origins";
 import { sensitiveWords, type Sensitivity } from "./sensitivity";
 import { findUnknownFacts, type SourceText } from "./text-checks";
@@ -23,6 +23,8 @@ export interface ArticleRecord extends ArticleOrigin {
   publishedDateOnly: boolean;
   /** When the forum first saw it, which can be long after its publication. */
   retrievedAt: Date;
+  /** When the forum last saw that its publisher had changed the text. */
+  contentChangedAt: Date | null;
   contentHash: string;
 }
 
@@ -63,8 +65,10 @@ export type NoteState =
       textsChanged: boolean;
     };
 
-/** One lively story must not use up the notes of a whole day. */
+/** One lively story must not use up the notes of a whole day... */
 const MAX_ATTEMPTS = 3;
+/** ...but people who discuss it have to hear of what comes after. */
+const MAX_ATTEMPTS_DISCUSSED = 6;
 
 export const sourceTextOf = (article: ArticleRecord): SourceText => ({
   publisher: article.publisher,
@@ -118,25 +122,44 @@ function stillStands(note: NoteRow, current: ReadonlyMap<string, ArticleRecord>)
 }
 
 /**
- * Whether the story is waiting for a note: it has none, a publisher joined
- * after the last attempt, or a text behind the present note has changed. A
- * draft that failed the checks is not tried again on the same texts.
+ * Since when there is a report that no attempt at a note has read, be it a new
+ * article or a new text of an old one; null when there is none.
+ */
+export function unreadSince({ articles, notes }: StoryRecord): Date | null {
+  const read = notes.flatMap(({ readArticles }) => readArticles);
+  const times = chooseNoteArticles(articles).flatMap((article) => {
+    const versions = read.filter(({ id }) => id === article.id);
+    if (versions.length === 0) return [article.retrievedAt.getTime()];
+    if (versions.some(({ contentHash }) => contentHash === article.contentHash)) return [];
+    return [(article.contentChangedAt ?? article.retrievedAt).getTime()];
+  });
+  return times.length > 0 ? new Date(Math.min(...times)) : null;
+}
+
+/**
+ * Whether there is a report that nobody has read. It may say that people were
+ * hurt, so nobody opens a discussion before somebody has read it.
+ */
+export const hasUnreadReport = (story: StoryRecord): boolean => unreadSince(story) !== null;
+
+/**
+ * Whether the story is waiting for a note: it has none, something was reported
+ * since the last attempt, or a source behind the present note has changed or is
+ * gone. A draft that failed the checks is not tried again on the same texts.
  */
 export function needsNote(story: StoryRecord): boolean {
   const state = noteState(story);
   if (state.kind === "headline" || state.kind === "removed") return false;
   const [latest] = story.notes;
   if (!latest) return true;
-  if (story.notes.length >= MAX_ATTEMPTS) return false;
-  if (latest.status === "headline_only" || lacksVerdict(latest.codes)) return true;
-
-  const read = new Set(latest.readArticles.map(({ id }) => id));
-  const publishersRead = new Set(
-    story.articles.filter(({ id }) => read.has(id)).map(({ publisher }) => publisher),
-  );
-  if (story.articles.some(({ publisher }) => !publishersRead.has(publisher))) return true;
+  const isDiscussed = story.thread?.status === "published";
+  const maxAttempts = isDiscussed ? MAX_ATTEMPTS_DISCUSSED : MAX_ATTEMPTS;
+  if (story.notes.length >= maxAttempts) return false;
   return (
-    latest.status === "published" &&
-    (state.kind === "outdated" || (state.kind === "shown" && state.textsChanged))
+    latest.status === "headline_only" ||
+    lacksVerdict(latest.codes) ||
+    hasUnreadReport(story) ||
+    (latest.status === "published" &&
+      (state.kind === "outdated" || (state.kind === "shown" && state.textsChanged)))
   );
 }

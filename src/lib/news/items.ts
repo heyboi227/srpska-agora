@@ -4,8 +4,9 @@ import { assessSerbian, type LanguageOutcome } from "@/lib/serbian/detect";
 import { normalizeForSearch } from "@/lib/serbian/normalize";
 import { findEncodingIssues } from "@/lib/serbian/script";
 import { parseFeedDate, parseLinkDate, type FeedDate } from "./dates";
+import { looksMisencoded } from "./encoding";
 import type { ParsedFeed, RawFeedItem } from "./feed";
-import { toExcerpt, toPlainText } from "./text";
+import { extractText, toExcerpt, toPlainText } from "./text";
 import { canonicalArticleUrl } from "./url";
 
 /**
@@ -16,7 +17,8 @@ import { canonicalArticleUrl } from "./url";
  * shows up in the admin area instead of failing quietly.
  */
 
-export type RejectReason = "no_date" | "future_date" | "bad_link" | "bad_title" | "language";
+export type RejectReason =
+  "no_date" | "future_date" | "bad_link" | "bad_encoding" | "bad_title" | "language";
 export type SkipReason = "not_news" | "repeated" | "over_limit" | "too_old" | "duplicate";
 
 export interface PreparedItem {
@@ -127,6 +129,11 @@ function prepareItem(
   const latest = rules.now.getTime() + CLOCK_TOLERANCE_MS;
   if (date.at.getTime() > latest) return "future_date";
 
+  // Before the text is tidied up, because that removes some of the signs.
+  const sample = [raw.title, raw.description].map(extractText).join("\n");
+  if (looksMisencoded(sample.slice(0, MAX_TITLE_CHARS + MAX_EXCERPT_CHARS))) {
+    return "bad_encoding";
+  }
   const title = toPlainText(raw.title);
   if (
     title.length < MIN_TITLE_CHARS ||

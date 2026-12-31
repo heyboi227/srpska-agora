@@ -988,6 +988,7 @@ export function articleRecordOf(
     publishedAt: new Date(publishedAt),
     publishedDateOnly: false,
     retrievedAt: new Date(publishedAt),
+    contentChangedAt: null,
     contentHash: name,
   };
 }

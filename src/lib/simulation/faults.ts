@@ -3,6 +3,7 @@ import {
   ProviderCallError,
   type GenerationRequest,
   type GenerationResult,
+  type StoryNoteProvider,
   type TextGenerationProvider,
 } from "@/lib/providers/types";
 
@@ -104,6 +105,36 @@ export class FaultInjector {
     return [...this.permanent];
   }
 
+  /** Counts a call under this action key and throws when the draw says so. */
+  private failSometimes(actionKey: string): void {
+    const index = this.calls.get(actionKey) ?? 0;
+    this.calls.set(actionKey, index + 1);
+    this.tally.calls += 1;
+    const fault = decideFault(this.seed, this.rates, actionKey, index, this.permanent);
+    if (!fault) return;
+    this.tally[fault] += 1;
+    if (fault === "ambiguous") {
+      throw new ProviderCallError("simulated timeout, outcome unknown", "ambiguous", true, {
+        code: "timeout",
+      });
+    }
+    const what = fault === "transient" ? "provider error 503" : "persistent outage";
+    throw new ProviderCallError(`simulated ${what}`, "not_billed", true, { status: 503 });
+  }
+
+  /** Note writers fail like the others. What they get wrong is not decided here. */
+  wrapNotes(inner: StoryNoteProvider): StoryNoteProvider {
+    return {
+      name: inner.name,
+      model: inner.model,
+      configured: inner.configured,
+      writeNote: async (request, signal) => {
+        this.failSometimes(request.seed);
+        return inner.writeNote(request, signal);
+      },
+    };
+  }
+
   wrap(inner: TextGenerationProvider): TextGenerationProvider {
     return {
       name: inner.name,
@@ -113,28 +144,7 @@ export class FaultInjector {
         request: GenerationRequest,
         signal?: AbortSignal,
       ): Promise<GenerationResult> => {
-        const index = this.calls.get(request.seed) ?? 0;
-        this.calls.set(request.seed, index + 1);
-        this.tally.calls += 1;
-        const fault = decideFault(this.seed, this.rates, request.seed, index, this.permanent);
-        if (fault === "ambiguous") {
-          this.tally.ambiguous += 1;
-          throw new ProviderCallError("simulated timeout, outcome unknown", "ambiguous", true, {
-            code: "timeout",
-          });
-        }
-        if (fault === "transient") {
-          this.tally.transient += 1;
-          throw new ProviderCallError("simulated provider error 503", "not_billed", true, {
-            status: 503,
-          });
-        }
-        if (fault === "permanent") {
-          this.tally.permanent += 1;
-          throw new ProviderCallError("simulated persistent outage", "not_billed", true, {
-            status: 503,
-          });
-        }
+        this.failSometimes(request.seed);
         const result = await inner.generate(request, signal);
         // Summaries have no repair step, so only content the job repairs is spoiled.
         if (!REPAIRABLE.has(request.purpose)) return result;

@@ -1,5 +1,6 @@
 import { asc, eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
+import { TUNING_NEWS, type InventedSource } from "@/fixtures/labelled-news";
 import { ManualClock } from "@/lib/clock";
 import { STANDARD_PRESET } from "@/lib/config/presets";
 import { getActiveConfig, listConfigRevisions, saveConfigRevision } from "@/lib/config/service";
@@ -16,11 +17,11 @@ import {
 import { runCleanup } from "@/lib/jobs/cleanup";
 import type { Network } from "@/lib/news/fetch";
 import {
-  backoffMs,
   inspectFeed,
   listDueSources,
   readDueFeeds,
   readSource,
+  waitAfterFailure,
   type ReaderDeps,
 } from "@/lib/news/reader";
 import {
@@ -31,9 +32,9 @@ import {
 import { setFeedReading, setPermissionNote, setSourceEnabled } from "@/lib/news/switches";
 import { getNewsOverview, listSources } from "@/lib/queries/sources";
 import { seedDemo } from "@/lib/seed/demo";
+import { rfc822, rssFeed, type FeedEntry } from "@/lib/simulation/news/rss";
 import { fakeSite, type FakeSite } from "../fixtures/fake-site";
-import { rfc822, rssFeed, STATISTICS_FEED, type FeedEntry } from "../fixtures/feeds";
-import { TUNING_NEWS, type InventedSource } from "../fixtures/stories";
+import { STATISTICS_FEED } from "../fixtures/feeds";
 import { testDb } from "./helpers";
 
 const db = testDb();
@@ -352,14 +353,50 @@ describe("failures", () => {
     site.answer("/rss", { status: 429, headers: { "retry-after": "36000" } });
     await read();
     expect((await reload()).nextFetchAt).toEqual(new Date(START.getTime() + 10 * HOUR));
-    expect(backoffMs(30 * MINUTE, 1)).toBe(30 * MINUTE);
-    expect(backoffMs(30 * MINUTE, 50)).toBe(6 * HOUR);
+  });
+
+  it("comes back within an hour when no server answered, because that may be our own fault", async () => {
+    await enabledSource();
+    const offline: Network = {
+      ...site.network,
+      lookup: (_host, _options, callback) =>
+        callback(Object.assign(new Error("no network"), { code: "EAI_AGAIN" }), []),
+    };
+    const waitAfter = async (network: Network) => {
+      const { nextFetchAt } = await reload();
+      if (nextFetchAt) clock.set(nextFetchAt);
+      await readSource(await reload(), deps(network));
+      const row = await reload();
+      const wait = ((row.nextFetchAt?.getTime() ?? 0) - clock.now().getTime()) / MINUTE;
+      return [row.lastErrorCode, wait];
+    };
+    const waits = [];
+    for (let attempt = 1; attempt <= 5; attempt += 1) waits.push(await waitAfter(offline));
+    expect(waits).toEqual([30, 60, 60, 60, 60].map((wait) => ["dns", wait]));
+    // A server in trouble is spared again, step by step.
+    site.answer("/rss", { status: 500 });
+    site.answer("/robots.txt", { status: 404 });
+    expect(await waitAfter(site.network)).toEqual(["http_500", 120]);
+    expect(await waitAfter(site.network)).toEqual(["http_500", 240]);
+  });
+
+  it("never asks a slow feed sooner than usual", () => {
+    const rare = { intervalMs: 2 * HOUR, previousMs: null };
+    expect(waitAfterFailure({ code: "dns", retryAfterMs: undefined }, rare)).toBe(2 * HOUR);
   });
 
   it.each([
     ["not_a_feed", "<!DOCTYPE html><html><body>Održavanje</body></html>"],
     ["empty_feed", rssFeed([])],
     ["no_usable_items", rssFeed([entry({ pubDate: "nekad" })])],
+    [
+      "bad_encoding",
+      rssFeed([
+        entry({ title: "Óãàøåí ïîæàð ó ñêëàäèøòó" }),
+        entry({ title: "Îòâîðåí ìîñò êîä Êàœèæå", link: "/b", guid: "b" }),
+        entry({ pubDate: "nekad", link: "/c", guid: "c" }),
+      ]),
+    ],
   ])("reports %s and stores nothing", async (code, body) => {
     await enabledSource();
     site.feed(body, { etag: '"bad"' });

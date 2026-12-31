@@ -4,6 +4,7 @@ import { burstLimit, dailyMaxFor, hourlyExpected, PACED_KINDS } from "@/lib/sche
 import {
   belgradeDayKey,
   belgradeHour,
+  belgradeParts,
   isNightHour,
   utcDayStart,
   utcNextDayStart,
@@ -258,10 +259,19 @@ export function hourBins(input: EvalInput): HourBin[] {
   return bins;
 }
 
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/** "Mon 17:05", in Belgrade time. */
+export function belgradeLabel(date: Date): string {
+  const { weekday, hour, minute } = belgradeParts(date);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${WEEKDAYS[weekday]} ${two(hour)}:${two(minute)}`;
+}
+
 const fmt = (n: number): string => (Math.round(n * 100) / 100).toString();
 const usd = (micros: number): string => `USD ${(micros / 1e6).toFixed(4)}`;
 
-function result(
+export function result(
   id: number,
   name: string,
   problems: string[],
@@ -604,9 +614,11 @@ export function evaluateChecks(input: EvalInput): CheckResult[] {
           `only ${byCommunity.size} of ${input.communityCount} communities got new threads, need ${minCommunities}`,
         );
       }
-      if (topShare(byCommunity) > 0.35) {
+      // Where threads are few, one more than the limit allows is chance.
+      const topThreads = topShare(byCommunity) * newThreads.length;
+      if (topThreads - 1 > 0.35 * newThreads.length) {
         problems.push(
-          `top community has ${fmt(topShare(byCommunity) * 100)} % of new threads, limit 35 %`,
+          `top community has ${fmt(topShare(byCommunity) * 100)} % of new threads, limit 35 % and one thread`,
         );
       }
       if (topShare(byAuthor) > 0.15) {

@@ -11,6 +11,7 @@ import { getDb } from "@/lib/db/client";
 import { createServiceContext } from "@/lib/domain/context";
 import { isDomainError } from "@/lib/domain/errors";
 import { discardQuarantinedAction, moderateContent } from "@/lib/domain/moderation";
+import { getEnv } from "@/lib/env";
 import { clientAddress, requireAdmin, sessionCookieOptions, userAgent } from "@/server/auth";
 import { explainRefusal } from "./refusals";
 
@@ -78,6 +79,25 @@ export async function setPauseAction(formData: FormData): Promise<void> {
     changeKind: "admin",
     changedByAccountId: session.account.id,
     reason: `${field === "pauseAllActions" ? "Sve akcije" : "Plaćene akcije"}: ${value ? "pauza" : "nastavak"}.`,
+  });
+  revalidatePath("/admin");
+  revalidatePath("/admin/konfiguracija");
+}
+
+export async function setModeAction(formData: FormData): Promise<void> {
+  const session = await requireAdmin();
+  const mode = String(formData.get("mode"));
+  if (mode !== "mock" && mode !== "live") return;
+  // The page offers no button without a key: nobody could write then.
+  if (mode === "live" && !getEnv().OPENAI_API_KEY) return;
+  const db = getDb();
+  const config = structuredClone(await getActiveConfig(db));
+  config.runtime.mode = mode;
+  await saveConfigRevision(db, {
+    config,
+    changeKind: "admin",
+    changedByAccountId: session.account.id,
+    reason: mode === "live" ? "Uključen rad uživo." : "Vraćena demonstracija.",
   });
   revalidatePath("/admin");
   revalidatePath("/admin/konfiguracija");

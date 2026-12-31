@@ -120,10 +120,13 @@ function parentSentence(request: GenerationRequest): string | null {
   return `Odgovor na komentar korisnika ${parent.author}: „${excerpt}${parent.body.length > 90 ? "…" : ""}“.`;
 }
 
-function styleSentence({ persona, context }: GenerationRequest): string {
-  if (persona.politics && context.community.slug === "politika") {
-    return `Moj stav je poznat: ${cyrillicToLatin(readConvictions(persona.politics).thesis)}`;
-  }
+/** What the persona stands for, where the talk is of politics. Nothing while it is neutral. */
+function sideSentence({ persona, context }: GenerationRequest): string | null {
+  if (!persona.politics || context.community.slug !== "politika") return null;
+  return `Moj stav je poznat: ${cyrillicToLatin(readConvictions(persona.politics).thesis)}`;
+}
+
+function interestSentence({ persona }: GenerationRequest): string {
   const interest = persona.interests[0];
   if (interest) {
     return `Iz ugla nekoga koga zanima ${interest}, ovo je važno i za lokalnu zajednicu.`;
@@ -199,10 +202,12 @@ export class MockGenerationProvider implements TextGenerationProvider {
     const opener = rng.pick(OPENERS[request.intent]);
     parts.push(opener);
 
+    const side = sideSentence(request);
     const reported = story && reportSentence(story, rng);
     if (reported) {
       // Nothing of the parent: it may name somebody, and a quotation is no source.
       parts.push(reported);
+      if (side) parts.push(side);
     } else {
       const parent = parentSentence(request);
       if (parent && request.purpose === "reply") parts.push(parent);
@@ -216,7 +221,7 @@ export class MockGenerationProvider implements TextGenerationProvider {
           `Tema „${request.context.threadTitle}“ otvara više pitanja nego što na prvi pogled izgleda.`,
         );
       }
-      parts.push(styleSentence(request));
+      parts.push(side ?? interestSentence(request));
     }
 
     if (request.intent === "ask_question") parts.push(rng.pick(QUESTION_TAILS));

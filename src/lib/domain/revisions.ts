@@ -29,7 +29,10 @@ export interface ReviseOwnContentParams {
   expectedRevision: number;
   title?: string;
   body: string;
-  /** They replace the earlier ones. When left out, those stay and have to fit the new text. */
+  /**
+   * They replace the earlier ones, but a sentence that stays and names no source keeps its own.
+   * When left out, all earlier ones stay and have to fit the new text.
+   */
   citations?: QuotedCitation[];
   /** Serbian, public: shown in the revision history. */
   reason: string;
@@ -75,10 +78,11 @@ export async function reviseOwnContent(
 
   const { targetType, targetId } = params;
   const isThread = targetType === "thread";
+  const earlier = await loadCitations(ctx.db, { targetType, targetId });
   const written: PostDraft = {
     title: isThread ? params.title : undefined,
     body: params.body,
-    citations: params.citations ?? (await loadCitations(ctx.db, { targetType, targetId })),
+    citations: params.citations ?? earlier,
   };
   const { row: action } = await beginAction(ctx.db, {
     actionKey: params.actionKey,
@@ -110,6 +114,7 @@ export async function reviseOwnContent(
       action,
       kind: isThread ? "revision_thread" : "revision_comment",
       draft: written,
+      earlier,
       notes: [params.reason],
       context: {
         communitySlug: target.communitySlug,

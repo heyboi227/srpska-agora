@@ -112,8 +112,10 @@ export interface SchedulerSnapshot extends NewsSnapshot {
   queuedSummaryThreads: Set<string>;
   queuedNoteStories: Set<string>;
   queuedThreadStories: Set<string>;
-  /** `${kind}:${storyId}` -> notes and threads about the story that came to nothing. */
+  /** `${kind}:${targetId}` -> notes and threads about a story, and revisions of a text, that came to nothing. */
   failuresToday: Map<string, number>;
+  /** By thread, what became of the replies planned today. */
+  repliesToday: Map<string, { published: number; stopped: number }>;
   /** The part of `usedToday.thread` that is about news. */
   newsThreadsToday: number;
   sizes: Record<string, number>;
@@ -368,6 +370,7 @@ export async function loadSnapshot(
     queuedNoteStories: new Set(),
     queuedThreadStories: new Set(),
     failuresToday: new Map(),
+    repliesToday: new Map(),
     newsThreadsToday: 0,
     sizes: {},
   };
@@ -396,16 +399,16 @@ export async function loadSnapshot(
   const storyStateOf = (threadId: string): SnapshotThread["story"] => {
     const discussion = openDiscussions.get(threadId);
     if (!discussion) return "closed";
-    const { newsSince } = discussion;
-    if (!newsSince) return "open";
+    const { news } = discussion;
+    if (!news) return "open";
     const attempts = decisionRows.filter(
       (d) =>
         d.kind === "reply" &&
         d.targetId === threadId &&
         d.outcome !== "skipped" &&
-        d.createdAt >= newsSince,
+        d.createdAt >= news.since,
     );
-    return attempts.length < MAX_REPLIES_WITH_NEWS ? "moved_on" : "open";
+    return attempts.length < MAX_REPLIES_WITH_NEWS + news.told ? "moved_on" : "open";
   };
   for (const t of threadRows) {
     const thread: SnapshotThread = {
@@ -497,11 +500,18 @@ export async function loadSnapshot(
       if (d.kind === "note") snap.queuedNoteStories.add(d.targetId);
       if (d.kind === "thread") snap.queuedThreadStories.add(d.targetId);
     }
-    // A note that was stopped is not tried again on the same texts; a thread may be.
+    // A note that was stopped is not tried again on the same texts; a thread or a revision may be.
     const isFailure =
-      d.outcome === "failed" || (d.kind === "thread" && d.outcome === "quarantined");
+      d.outcome === "failed" ||
+      (d.outcome === "quarantined" && (d.kind === "thread" || d.kind === "revision"));
     if (isFailure && d.targetId && d.createdAt >= dayStart) {
       bump(snap.failuresToday, `${d.kind}:${d.targetId}`);
+    }
+    if (d.kind === "reply" && d.threadId && d.createdAt >= dayStart) {
+      const replies = snap.repliesToday.get(d.threadId) ?? { published: 0, stopped: 0 };
+      if (d.outcome === "published") replies.published += 1;
+      if (d.outcome === "quarantined") replies.stopped += 1;
+      snap.repliesToday.set(d.threadId, replies);
     }
     if (d.outcome === "queued" && d.notAfter > now && d.kind === "summary" && d.threadId) {
       snap.queuedSummaryThreads.add(d.threadId);

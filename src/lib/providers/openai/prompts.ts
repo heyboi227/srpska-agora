@@ -30,6 +30,8 @@ const POST_PROBLEM_HELP: Record<PostProblemCode, string> = {
     "a cited sentence has these numbers and the source it cites does not; write them as the source does, or cite the source that has them",
   name_not_in_sources:
     "a cited sentence has these names and the source it cites does not; write them as the source does, or cite the source that has them",
+  outdated_sentence:
+    "these sentences of your published text rest on something that the report no longer has; say what the report says now, or leave them out",
   no_citation:
     'the text cites nothing; say first what is reported, and put those sentences in "citations"',
   person_without_source:

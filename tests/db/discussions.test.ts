@@ -41,6 +41,8 @@ const services = () => h.deps().buildContext(h.config);
 const CLOSED = "Zbog pukotine je zatvoren most kod Kanjiže, a popravka će trajati 14 dana.";
 const DETOUR = "Direktorka puteva Mara Vidojev kaže da se Tisa do tada prelazi kod Sente.";
 const UNCLEAR = "Nije rečeno od čega je pukotina nastala.";
+/** What a publisher makes of its first report, so that the note no longer stands. */
+const OPEN_AGAIN = { title: "Most kod Kanjiže ostaje otvoren", excerpt: "" };
 
 async function addBridge(note: Partial<Parameters<typeof addNote>[1]> = {}) {
   const { storyId, articleIds } = await addStory(db, [
@@ -253,10 +255,30 @@ describe("a thread about a story", () => {
     );
     await setNoteRemoved(db, { storyId, removed: false, ...by });
     expect(
-      await refused(() =>
-        changeArticle(db, first, { title: "Most kod Kanjiže ostaje otvoren", excerpt: "" }),
-      ),
+      await refused(() => changeArticle(db, first, { ...OPEN_AGAIN, at: h.clock.now() })),
     ).toEqual(closed);
+  });
+
+  it("waits until somebody has read the latest report", async () => {
+    const { storyId, first } = await addBridge();
+    await addArticle(db, {
+      source: "dnevnik",
+      title: "Kod mosta traže vozača kamiona",
+      at: h.clock.now(),
+      storyId,
+    });
+    const planned = () => run(planThread(storyId));
+    expect(await planned()).toMatchObject({ outcome: "skipped", code: "story_closed" });
+    expect(h.gen.requests).toEqual([]);
+
+    await addNote(db, {
+      storyId,
+      communityId: h.communityId,
+      points: [{ text: CLOSED, articleIds: [first] }],
+      createdAt: h.clock.now(),
+    });
+    h.gen.script = () => opening();
+    expect(await planned()).toMatchObject({ outcome: "published" });
   });
 
   it("belongs where the note puts it, also when a new note says otherwise", async () => {
@@ -587,7 +609,7 @@ describe("a reply under a story", () => {
   it("waits while the forum may not talk about the story", async () => {
     const { storyId, first } = await addBridge();
     const threadId = await openThread(storyId);
-    await changeArticle(db, first, { title: "Most kod Kanjiže ostaje otvoren", excerpt: "" });
+    await changeArticle(db, first, { ...OPEN_AGAIN, at: h.clock.now() });
     expect(await run(planReply(threadId))).toMatchObject({
       outcome: "skipped",
       code: "story_closed",
@@ -628,6 +650,54 @@ describe("a correction of a published text", () => {
     ).toMatchObject({ status: "published" });
     expect(await citedBy(threadId)).toEqual([{ articleId: second, sentence: DETOUR }]);
     expect((await threadOf(threadId))?.title).toBe("Most kod Kanjiže: kuda sada?");
+  });
+
+  it("leaves a sentence that stays with its source, whether it names it again or not", async () => {
+    const { storyId, first, second } = await addBridge();
+    const threadId = await openThread(storyId);
+    const revised = { body: `${DETOUR} ${CLOSED}`, citations: [cite(second, DETOUR)] };
+    expect(await revise(threadId, 1, revised)).toMatchObject({ status: "published" });
+    expect(await citedBy(threadId)).toEqual([
+      { articleId: second, sentence: DETOUR },
+      { articleId: first, sentence: CLOSED },
+    ]);
+  });
+
+  it("holds such a sentence against what the report says by now", async () => {
+    const { storyId, first } = await addBridge();
+    const threadId = await openThread(storyId);
+    const createdAt = h.clock.now();
+    const text = CLOSED.replace("14", "10");
+    await changeArticle(db, first, {
+      title: "Zatvoren most kod Kanjiže",
+      excerpt: text,
+      at: createdAt,
+    });
+    const { communityId } = h;
+    await addNote(db, {
+      storyId,
+      communityId,
+      points: [{ text, articleIds: [first] }],
+      createdAt,
+    });
+    expect(await revise(threadId, 1, { body: CLOSED, citations: [] })).toMatchObject({
+      status: "quarantined",
+      codes: ["number_not_in_sources"],
+    });
+  });
+
+  it("does not repeat what the report no longer says", async () => {
+    const { storyId, second } = await addBridge();
+    const threadId = await openThread(storyId);
+    const points = [{ text: DETOUR, articleIds: [second] }];
+    const { communityId } = h;
+    await addNote(db, { storyId, communityId, points, createdAt: h.clock.now() });
+    const revised = { body: `${DETOUR} ${CLOSED}`, citations: [cite(second, DETOUR)] };
+    expect(await revise(threadId, 1, revised)).toMatchObject({
+      status: "quarantined",
+      codes: ["outdated_sentence"],
+      report: { problems: [{ code: "outdated_sentence", detail: CLOSED }] },
+    });
   });
 
   it("keeps the earlier citations when it brings none, as long as they still fit", async () => {

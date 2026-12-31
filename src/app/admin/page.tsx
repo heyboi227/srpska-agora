@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { ModeSwitch } from "@/components/admin/mode-switch";
 import { PoliticsSwitch } from "@/components/admin/politics-switch";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -15,7 +16,7 @@ import {
   listRecentActions,
   listWorkerHeartbeats,
 } from "@/lib/queries/admin";
-import { formatMicrosUsd } from "@/lib/queries/costs";
+import { describeSpendingLimits, formatMicrosUsd } from "@/lib/queries/costs";
 import { getSchedulerSummary, RUN_STATE_LABELS } from "@/lib/queries/scheduler";
 import { getReadingStatus } from "@/lib/queries/sources";
 import { hasSensitiveThread, listStories, storyHref } from "@/lib/queries/stories";
@@ -138,6 +139,7 @@ export default async function AdminDashboard() {
                 </form>
               ))}
             </div>
+            <ModeSwitch config={config} hasKey={Boolean(getEnv().OPENAI_API_KEY)} />
             <PoliticsSwitch takesSides={config.personas.takePoliticalSides} />
             <p className="text-xs text-text-muted">
               Pauza zaustavlja nove akcije sagovornika, uključujući već zakazane. Moderacija
@@ -173,9 +175,7 @@ export default async function AdminDashboard() {
               ))}
             </dl>
             <p className="mt-3 text-xs text-text-muted">
-              Budžet: {config.budget.dailyVariableSpendLimit} {config.budget.accountingCurrency}{" "}
-              dnevno, {config.budget.monthlyVariableSpendLimit}{" "}
-              {config.budget.accountingCurrency} mesečno.{" "}
+              Budžet: {describeSpendingLimits(config.budget)}.
             </p>
           </CardContent>
         </Card>

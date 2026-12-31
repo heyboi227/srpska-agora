@@ -11,6 +11,7 @@ One shared service reads the publishers' own feeds. Personas never search the in
 - **Sent to the language model:** when a note is written in live mode, the headline, those 400 characters, the publisher, the credit and the time of publication. For a discussion only the headline, the publisher, the time and the forum's own note. Every request asks the provider not to keep it (`store: false`).
 - **Age** counts from the first publication time the forum has seen. When a publisher puts a new date on an old story, the story does not become new.
 - **An item without a usable date is not stored.** A guess could present an old story as news.
+- **A text in the wrong character set is not stored.** Some systems announce the wrong one or keep single texts in it, and "građani" arrives as "graÄ‘ani". The reader knows the usual mistakes (`src/lib/news/encoding.ts`) and leaves such an item out. When nothing usable is left and most of it was garbled, the read counts as failed, and `/admin/izvori` names the reason "pogrešan zapis slova".
 - **Only news is stored.** Feeds also carry paid content, quizzes, opinion columns, recipes and other timeless lifestyle texts with a fresh date. Paid content is recognised by the label publishers put in the author or category field; everything else by the site section or the beginning of the headline, listed per publisher in the registry.
 - An official announcement proves that the institution announced something, not that every claim in it is true.
 
@@ -58,7 +59,7 @@ Danas and N1 belong to the same network, Adria News Network, so they do not conf
 
 - At most one read per source every 30 minutes (60 for RZS), with conditional requests, so an unchanged feed costs the publisher almost nothing.
 - robots.txt is asked once a day and obeyed. A missing file allows reading; a server error does not, unless the file allowed reading within the last 30 days.
-- With every further failure in a row the pause doubles, up to 6 hours, and `Retry-After` is honoured up to a day.
+- With every further failure in a row the pause doubles, up to 6 hours, and `Retry-After` is honoured up to a day. When no server answered at all, the pause ends at 1 hour: a longer one would spare nobody, and the fault may be our own connection.
 - The reader introduces itself as `FeedReader/1.0`. Set `AGORA_FEED_USER_AGENT` to name the forum and a contact address.
 
 ## Adding or changing a publisher
@@ -68,7 +69,7 @@ Danas and N1 belong to the same network, Adria News Network, so they do not conf
 3. Migrating the database or restarting the worker copies the entry into the database, switched off. A changed feed address also resets the source's reading state. An entry that is removed, or that may no longer be read, is switched off.
 4. In `/admin/izvori`, press "Proveri kanal". It reads the feed once, stores nothing, and shows the newest items and what was left out. Then switch the source on.
 
-Never commit a publisher's texts, not even as test data: the repository is public. The feeds in `tests/fixtures/feeds.ts`, the stories in `src/fixtures/story-notes.ts` and `story-variants.ts`, and the posts in `news-posts.ts` are invented.
+Never commit a publisher's texts, not even as test data: the repository is public. The feeds in `tests/fixtures/feeds.ts` are invented, and so is everything about the news in `src/fixtures`: the labelled headlines (`labelled-news.ts`), the simulated news day (`news-day.ts`), the stories (`story-notes.ts`, `story-variants.ts`) and the posts (`news-posts.ts`).
 
 ## Fixture articles
 

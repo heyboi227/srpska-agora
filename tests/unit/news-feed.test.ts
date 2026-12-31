@@ -8,15 +8,8 @@ import { hashContent, prepareItems } from "@/lib/news/items";
 import { newsNotice, newsState, type NewsFacts, type NewsState } from "@/lib/news/panel";
 import { SOURCE_REGISTRY } from "@/lib/news/registry";
 import { decodeEntities, stripTags, toExcerpt, toPlainText } from "@/lib/news/text";
-import {
-  ATOM_FEED,
-  CITY_FEED,
-  rfc822,
-  rssFeed,
-  STATISTICS_FEED,
-  WORDPRESS_FEED,
-  type FeedEntry,
-} from "../fixtures/feeds";
+import { rfc822, rssFeed, type FeedEntry } from "@/lib/simulation/news/rss";
+import { ATOM_FEED, CITY_FEED, STATISTICS_FEED, WORDPRESS_FEED } from "../fixtures/feeds";
 
 const NOW = new Date("2026-12-28T09:00:00Z");
 const POLICY: FetchPolicy = {
@@ -132,8 +125,14 @@ describe("text from feeds", () => {
     expect(
       decodeEntities("&#8222;Zlatna&#8220; &amp;quot; &scaron;&ccaron; &#x10D; &nepoznato;"),
     ).toBe("„Zlatna“ &quot; šč č &nepoznato;");
-    expect(decodeEntities("&#147;stari&#148; &#0; &#xD800; &#1114112;")).toBe("“stari” � � �");
+    expect(decodeEntities("&#0; &#xD800; &#1114112;")).toBe("� � �");
     expect(decodeEntities("&uuml;&Eacute;&nbsp;&yuml;")).toBe("üÉ\u00a0ÿ");
+  });
+
+  it("reads the numbers of old Windows characters as their authors meant them", () => {
+    expect(toPlainText("&#147;Zlatna&#148; \u009auma \u0096 mo\u009ee")).toBe(
+      "“Zlatna” šuma – može",
+    );
   });
 
   it("removes hidden and direction-changing characters", () => {
@@ -377,6 +376,10 @@ describe("which items are usable", () => {
     ["bad_link", { link: "https://drugi-sajt.example/a", guid: "x" }],
     ["bad_link", { link: "", guid: "x" }],
     ["bad_link", { link: "javascript:alert(1)" }],
+    ["bad_encoding", { title: "Óãàøåí ïîæàð ó ñêëàäèøòó" }],
+    ["bad_encoding", { description: "Most kod KanjiÅ¾e zatvoren je do daljeg." }],
+    // One of the two signs of "č" is invisible, and a tidied headline no longer has it.
+    ["bad_encoding", { title: "Po\u00c4\u008detak radova na putu" }],
     ["bad_title", { title: "" }],
     ["bad_title", { title: "2026." }],
     ["bad_title", { title: "a".repeat(301) }],
