@@ -1,7 +1,7 @@
 import { foldSerbianDiacritics } from "@/lib/serbian/normalize";
 import { cyrillicToLatin } from "@/lib/serbian/transliterate";
 import { belgradeParts } from "@/lib/time";
-import { plainNumber, stem } from "./matching";
+import { dropEnding, plainNumber, STEM_CHARS } from "./matching";
 
 /**
  * Finds the names and numbers of a text and looks for them in the texts it was
@@ -20,8 +20,6 @@ export interface SourceText {
 }
 
 const DAY_MS = 86_400_000;
-/** "U petak" in a source may become a date within this many days of its publication. */
-const NEARBY_DAYS = 7;
 
 const MONTHS =
   "januar februar mart april maj jun jul avgust septembar oktobar novembar decembar"
@@ -32,6 +30,35 @@ const DATE = new RegExp(
   String.raw`\b(\d{1,2})\.\s*(${MONTHS.join("|")})\p{L}{0,2}\b(?:\s+(\d{4})\b)?`,
   "giu",
 );
+/** "28.12." */
+const SHORT_DATE = /\b(\d{1,2})\.\s?(\d{1,2})\./g;
+
+/** "U petak" is a day at most this far from the publication. */
+const NEARBY_DAYS = 7;
+/** The days a word means, counted from the day of publication. */
+const RELATIVE_DAYS: readonly [RegExp, readonly number[]][] = [
+  [/^(?:danas|jutros|veceras)/, [0]],
+  [/^nocas/, [-1, 0, 1]],
+  [/^(?:juce|sinoc)/, [-1]],
+  [/^pre(?:kjuce|ksinoc)/, [-2]],
+  [/^sutra/, [1]],
+  [/^prekosutra/, [2]],
+];
+/** The days of the week a word means, Sunday being 0. */
+const WEEKDAYS: readonly [RegExp, readonly number[]][] = [
+  [/^poned(?:j)?elj/, [1]],
+  [/^utor(?:ak|k)/, [2]],
+  [/^sr(?:ij)?ed(?:a|e|i|u|om)$/, [3]],
+  [/^cetvrt(?:ak|k)/, [4]],
+  [/^pet(?:ak|k)/, [5]],
+  [/^subot(?:a|e|i|u|om|nj\p{L}+)$/u, [6]],
+  [/^ned(?:j)?elj(?:a|e|i|u|om|n\p{L}+)$/u, [0]],
+  [/^vikend/, [6, 0]],
+];
+/** "Za tri dana", "pre dva dana", "pet dana". */
+const SOME_DAYS = /\b([1-7]|dva|tri|cetiri|pet|sest|sedam)\s+dana\b/g;
+const NUMBER_WORDS = ["dva", "tri", "cetiri", "pet", "sest", "sedam"];
+
 /** An address of a site or a person: "https:", "www.", "ime@", "@ime", "nesto.rs". */
 const LINK = /\S*(?:https?:|www\.|[\p{L}\d]@|@[\p{L}\d]|[\p{L}\d]\.\p{L}{2,})\S*/iu;
 /** Srbija and Srbi need no source on a Serbian forum. */
@@ -85,11 +112,23 @@ function isName({ raw, startsSentence }: Word): boolean {
   return !startsSentence || isAcronym(raw) || /\p{L}ić(?:a|u|em)?$/u.test(raw);
 }
 
-/** Case endings go, and so does the "a" that "Čačak" loses in "Čačku". "Ana" and "Ane" share "an". */
+/** What a name keeps in every case. A form too many does no harm here, one too few does. */
+export function nameStems(folded: string): string[] {
+  const nominatives = [
+    folded,
+    // "Čačku" is Čačak, "Šapcu" Šabac, "Radiju" Radio, and "Požezi" Požega.
+    folded.replace(/([^aeiou])a([^aeiou])$/, "$1$2").replace(/b(?=[ck]$)/, "p"),
+    folded.replace(/io$/, "ija"),
+    folded.replace(/ci$/, "ka").replace(/zi$/, "ga"),
+  ];
+  // "Pančeva" only looks as if it ended like "gradova".
+  return nominatives.flatMap((name) => [dropEnding(name), name.replace(/[aeiou]$/, "")]);
+}
+
+/** "Ana" and "Ane" share "an"; of longer names the first letters are enough. */
 function forms(folded: string): string[] {
-  const without = folded.replace(/([^aeiou])a([^aeiou])$/, "$1$2");
   const short = /^\p{L}{2}[aeiou]$/u.test(folded) ? [folded.slice(0, 2)] : [];
-  return [stem(folded), stem(without), ...short];
+  return [...nameStems(folded).map((name) => name.slice(0, STEM_CHARS)), ...short];
 }
 
 const ADJECTIVE = /[sc]k(?:i|a|o|e|u|og|oga|om|oj|im|ima|ih)$/u;
@@ -113,18 +152,50 @@ function spelledFrom(at: number, words: readonly Word[], { folded: letters }: Wo
   );
 }
 
-/** The names and numbers that a text may use. */
+/** The names, numbers and days that a text may use. */
 export interface Vocabulary {
   words: Word[];
   forms: ReadonlySet<string>;
   roots: readonly string[];
   numbers: ReadonlySet<string>;
-  /** "28.12." for the days around each publication, and the years they fall in. */
-  dates: ReadonlySet<string>;
+  /** "28.12." for every day that a source speaks of: "u ponedeljak", "juče", "28.12.". */
+  days: ReadonlySet<string>;
+  /** The years around the publications. */
+  years: ReadonlySet<string>;
 }
 
 const numbersIn = (text: string) =>
   (text.match(/\d+(?:[.,:]\d+)*/g) ?? []).map((raw) => plainNumber(raw).replace(":", ","));
+
+const dayKey = ({ day, month }: { day: number; month: number }) => `${day}.${month}.`;
+
+/**
+ * The days that the words of a source mean. The time of its publication alone
+ * says nothing: a text of Monday may report what happened on Friday.
+ */
+function daysNamed({ title, excerpt, publishedAt }: SourceText): string[] {
+  const text = `${title}. ${excerpt}`;
+  const words = wordsOf(text).map(({ folded }) => folded);
+  const mean = (meanings: readonly [RegExp, readonly number[]][]) =>
+    new Set(
+      meanings.flatMap(([word, days]) => (words.some((found) => word.test(found)) ? days : [])),
+    );
+  const relative = mean(RELATIVE_DAYS);
+  const weekdays = mean(WEEKDAYS);
+  for (const [, count = ""] of fold(cyrillicToLatin(text)).matchAll(SOME_DAYS)) {
+    const days = Number(count) || NUMBER_WORDS.indexOf(count) + 2;
+    relative.add(days).add(-days);
+  }
+
+  const days = [...text.matchAll(SHORT_DATE)].map(([, day, month]) =>
+    dayKey({ day: Number(day), month: Number(month) }),
+  );
+  for (let offset = -NEARBY_DAYS; offset <= NEARBY_DAYS; offset++) {
+    const day = belgradeParts(new Date(Date.parse(publishedAt) + offset * DAY_MS));
+    if (relative.has(offset) || weekdays.has(day.weekday)) days.push(dayKey(day));
+  }
+  return days;
+}
 
 /** Everything these sources mention, and whatever else is known to be fine. */
 export function readVocabulary(
@@ -139,34 +210,40 @@ export function readVocabulary(
   ]);
   texts.push(...alsoKnown);
   const words = texts.flatMap(wordsOf);
-  const dates = new Set<string>();
-  for (const { publishedAt } of sources) {
-    for (let offset = -NEARBY_DAYS; offset <= NEARBY_DAYS; offset++) {
-      const day = belgradeParts(new Date(Date.parse(publishedAt) + offset * DAY_MS));
-      dates.add(`${day.day}.${day.month}.`).add(String(day.year));
-    }
-  }
+  const years = sources.flatMap(({ publishedAt }) =>
+    [-NEARBY_DAYS, NEARBY_DAYS].map((offset) =>
+      String(belgradeParts(new Date(Date.parse(publishedAt) + offset * DAY_MS)).year),
+    ),
+  );
   return {
     words,
     forms: new Set(words.flatMap((word) => forms(word.folded))),
     roots: words.flatMap(placeRoots),
     numbers: new Set(texts.flatMap(numbersIn)),
-    dates,
+    days: new Set(sources.flatMap(daysNamed)),
+    years: new Set(years),
   };
 }
 
+/** Numbers without a source, and dates of which no source speaks, with the month: "28. decembra". */
 export function unknownNumbers(text: string, known: Vocabulary): string[] {
+  const unknown: string[] = [];
   const undated = cyrillicToLatin(text).replace(
     DATE,
-    (whole: string, day: string, name: string) => {
+    (whole: string, day: string, name: string, year: string | undefined) => {
       const month =
         MONTHS.findIndex((pattern) => new RegExp(`^${pattern}`, "iu").test(name)) + 1;
-      return known.dates.has(`${Number(day)}.${month}.`) ? whole.replace(/^\d+/, "") : whole;
+      const isKnown =
+        known.days.has(dayKey({ day: Number(day), month })) ||
+        known.numbers.has(String(Number(day)));
+      if (!isKnown) unknown.push(whole);
+      return year ?? "";
     },
   );
-  return numbersIn(undated).filter(
-    (number) => !known.numbers.has(number) && !known.dates.has(number),
+  const numbers = numbersIn(undated).filter(
+    (number) => !known.numbers.has(number) && !known.years.has(number),
   );
+  return [...unknown, ...numbers];
 }
 
 export function unknownNames(text: string, known: Vocabulary): string[] {

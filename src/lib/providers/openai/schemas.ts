@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { NOTE_LIMITS } from "@/lib/news/notes";
 import { SENSITIVITIES } from "@/lib/news/sensitivity";
+import type { GenerationPurpose } from "../types";
 
 /**
  * Strict JSON schemas sent to the model (every property required, no extras,
@@ -22,26 +23,29 @@ export const VALIDATOR_REASONS = [
 /** The community a note names when nothing ties the event to Serbia. */
 export const NO_COMMUNITY = "none";
 
-export const generationJsonSchema = {
-  type: "object",
-  properties: {
-    title: { type: ["string", "null"] },
-    body: { type: "string" },
-    script: { type: "string", enum: ["Latin", "Cyrillic"] },
-    citations: {
-      type: "array",
-      items: {
-        type: "object",
-        properties: { source: { type: "string" }, sentence: { type: "string" } },
-        required: ["source", "sentence"],
-        additionalProperties: false,
+/** Only a thread has a title, and it must have one: allowed to say null, the model often does. */
+export function generationJsonSchema(purpose: GenerationPurpose) {
+  return {
+    type: "object",
+    properties: {
+      title: { type: purpose === "thread" ? "string" : ["string", "null"] },
+      body: { type: "string" },
+      script: { type: "string", enum: ["Latin", "Cyrillic"] },
+      citations: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: { source: { type: "string" }, sentence: { type: "string" } },
+          required: ["source", "sentence"],
+          additionalProperties: false,
+        },
       },
+      memoryNote: { type: ["string", "null"] },
     },
-    memoryNote: { type: ["string", "null"] },
-  },
-  required: ["title", "body", "script", "citations", "memoryNote"],
-  additionalProperties: false,
-} as const;
+    required: ["title", "body", "script", "citations", "memoryNote"],
+    additionalProperties: false,
+  } as const;
+}
 
 export const validationJsonSchema = {
   type: "object",

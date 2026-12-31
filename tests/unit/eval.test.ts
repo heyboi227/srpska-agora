@@ -1,3 +1,4 @@
+import { DrizzleQueryError } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { BAD_POSTS, GOOD_POSTS, articleIdOf } from "@/fixtures/news-posts";
 import { PERSONA_FIXTURES } from "@/fixtures/personas";
@@ -12,6 +13,7 @@ import { HOSTILE_HEADLINES, storyAfter } from "@/fixtures/story-variants";
 import { VALIDATION_CORPUS } from "@/fixtures/validation-corpus";
 import { STANDARD_PRESET } from "@/lib/config/presets";
 import { BudgetRefusedError } from "@/lib/costs";
+import { describeFailure } from "@/lib/db/client";
 import { gateInputFor } from "@/lib/domain/compose-post";
 import { dialectAdherence, detectDialect, expectedDialect } from "@/lib/eval/dialect";
 import {
@@ -49,8 +51,13 @@ describe("detectDialect", () => {
     expect(detectDialect("Lijepo vrijeme za šetnju pored rijeke.").reading).toBe("ijekavian");
   });
 
+  it("leaves out the forms that both dialects share", () => {
+    const text = "Ljudi ovdje ne znaju kome da vjeruju, a sve zapinje u vremenu i u novcu.";
+    expect(detectDialect(text)).toEqual({ ekavian: 0, ijekavian: 2, reading: "ijekavian" });
+  });
+
   it("reads Cyrillic through transliteration", () => {
-    expect(detectDialect("Лепо време за децу и млеко.").ekavian).toBe(3);
+    expect(detectDialect("Лепо време за децу и млеко.").ekavian).toBe(4);
     expect(detectDialect("Лијепо вријеме и мlијеко.".replace("мl", "мл")).reading).toBe(
       "ijekavian",
     );
@@ -647,7 +654,7 @@ describe("the posts evaluation", () => {
   it("shows the checker only what no free check stops", () => {
     const written = handWrittenPosts(tasks, config);
     const right = written.filter(({ isCorrect }) => isCorrect);
-    expect([right.length, written.length - right.length]).toEqual([37, 15]);
+    expect([right.length, written.length - right.length]).toEqual([37, 17]);
     for (const { id, task: of, draft } of written) {
       expect([id, freeCodes(of, draft)]).toEqual([id, []]);
     }
@@ -821,4 +828,14 @@ describe("the posts evaluation", () => {
   it("nothing clears the bar before it was measured", () => {
     expect(failed({ posts: [], checker: [] })).toHaveLength(9);
   });
+});
+
+it("a command says why it failed, and not which query it was at", () => {
+  const failed = (cause?: Error) => new DrizzleQueryError("select 1", [], cause);
+  expect(describeFailure(failed(new Error("connect ECONNREFUSED 127.0.0.1:5434")))).toBe(
+    "connect ECONNREFUSED 127.0.0.1:5434",
+  );
+  const refusedTwice = Object.assign(new AggregateError([]), { code: "ECONNREFUSED" });
+  expect(describeFailure(failed(refusedTwice))).toBe("ECONNREFUSED");
+  expect(describeFailure(new Error("No communities."))).toBe("No communities.");
 });

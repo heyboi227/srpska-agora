@@ -220,6 +220,25 @@ describe("posts about news, checked without a model", () => {
     expect(titled("Da li to piše i Kurir?")).toEqual(["unknown_name"]);
   });
 
+  it("a day needs a source as well, in the text and in the title", () => {
+    const sentence = "Vozila se šalju na Gazelu.";
+    const dated = (title: string, body = sentence) =>
+      problemsOf(aboutBridge({ title, body, citations: [{ source: "S2", sentence: body }] }));
+    expect(dated("Gazela od 2. januara")).toEqual([]);
+    expect(dated("Gazela od 6. januara")).toEqual([
+      { code: "unknown_number", detail: "6. januara" },
+    ]);
+    expect(dated("Kuda sada?", "Vozila se od 27. decembra šalju na Gazelu.")).toEqual([
+      { code: "number_not_in_sources", detail: "27. decembra" },
+    ]);
+  });
+
+  it("a publisher is nobody in the news, whatever the case of its name", () => {
+    for (const body of ["Čuo sam to na Radiju Proba.", "Верујем Радију „Проба“, без шале."]) {
+      expect(problemsOf(aboutBridge({ body, citations: [] })), body).toEqual([]);
+    }
+  });
+
   it("a year is a memory, not a statistic", () => {
     const remember = (what: string) =>
       codesOf(aboutBridge({ body: `Tako je bilo i ${what}.`, citations: [] }));

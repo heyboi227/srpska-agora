@@ -1,3 +1,4 @@
+import { DrizzleQueryError } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { getEnv } from "@/lib/env";
@@ -30,6 +31,14 @@ export function createDb(connectionString: string, options: { max?: number } = {
     pool,
     close: () => pool.end(),
   };
+}
+
+/** Why a command failed, in one line. A failed query tells only what it asked; its cause tells why. */
+export function describeFailure(error: unknown): string {
+  const cause = error instanceof DrizzleQueryError ? (error.cause ?? error) : error;
+  if (!(cause instanceof Error)) return String(cause);
+  // A refused connection has a code and no message when the host has several addresses.
+  return cause.message || ("code" in cause ? String(cause.code) : cause.name);
 }
 
 // One pool per process. Next.js re-evaluates modules during development, so

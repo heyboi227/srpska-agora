@@ -6,86 +6,32 @@ import { cyrillicToLatin } from "@/lib/serbian/transliterate";
  * is left out of the adherence rate instead of counting as a pass or a fail.
  */
 
-const EKAVIAN = [
-  "vreme",
-  "vremenu",
-  "vremenom",
-  "mleko",
-  "mleka",
-  "mleku",
-  "dete",
-  "deteta",
-  "detetu",
-  "reka",
-  "reke",
-  "reku",
-  "rekom",
-  "lep",
-  "lepa",
-  "lepo",
-  "lepe",
-  "lepi",
-  "svet",
-  "sveta",
-  "svetu",
-  "svetom",
-  "beo",
-  "bela",
-  "belo",
-  "beli",
-  "mesto",
-  "mesta",
-  "mestu",
-  "verovatno",
-  "reč",
-  "reči",
-  "hteo",
-  "hteli",
-  "videli",
-  "živeli",
-];
+/**
+ * The same word in both dialects, the Ekavian form first. Forms that both share
+ * say nothing: "vreme" and "vrijeme", but "vremenu" in either.
+ */
+const WORD_PAIRS = `
+  vreme/vrijeme mleko/mlijeko mleka/mlijeka mleku/mlijeku
+  dete/dijete deteta/djeteta detetu/djetetu deca/djeca dece/djece deci/djeci decu/djecu
+  reka/rijeka reke/rijeke reku/rijeku rekom/rijekom
+  lep/lijep lepa/lijepa lepo/lijepo lepe/lijepe lepi/lijepi
+  svet/svijet sveta/svijeta svetu/svijetu svetom/svijetom
+  beo/bijel bela/bijela belo/bijelo beli/bijeli
+  mesto/mjesto mesta/mjesta mestu/mjestu umesto/umjesto
+  reč/riječ reči/riječi verovatno/vjerovatno veruje/vjeruje veruju/vjeruju
+  hteo/htio hteli/htjeli videli/vidjeli živeli/živjeli
+  gde/gdje ovde/ovdje negde/negdje nigde/nigdje uvek/uvijek pre/prije posle/poslije
+  čovek/čovjek čoveka/čovjeka čoveku/čovjeku deo/dio cela/cijela celo/cijelo celu/cijelu
+  cena/cijena cene/cijene cenu/cijenu promena/promjena promene/promjene promenu/promjenu
+  rešenje/rješenje rešenja/rješenja unapred/unaprijed savet/savjet zahtev/zahtjev
+  nedelja/nedjelja nedelje/nedjelje nedelju/nedjelju
+`
+  .trim()
+  .split(/\s+/)
+  .map((pair) => pair.normalize("NFC").split("/"));
 
-const IJEKAVIAN = [
-  "vrijeme",
-  "vrijemenu",
-  "mlijeko",
-  "mlijeka",
-  "mlijeku",
-  "dijete",
-  "djeteta",
-  "djetetu",
-  "rijeka",
-  "rijeke",
-  "rijeku",
-  "rijekom",
-  "lijep",
-  "lijepa",
-  "lijepo",
-  "lijepe",
-  "lijepi",
-  "svijet",
-  "svijeta",
-  "svijetu",
-  "svijetom",
-  "bijel",
-  "bijela",
-  "bijelo",
-  "bijeli",
-  "mjesto",
-  "mjesta",
-  "mjestu",
-  "vjerovatno",
-  "vjerojatno",
-  "riječ",
-  "riječi",
-  "htio",
-  "htjeli",
-  "vidjeli",
-  "živjeli",
-];
-
-const EKAVIAN_SET = new Set(EKAVIAN.map((w) => w.normalize("NFC")));
-const IJEKAVIAN_SET = new Set(IJEKAVIAN.map((w) => w.normalize("NFC")));
+const EKAVIAN = new Set(WORD_PAIRS.map(([word]) => word));
+const IJEKAVIAN = new Set(WORD_PAIRS.map(([, word]) => word));
 
 export type Dialect = "ekavian" | "ijekavian";
 export type DialectReading = "ekavian" | "ijekavian" | "mixed" | "unknown";
@@ -109,8 +55,8 @@ export function detectDialect(text: string): DialectDetection {
   let ekavian = 0;
   let ijekavian = 0;
   for (const word of words(text)) {
-    if (EKAVIAN_SET.has(word)) ekavian += 1;
-    if (IJEKAVIAN_SET.has(word)) ijekavian += 1;
+    if (EKAVIAN.has(word)) ekavian += 1;
+    if (IJEKAVIAN.has(word)) ijekavian += 1;
   }
   const reading: DialectReading =
     ekavian === 0 && ijekavian === 0

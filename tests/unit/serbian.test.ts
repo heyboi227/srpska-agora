@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { assessSerbian, isAcceptableLanguage } from "@/lib/serbian/detect";
 import { latinToCyrillic } from "@/lib/serbian/latin-to-cyrillic";
 import { normalizeForSearch, tokenizeWords } from "@/lib/serbian/normalize";
+import { unifyMixedWords, wordsInOtherScript } from "@/lib/serbian/other-script";
 import { analyzeScript, findEncodingIssues } from "@/lib/serbian/script";
 import { locateQuote, splitSentences } from "@/lib/serbian/sentences";
 import { findTopicalMarkers } from "@/lib/serbian/topics";
@@ -70,11 +71,67 @@ describe("analyzeScript", () => {
 });
 
 describe("findEncodingIssues", () => {
-  it("flags control, bidi, and replacement characters", () => {
-    expect(findEncodingIssues("ok")).toContain("control_characters");
-    expect(findEncodingIssues("ok‮")).toContain("bidi_or_zero_width");
-    expect(findEncodingIssues("ok�")).toContain("replacement_character");
+  it("flags characters that nobody can read", () => {
+    expect(findEncodingIssues("ok\u0007")).toEqual(["control_characters"]);
+    expect(findEncodingIssues("ok\u202E")).toEqual(["bidi_or_zero_width"]);
+    expect(findEncodingIssues("jedno\u00ADtomni")).toEqual(["bidi_or_zero_width"]);
+    expect(findEncodingIssues("ok\uE200")).toEqual(["private_use_characters"]);
+    expect(findEncodingIssues("ok\uFFFD")).toEqual(["replacement_character"]);
     expect(findEncodingIssues("Sve u redu.\nNovi red je dozvoljen.")).toEqual([]);
+  });
+});
+
+describe("letters of the other script", () => {
+  /** A sentence in a text long enough for its script to lead. */
+  const inText = (sentence: string, script: "Latin" | "Cyrillic" = "Cyrillic") => {
+    const lead =
+      "Читаоци форума разговарају о новинама и о томе како се данас пише на телефону.";
+    const text = `${script === "Latin" ? cyrillicToLatin(lead) : lead} ${sentence}`;
+    expect(analyzeScript(text).dominant, sentence).toBe(script);
+    return text;
+  };
+
+  it("inside a word become those of the text", () => {
+    expect(unifyMixedWords("Према министarki рада, сniженог уља има.")).toBe(
+      "Према министарки рада, сниженог уља има.",
+    );
+    expect(unifyMixedWords("Моја мајка меша каčамак, а кnјигу чита отац.")).toBe(
+      "Моја мајка меша качамак, а књигу чита отац.",
+    );
+    expect(unifyMixedWords("Autobusi iz Beоgradа idu preko Љiga.")).toBe(
+      "Autobusi iz Beograda idu preko Ljiga.",
+    );
+  });
+
+  it("stay where a whole word is in them, and where neither script leads", () => {
+    const named = inText("Гледамо YouTube и слушамо Radio Probu, а то је само okvir.");
+    expect(unifyMixedWords(named)).toBe(named);
+    const half = "Pola ovoga је ћирилица а poла latinica.";
+    expect(analyzeScript(half).dominant).toBe("Mixed");
+    expect(unifyMixedWords(half)).toBe(half);
+  });
+
+  it("are found in ordinary words", () => {
+    expect(wordsInOtherScript("Споразум даје okvir, а не решење.")).toEqual(["okvir"]);
+    expect(wordsInOtherScript("Sporazum daje оквир, a ne rešenje.")).toEqual(["оквир"]);
+  });
+
+  it.each([
+    "На сајту Netflix и у часопису NIN пише о томе.",
+    "Реч „okvir“ пишемо и овако.",
+    "Фраза «fair play» је из енглеског.",
+    "Кажу и 'okej' и ‘okej’.",
+    "Пишите на adresa@primer.rs.",
+    "Више пише на primer.rs/vesti.",
+    "Више пише на primer.rs.",
+    "Стаза је дуга 14 km, а вози се 30 km/h.",
+  ])("belong in names, quotations, addresses and units: %s", (sentence) => {
+    expect(wordsInOtherScript(inText(sentence))).toEqual([]);
+  });
+
+  it("belong there in a Latin text too", () => {
+    const sentence = "Slovo „ћ“ piše se rukom, a Ћирилица je ime rubrike.";
+    expect(wordsInOtherScript(inText(sentence, "Latin"))).toEqual([]);
   });
 });
 

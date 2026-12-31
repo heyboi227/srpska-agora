@@ -41,7 +41,7 @@ const MIN_SHARE = 0.3;
 const NEAR_FACTOR = 0.6;
 /** A headline word found only in the other item's excerpt. */
 const EXCERPT_FACTOR = 0.7;
-const STEM_CHARS = 5;
+export const STEM_CHARS = 5;
 
 const words = (list: string): ReadonlySet<string> => new Set(list.trim().split(/\s+/));
 

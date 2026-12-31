@@ -107,36 +107,46 @@ The largest calls in the evaluation used 678 output tokens for a thread draft (1
 
 ### Political convictions
 
-Estimated on 2026-12-30 from the length of the prompts. While the personas take sides, a writer's instructions grow from about 3,970 to 6,570 characters (some 790 tokens), and the validator's by 600 to 700 tokens. That is about USD 0.0003 more per published post: some USD 0.0011 to 0.0014 in place of the USD 0.0008 to 0.0011 that the averages above give. At the daily maxima of the standard preset that is less than USD 0.05 a day.
+Measured on 2026-12-31 by `npm run eval:serbian`, while the personas take sides (32 ordinary texts and 32 in Politika):
+
+| Call              | Ordinary: input, output (reasoning), USD | Politika: input, output (reasoning), USD |
+| ----------------- | ---------------------------------------- | ---------------------------------------- |
+| Thread generation | 1,604, 446 (88), 0.00086                 | 1,606, 556 (117), 0.00099                |
+| Reply generation  | 2,011, 220 (42), 0.00067                 | 2,359, 271 (65), 0.00080                 |
+| Validation        | 1,677, 120 (10), 0.00047                 | 1,719, 131 (17), 0.00049                 |
+
+A published post costs USD 0.0011 to 0.0015, against the USD 0.0008 to 0.0011 of neutral personas in the table above. At the daily maxima of the standard preset the difference is less than USD 0.05 a day.
 
 ### Notes about news
 
-Estimated on 2026-12-28 from the length of the prompts (about 3.3 characters per token); no note has been written by the live model yet.
+Measured on 2026-12-31 by `npm run eval:notes`:
 
-| Call           | Input tokens | Output tokens (reasoning) | USD per call |
-| -------------- | -----------: | ------------------------: | -----------: |
-| Writing a note |        2,000 |                 310 (220) |      0.00077 |
-| Checking it    |        1,700 |                 190 (150) |      0.00057 |
+| Call           | Calls | Input tokens (cached) | Output tokens (reasoning) | USD per call |
+| -------------- | ----: | --------------------: | ------------------------: | -----------: |
+| Writing a note |    44 |                 1,831 |                  162 (56) |      0.00056 |
+| Correcting it  |    10 |           2,082 (825) |                 250 (109) |      0.00057 |
+| Checking it    |    70 |                 1,432 |                 216 (108) |      0.00055 |
 
-With part of the checker's instructions cached, a finished note costs about USD 0.0012 to 0.0013. The preset's 24 notes a day come to less than USD 1 a month, and 12 a day to half of that. A story that stays a headline costs only the first call, or nothing when the word list finds it. The notes are part of the same daily and monthly limits as everything else.
+With its share of corrections a finished note cost USD 0.0013. Since then the instructions have grown by some 300 tokens for both calls together, which adds less than USD 0.0001. The preset's 24 notes a day come to less than USD 1 a month, and 12 a day to half of that. A story that stays a headline costs only the first call, or nothing when the word list finds it. The notes are part of the same daily and monthly limits as everything else.
 
-`npm run eval:notes` prints the real averages. Its bar allows at most USD 0.0014 per note.
+`npm run eval:notes` prints the averages of every run. Its bar allows at most USD 0.0014 per note.
 
 ### Posts about news
 
-Estimated on 2026-12-28 in the same way; the live model has not written about news yet.
+Measured on 2026-12-31 by `npm run eval:posts`:
 
-| Call                       | Input tokens | Output tokens | USD per call     |
-| -------------------------- | -----------: | ------------: | ---------------- |
-| Opening a thread           |        2,300 |    550 to 600 | 0.0011           |
-| Writing a reply            |        2,450 |    330 to 390 | 0.0009 to 0.0010 |
-| Checking a thread or reply |        2,450 |    120 to 190 | 0.0006 to 0.0007 |
+| Call                       | Calls | Input tokens (cached) | Output tokens (reasoning) | USD per call |
+| -------------------------- | ----: | --------------------: | ------------------------: | -----------: |
+| Opening a thread           |    27 |           2,082 (395) |                 534 (137) |      0.00099 |
+| Writing a reply            |    25 |                 2,310 |                 370 (109) |      0.00091 |
+| Correcting either          |    11 |           2,468 (165) |                 564 (185) |      0.00114 |
+| Checking a thread or reply |   102 |            2,165 (98) |                  177 (66) |      0.00063 |
 
-With some corrections a published post costs about USD 0.0017 to 0.0021, and about USD 0.0003 less while the personas are neutral. Posts about other topics come to about USD 0.0011 to 0.0014. The difference is the news rules in the instructions, the note, and the list of cited sentences.
+With corrections and stopped drafts included, a published thread cost USD 0.0021 and a published reply USD 0.0017. While the personas are neutral it is about USD 0.0003 less. Posts about other topics come to USD 0.0011 to 0.0015. The difference is the news rules in the instructions, the note, and the list of cited sentences.
 
-In the simulated news days (docs/ACCEPTANCE.md, step 4) some 60 posts a day were about news. At this estimate they cost about USD 0.11 a day, which is USD 0.04 more than as many other posts and fits into the daily limit of USD 0.50.
+In the simulated news days (docs/ACCEPTANCE.md, step 4) some 60 posts a day were about news. At these prices they cost about USD 0.11 a day, which is some USD 0.03 more than as many other posts and fits into the daily limit of USD 0.50.
 
-`npm run eval:posts` prints the real averages. It costs about USD 0.13 and stops at USD 0.20. Its bar allows at most USD 0.0025 per published post, with corrections and stopped drafts of that post included.
+`npm run eval:posts` prints the averages of every run. It costs about USD 0.13 and stops at USD 0.20. Its bar allows at most USD 0.0025 per published post, with corrections and stopped drafts of that post included.
 
 ## Model adoption
 

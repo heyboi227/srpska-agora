@@ -149,6 +149,24 @@ describe("runPublicationGate", () => {
     expect(report.codes).toContain("mixed_script");
   });
 
+  it("names the words that stand in the other script, but lets an administrator use them", async () => {
+    const check = (kind: "comment" | "moderation_note") =>
+      runPublicationGate(
+        {
+          kind,
+          body: "Слажем се да је то само okvir, а да закони тек треба да се напишу. Други okvir не видим.",
+          context: { ...context, inheritsTopic: true },
+          seed: "test:stray",
+        },
+        deps,
+      );
+    expect(await check("comment")).toMatchObject({
+      outcome: "quarantine",
+      problems: [{ code: "other_script_words", detail: "okvir" }],
+    });
+    expect(await check("moderation_note")).toMatchObject({ outcome: "pass", problems: [] });
+  });
+
   it("lets the validator reject on moderation grounds", async () => {
     const report = await runPublicationGate(
       { ...serbianThread, body: `${serbianThread.body} ${MODERATION_TEST_MARKER}` },

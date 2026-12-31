@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { createDb } from "@/lib/db/client";
+import { createDb, describeFailure } from "@/lib/db/client";
 import { getEnv, loadDotEnv } from "@/lib/env";
 import { findLivePeriod, loadTrial } from "@/lib/eval/trial";
 import { trialReport } from "@/lib/eval/trial-report";
@@ -32,6 +32,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : error);
+  console.error(describeFailure(error));
   process.exitCode = 1;
 });

@@ -8,6 +8,7 @@ import {
   sourcesOf,
   type NoteCase,
 } from "@/fixtures/story-notes";
+import { describeFailure } from "@/lib/db/client";
 import {
   describeChecker,
   describeTokens,
@@ -253,6 +254,6 @@ withBench(0.15, async (bench, db) => {
   );
   console.log(`\nFull report: ${file}`);
 }).catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : error);
+  console.error(describeFailure(error));
   process.exitCode = 1;
 });

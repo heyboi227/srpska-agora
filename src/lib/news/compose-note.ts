@@ -131,11 +131,6 @@ const isHeadlineOnly = (draft: StoryNoteDraft, { independentSources }: NoteBrief
   headlineReasons(draft.sensitivity, independentSources).length > 0;
 
 function gateInput(draft: StoryNoteDraft, { sources, seed }: NoteBrief): GateInput {
-  const claims = draft.points.map(({ text, sourceIds }) => ({ text, evidenceIds: sourceIds }));
-  // What is unclear follows from all the texts together.
-  if (draft.unclear) {
-    claims.push({ text: draft.unclear, evidenceIds: sources.map(({ id }) => id) });
-  }
   return {
     kind: "story_note",
     body: noteBody(draft),
@@ -148,7 +143,8 @@ function gateInput(draft: StoryNoteDraft, { sources, seed }: NoteBrief): GateInp
       publishedAt,
     })),
     claimedEvidenceIds: draft.points.flatMap(({ sourceIds }) => sourceIds),
-    claims,
+    claims: draft.points.map(({ text, sourceIds }) => ({ text, evidenceIds: sourceIds })),
+    leftOpen: draft.unclear,
     seed,
   };
 }

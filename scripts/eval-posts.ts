@@ -1,6 +1,7 @@
 import { personaNameOf, personaOf } from "@/fixtures/news-posts";
 import type { AgoraConfig } from "@/lib/config/schema";
 import { readConvictions } from "@/lib/context/persona";
+import { describeFailure } from "@/lib/db/client";
 import {
   gateInputFor,
   judgePost,
@@ -233,6 +234,6 @@ withBench(0.2, async (bench) => {
   );
   console.log(`\nFull report: ${file}`);
 }).catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : error);
+  console.error(describeFailure(error));
   process.exitCode = 1;
 });

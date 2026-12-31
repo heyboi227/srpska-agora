@@ -5,12 +5,20 @@ import { briefPersona, readConvictions } from "@/lib/context/persona";
 import { runPublicationGate } from "@/lib/gates/publication-gate";
 import { MockGenerationProvider } from "@/lib/providers/mock/generator";
 import { MockValidationProvider } from "@/lib/providers/mock/validator";
+import { cyrillicToLatin } from "@/lib/serbian/transliterate";
 
 const now = new Date("2026-12-28T09:00:00Z");
 const [slavica, jelena] = ["slavica", "jelena-citateljka"].map((slug) => ({
   ...PERSONA_FIXTURES.find((persona) => persona.slug === slug)!,
   id: slug,
 }));
+
+it.each(PERSONA_FIXTURES)(
+  "$slug knows whether it speaks as a woman or as a man",
+  ({ vocabularyNotes }) => {
+    expect(cyrillicToLatin(vocabularyNotes)).toMatch(/O sebi piše u (?:žensk|mušk)om rodu\.$/);
+  },
+);
 
 describe("political convictions", () => {
   it.each(PERSONA_FIXTURES)(

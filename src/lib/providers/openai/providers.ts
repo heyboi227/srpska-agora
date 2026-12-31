@@ -13,6 +13,7 @@ import {
 } from "../types";
 import type { OpenAIResponsesClient } from "./client";
 import { buildStoryNotePrompt } from "./note-prompt";
+import { tidyOutput } from "./output";
 import { buildGenerationPrompt, buildValidationPrompt } from "./prompts";
 import {
   generationJsonSchema,
@@ -88,20 +89,22 @@ export class OpenAIGenerationProvider implements TextGenerationProvider {
       buildGenerationPrompt(request),
       request.maxOutputTokens,
       "agora_generation",
-      generationJsonSchema,
+      generationJsonSchema(request.purpose),
     );
     const { text, usage } = await this.opts.client.create(body, signal);
     const out = parseJson(text, (v) => generationOutputSchema.safeParse(v), usage);
 
-    const title = out.title?.trim();
-    const memoryNote = out.memoryNote?.trim().slice(0, 200).trim();
+    const title = tidyOutput(out.title ?? "");
+    const memoryNote = tidyOutput(out.memoryNote ?? "")
+      .slice(0, 200)
+      .trim();
     return {
       ...(request.purpose === "thread" && title ? { title } : {}),
-      body: out.body.trim(),
+      body: tidyOutput(out.body),
       script: out.script,
       citations: out.citations.map(({ source, sentence }) => ({
         source: source.trim(),
-        sentence: sentence.trim(),
+        sentence: tidyOutput(sentence),
       })),
       ...(memoryNote ? { memoryNote } : {}),
       usage,
@@ -134,10 +137,10 @@ export class OpenAIStoryNoteProvider implements StoryNoteProvider {
     return {
       sensitivity: out.sensitivity,
       points: out.points.map(({ text: sentence, sources }) => ({
-        text: sentence,
+        text: tidyOutput(sentence),
         sourceIds: sources,
       })),
-      unclear: out.unclear,
+      unclear: out.unclear && tidyOutput(out.unclear),
       community: slugs.includes(out.community) ? out.community : null,
       isPartyPolitical: out.partyPolitics,
       usage,

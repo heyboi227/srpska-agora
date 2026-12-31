@@ -7,7 +7,7 @@ import type { AgoraConfig } from "@/lib/config/schema";
 import { assembleGenerationContext } from "@/lib/context/assemble";
 import { readConvictions } from "@/lib/context/persona";
 import { CostGateway, meterProviders } from "@/lib/costs";
-import { createDb } from "@/lib/db/client";
+import { createDb, describeFailure } from "@/lib/db/client";
 import {
   comments,
   communities,
@@ -594,6 +594,6 @@ Full report: ${file}`);
 }
 
 main().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : error);
+  console.error(describeFailure(error));
   process.exitCode = 1;
 });
