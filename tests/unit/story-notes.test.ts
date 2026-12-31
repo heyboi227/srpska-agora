@@ -192,13 +192,47 @@ describe("numbers and names", () => {
     expect(unknown(text, other)).toEqual(nothing);
   });
 
-  it("allow dates near the publication, which the note works out from words", () => {
-    const most = source("Most zatvoren od jutros");
-    expect(unknown("Zatvoren je 28. decembra 2026.", most)).toEqual(nothing);
-    expect(unknown("Radovi traju do 2. januara 2027.", most)).toEqual(nothing);
-    expect(unknown("Zatvoren je 15. novembra.", most).numbers).toEqual(["15"]);
-    // Only as a date: twenty-eight of anything else needs a source.
-    expect(unknown("Zatvoreno je 28 mostova.", most).numbers).toEqual(["28"]);
+  it.each([
+    ["Radio Beograd", "Radija", "Radiju", "Radiom"],
+    ["Pančevo", "Pančeva", "Pančevu", "Pančevom"],
+    ["Požega", "Požege", "Požezi", "Požegom"],
+    ["Rijeka", "Rijeke", "Rijeci", "Rijekom"],
+    ["Šabac", "Šapca", "Šapcu", "Šapcem"],
+    ["Arilje", "Arilja", "Arilju", "Ariljem"],
+    ["Kikinda", "Kikinde", "Kikindi", "Kikindom"],
+  ])("know %s in every case", (title, ...cases) => {
+    for (const name of cases)
+      expect(unknown(`Vest je o ${name}.`, source(title)), name).toEqual(nothing);
+  });
+
+  // The sources are published on Monday, 28 December 2026.
+  it.each([
+    ["Most zatvoren od jutros", "28. decembra 2026."],
+    ["Most je zatvoren sinoć", "27. decembra"],
+    ["Most se otvara prekosutra", "30. decembra"],
+    ["Most je zatvoren u petak", "25. decembra"],
+    ["Мост се затвара од петка", "1. januara 2027."],
+    ["Za vikend preko Gazele", "3. januara"],
+    ["Most se otvara za pet dana", "2. januara"],
+    ["Most je zatvoren pre dva dana", "26. decembra"],
+    ["Most je zatvoren od 14.12. do 2.1.", "14. decembra"],
+    ["Most zatvoren od 14. do 30. decembra", "14. decembra"],
+  ])("a day follows from the words of a source: %s", (title, day) => {
+    expect(unknown(`Tako je od ${day}`, source(title))).toEqual(nothing);
+  });
+
+  it("the time of publication alone gives no day", () => {
+    const quiet = source("Most kod Ostružnice zatvoren", "Radnici su se okupili ispred mosta.");
+    expect(unknown("Zatvoren je 28. decembra 2026.", quiet).numbers).toEqual([
+      "28. decembra 2026",
+    ]);
+    const friday = source("Most je zatvoren u petak");
+    expect(unknown("Затворен је 28. децембра.", friday).numbers).toEqual(["28. decembra"]);
+    expect(unknown("Zatvoren je u decembru 2026.", friday)).toEqual(nothing);
+    // Only as a date: twenty-eight of anything else needs a source too.
+    expect(
+      unknown("Danas je zatvoreno 28 mostova.", source("Most zatvoren danas")).numbers,
+    ).toEqual(["28"]);
   });
 
   it("must stand in the source the sentence names, not in another one", () => {

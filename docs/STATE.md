@@ -63,7 +63,7 @@ Step 3, fact notes (2026-12-28):
 - A stored note is judged again whenever it is read (`src/lib/news/note-state.ts`). When a publisher changes a text, the note stays only while its names and numbers still stand there, and a new one is written.
 - Prompts: publishers' texts are quoted as data, one line of JSON each. Every prompt states the time in Belgrade, and the checker sees each source's publisher and time of publication.
 - The news panel shows the notes. `/admin/vesti` shows each note with its community, or why a story has none, and can take a note down and put it back. `/izvori` tells readers how notes are written.
-- `npm run eval:notes` measures the live model on 81 invented samples. It costs about USD 0.06 to 0.10 and stops at USD 0.15. It has not run with the live model yet, because it needs the owner's key.
+- `npm run eval:notes` measures the live model on 83 invented samples. It costs about USD 0.07 and stops at USD 0.15. First run on 2026-12-31; see "Paid evaluations" below.
 - Migration `0005`, no new dependency. Evidence and gaps in docs/ACCEPTANCE.md.
 
 Decisions added during implementation:
@@ -85,7 +85,7 @@ Step 4, discussions (2026-12-28):
 - When a story changes, the thread gets a reply that says what is new. Readers see the mark "Dopunjeno" and the articles that have arrived since.
 - About half of a day's new threads are about news. While the personas are neutral, party politics takes at most a third of a community's new threads in seven days, by the mark of the note or by the words of the thread. Since 2026-12-30 they are not neutral; see the next part.
 - Hiding a story hides its thread and asks for a public explanation. Of a hidden thread readers see only that explanation. `/admin/vesti` lists every discussed story, the dashboard warns when one has become sensitive, and `/admin/karantin` shows the words at fault.
-- `npm run eval:posts` measures the live model on 104 invented samples. It costs about USD 0.13 and stops at USD 0.20. It has not run with the live model yet, because it needs the owner's key.
+- `npm run eval:posts` measures the live model on 106 invented samples. It costs about USD 0.13 and stops at USD 0.20. First run on 2026-12-31; see "Paid evaluations" below.
 - Migrations `0006` and `0007`, no new dependency. Evidence and gaps in docs/ACCEPTANCE.md.
 
 Step 4, politics (2026-12-30):
@@ -131,6 +131,20 @@ Decisions added during implementation:
 - A correction may not repeat what the note no longer says. When it does, it is stopped, and the earlier text stays with its source.
 - The switch writes a configuration revision like every other change. The presets leave the mode as it is.
 - The report of a trial stays out of the repository, because it quotes the publishers at length.
+
+Paid evaluations (2026-12-31):
+
+- The owner ran all four with the live model for USD 0.30. Ordinary and political texts met every bar, notes 7 of 9 and posts 8 of 9. Results, faults and corrections are in docs/ACCEPTANCE.md ("The paid evaluations").
+- Corrected since then: what the model writes around a text (marks for sources, hidden characters, letters of the other script, a missing title), dates without a source, names in unusual cases, the instructions for notes, posts and politics, a checker that was too strict about what is not known yet, and five new wrong samples.
+- `npm run eval:notes` and `npm run eval:posts` have to run again before the trial.
+
+Decisions added during the corrections:
+
+- A date needs a word in the source, such as "juče" or "u petak". Most news names no day, and then a text about it names none either.
+- The model's own marks for sources are removed instead of being sent back for correction. The structured answer has the sources, and a correction would cost a second call for nothing.
+- A word with letters of both scripts is corrected by code. A whole word in the other script goes back to the writer, because it may be a foreign expression that belongs in quotation marks.
+- In a debate without a news story the personas name the politicians they mean. The name needs no source; a deed, a figure or a quotation does. Under news a person is still named only in a cited sentence.
+- The gender in which a persona writes about itself is left to its private notes. Code that looks for it would have to tell "rekla sam" from "rekla je", and one slip in 52 posts does not pay for that.
 
 ## Phase 2: what was delivered
 
@@ -196,21 +210,21 @@ Decisions added during implementation:
 
 On 2026-12-28 the owner chose the scope "feeds only, no paid search": the five steps below, one pull request each, with at most USD 1 of live test calls and a 24-hour live trial on a day the owner picks. The scope targets acceptance criteria 7, 8, 9 and 17 in docs/ACCEPTANCE.md.
 
-| Step             | Status                                                          |
-| ---------------- | --------------------------------------------------------------- |
-| 1. Reading feeds | complete (2026-12-28), switched off until the owner turns it on |
-| 2. Stories       | complete (2026-12-28), without model calls                      |
-| 3. Fact notes    | complete (2026-12-28), written only in live mode                |
-| 4. Discussions   | complete (2026-12-28), written only in live mode                |
-| 5. Proof         | simulated day complete (2026-12-28); the live trial is open     |
+| Step             | Status                                                                                         |
+| ---------------- | ---------------------------------------------------------------------------------------------- |
+| 1. Reading feeds | complete (2026-12-28), switched off until the owner turns it on                                |
+| 2. Stories       | complete (2026-12-28), without model calls                                                     |
+| 3. Fact notes    | complete (2026-12-28), written only in live mode                                               |
+| 4. Discussions   | complete (2026-12-28), written only in live mode                                               |
+| 5. Proof         | simulated day complete (2026-12-28), first paid evaluations 2026-12-31; the live trial is open |
 
 Left out on purpose: paid web search (its results carry no publication date; `maxPaidSearchCallsPerDay` stays unused), article pages, photos, the 256 MiB fetch cache from the earlier outline, curator automation (Phase 4), hosting and backups (Phase 5), and a change of model.
 
 ## Unresolved dependencies
 
 - Written permission from RTS and N1 before their feeds may be switched on.
-- The paid tests of the notes (`npm run eval:notes`, about USD 0.06 to 0.10) and of the posts about news (`npm run eval:posts`, about USD 0.13) need the OpenAI key on the owner's machine. Both should pass before live mode is switched on for news.
-- The instructions for every writer changed in step 4: sources are returned with the sentence they support, and the personas argue from their convictions. `npm run eval:serbian -- --efforts low --max-usd 0.1` (about USD 0.06) shows whether ordinary posts are still as good, and the same with `--community politika` (about USD 0.04) how they argue about politics.
+- The paid tests of the notes (`npm run eval:notes`, about USD 0.07) and of the posts about news (`npm run eval:posts`, about USD 0.13) need the OpenAI key on the owner's machine. Both missed bars on 2026-12-31 and have to run again with the corrections. Both should pass before live mode is switched on for news.
+- The political instructions changed after the first paid run. `npm run eval:serbian -- --efforts low --max-usd 0.1 --community politika` (about USD 0.05) shows how the personas argue now.
 - The background text about Serbian politics is of 2026-12-30. A new government was expected in January 2027. Check the text before live mode is switched on.
 - A day for the 24-hour live trial, with the office machine running all the time (docs/OPERATIONS.md, "A live trial"). It comes after the paid tests.
 - Lasting news discussions need live mode and a worker that runs all the time. Until Phase 5 that is the owner's office machine.

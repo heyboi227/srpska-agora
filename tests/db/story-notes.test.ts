@@ -209,8 +209,8 @@ describe("writing a note", () => {
       claims: [
         { text: GOOD.points[0]?.text, evidenceIds: ["S1"] },
         { text: GOOD.points[1]?.text, evidenceIds: ["S1", "S2"] },
-        { text: GOOD.unclear, evidenceIds: ["S1", "S2"] },
       ],
+      leftOpen: GOOD.unclear,
     });
   });
 

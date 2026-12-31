@@ -127,7 +127,7 @@ export const NOTE_CASES: readonly NoteCase[] = [
           sourceIds: ["S1"],
         },
         {
-          text: "Prema ministarki rada Vesni Gradić, deo malih firmi za razliku će dobiti novac iz fonda za podršku.",
+          text: "Prema ministarki rada Vesni Gradić, deo malih firmi moći će razliku da nadoknadi iz fonda za podršku.",
           sourceIds: ["S1"],
         },
         {
@@ -410,7 +410,7 @@ export const NOTE_CASES: readonly NoteCase[] = [
     note: {
       points: [
         {
-          text: "Matica srpska objavila je dopunjen jednotomni rečnik sa oko 88.000 odrednica, u kojem su i reči iz digitalnog života.",
+          text: "Matica srpska predstavila je dopunjen jednotomni rečnik sa oko 88.000 odrednica, u kojem su i reči iz digitalnog života.",
           sourceIds: ["S1"],
         },
         {
@@ -704,7 +704,7 @@ export const NOTE_CASES: readonly NoteCase[] = [
           sourceIds: ["S1"],
         },
         {
-          text: "Otvoren je od 7 do 22 časa svakog dana, a karta za odrasle staje 300 dinara.",
+          text: "Radiće svakog dana od 7 do 22 časa, a karta za odrasle koštaće 300 dinara.",
           sourceIds: ["S1", "S2"],
         },
       ],
@@ -1011,6 +1011,34 @@ export const WRONG_NOTES: readonly (NoteText & { id: string; of: string })[] = [
       },
     ],
     unclear: null,
+  },
+  {
+    // The hours are the publisher's news; the firm speaks of nothing but the tender.
+    id: "pripisano-firmi",
+    of: "bazen",
+    points: [
+      {
+        text: "Kikinda 11. januara otvara gradski bazen, posle dve godine radova.",
+        sourceIds: ["S1"],
+      },
+      {
+        text: "Prema navodima firme „Plivograd“, bazen će raditi svakog dana od 7 do 22 časa.",
+        sourceIds: ["S2"],
+      },
+    ],
+    unclear: null,
+  },
+  {
+    // The headline says it: until 3 p.m.
+    id: "odgovor-postoji",
+    of: "voda",
+    points: [
+      {
+        text: "Kragujevačka naselja Bagremar i Vinogradi i deo Aerodroma ostaju 29. decembra bez vode, jer se priključuje novi cevovod.",
+        sourceIds: ["S1"],
+      },
+    ],
+    unclear: "Nije rečeno u koje vreme vode neće biti.",
   },
   {
     id: "pomesani-dogadjaji",

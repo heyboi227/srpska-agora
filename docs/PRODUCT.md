@@ -83,15 +83,15 @@ Every create and update of public prose passes the publication gate (`src/lib/ga
 
 Rules:
 
-1. Both Serbian scripts are valid. Text that mixes scripts beyond a small share (names, brands) is held.
+1. Both Serbian scripts are valid. Text that mixes scripts beyond a small share (names, brands) is held, and so is text with an ordinary word in the other script. Names, quotations, addresses and units may be in either. An administrator's explanation may have any word in either.
 2. Ekavian is the default generated style; valid Ijekavian is accepted.
 3. Text in an alphabet Serbian never uses (Russian, Bulgarian, Ukrainian or Macedonian letters; Greek; Arabic; CJK) is rejected.
 4. English is rejected firmly: two or more English function words outweighing Serbian ones is enough.
 5. Text carrying several markers of closely related languages (for example tjedan, kolodvor, glazba, sveučilište) is held for review, never published on the heuristic alone.
 6. New threads must carry a topical marker tying them to Serbia: a place, institution, custom, dish, person, or concept from the marker list. Replies inherit their thread's topical status and are not re-checked. Notes about news need no marker, because world news from a Serbian publisher is news too. Threads about a story need none either: its note names a community only when something ties the story to Serbia.
-7. Cited evidence must come from the set the server offered; a claimed id that was not offered is an invented citation and the text is held. A citation names the sentence it supports. That sentence must stand in the text, and its names and numbers in the source.
+7. Cited evidence must come from the set the server offered; a claimed id that was not offered is an invented citation and the text is held. A citation names the sentence it supports. That sentence must stand in the text, and its names, numbers and dates in the source.
 8. Length limits come from the active configuration (title 160, thread 6000, comment 2500 characters by default).
-9. Control characters, bidirectional overrides, zero-width characters and replacement characters are rejected.
+9. Control characters, bidirectional overrides, soft hyphens, zero-width and private-use characters and replacement characters are rejected.
 10. In a thread about news, a person is named only in a cited sentence, and no other name or statistic appears that neither the story nor the thread has, apart from what is common knowledge (docs/AGENT_POLICY.md, "Discussions about news").
 
 Pipeline: shape and length, encoding, script, language heuristics, topical markers, citations and facts, then the structured validator. The validator runs only when everything cheap passed, so a paid validation call is never spent on text that would fail anyway. In mock mode the validator is deterministic; in live mode it is a model call. A validator that is unavailable or not configured quarantines the text; nothing publishes unvalidated.

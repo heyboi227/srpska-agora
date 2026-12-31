@@ -17,8 +17,9 @@ import {
   isAcceptableLanguage,
   type LanguageAssessment,
 } from "@/lib/serbian/detect";
-import { findTopicalMarkers, type TopicalCheck } from "@/lib/serbian/topics";
+import { wordsInOtherScript } from "@/lib/serbian/other-script";
 import { findEncodingIssues } from "@/lib/serbian/script";
+import { findTopicalMarkers, type TopicalCheck } from "@/lib/serbian/topics";
 
 /**
  * The central publication gate. Every create and update of public prose runs
@@ -49,6 +50,8 @@ export interface GateInput {
   claimedEvidenceIds?: string[];
   /** Passages of the body that name evidence for themselves: a post's citations, a note's sentences. */
   claims?: EvidencedClaim[];
+  /** Notes only: the sentence of the body about what the evidence leaves open. */
+  leftOpen?: string | null;
   /** Set for posts about a news story, whose facts are then all in `evidence`. */
   news?: NewsThread;
   /** Revisions only: sentences that stay although the report no longer has what they rest on. */
@@ -200,6 +203,12 @@ export function runFreeChecks(input: GateInput, config: AgoraConfig): FreeChecks
   for (const code of language.codes) {
     if (!codes.includes(code)) codes.push(code);
   }
+  // An administrator may call something "spam" in a Cyrillic explanation.
+  const strayWords =
+    input.kind === "moderation_note"
+      ? []
+      : [...new Set(wordsInOtherScript(`${title}\n${body}`))];
+  if (strayWords.length > 0) codes.push("other_script_words");
   for (const note of notes) {
     const noteAssessment = assessSerbian(note);
     if (!isAcceptableLanguage(noteAssessment.outcome) && noteAssessment.tokens >= 3) {
@@ -229,11 +238,15 @@ export function runFreeChecks(input: GateInput, config: AgoraConfig): FreeChecks
   if (input.exceedsPartyPolitics) codes.push("party_politics_limit");
 
   const limits = { maxTitle, maxBody };
+  const named: DraftProblem[] = [
+    ...wrongFacts,
+    { code: "other_script_words", detail: strayWords.join(", ") },
+  ];
   // Soft codes are recorded but do not block on their own.
   const problems = codes
     .filter((code) => !SOFT_CODES.has(code))
     .flatMap((code) => {
-      const details = wrongFacts.filter((problem) => problem.code === code);
+      const details = named.filter((problem) => problem.code === code);
       return details.length > 0 ? details : [{ code }];
     });
   return { codes, problems, script, language, topical, limits };
@@ -265,6 +278,7 @@ export async function runPublicationGate(
       evidence: input.evidence ?? [],
       claimedEvidenceIds: input.claimedEvidenceIds ?? [],
       claims: input.claims,
+      leftOpen: input.leftOpen,
       news: input.news && { unclear: input.news.unclear },
       takesSides: config.personas.takePoliticalSides && PERSONA_KINDS.has(input.kind),
       now: deps.now.toISOString(),

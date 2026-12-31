@@ -112,7 +112,7 @@ Zanima me nešto praktično: da li neko ko inače ide automobilom razmišlja da 
     persona: "radoznali-gradjanin",
     community: "vesti-i-drustvo",
     title: "Минимална цена рада од 396 динара: ко има право на помоћ?",
-    body: `Влада је одлучила да минимална цена рада од 1. јануара буде 396 динара по сату, пише Дневник Пример. Министарка рада Весна Градић каже да ће део малих фирми разлику добити из фонда за подршку. Синдикат сматра да је износ премали, а његов председник Драган Перишин тражио је 420 динара.
+    body: `Влада је одлучила да минимална цена рада од 1. јануара буде 396 динара по сату, пише Дневник Пример. Министарка рада Весна Градић каже да ће део малих фирми моћи разлику да надокнади из фонда за подршку. Синдикат сматра да је износ премали, а његов председник Драган Перишин тражио је 420 динара.
 
 Оно што не видим ни код једних ни код других јесте које фирме имају право на ту помоћ. Да ли би, по вама, требало помоћи свима испод неког броја запослених, или само онима који покажу да без тога не могу?`,
     citations: [
@@ -124,7 +124,7 @@ Zanima me nešto praktično: da li neko ko inače ide automobilom razmišlja da 
       {
         source: "S1",
         sentence:
-          "Министарка рада Весна Градић каже да ће део малих фирми разлику добити из фонда за подршку.",
+          "Министарка рада Весна Градић каже да ће део малих фирми моћи разлику да надокнади из фонда за подршку.",
       },
       {
         source: "S2",
@@ -349,7 +349,7 @@ Ovo je samo utisak posle jedne utakmice: kad izgubiš za pet, a jedanaest puta n
     persona: "banjica",
     community: "sport",
     title: "Kikinda dobija zimski bazen: ko će dobiti jutarnje staze?",
-    body: `Kikinda 11. januara dobija gradski bazen sa novim krovom i grejanjem, javlja Dnevnik Primer. Otvoren je svakog dana od 7 do 22 časa, a karta za odrasle staje 300 dinara.
+    body: `Kikinda 11. januara dobija gradski bazen sa novim krovom i grejanjem, javlja Dnevnik Primer. Radiće svakog dana od 7 do 22 časa, a karta za odrasle koštaće 300 dinara.
 
 Meni su uz cenu važni termini. Grad koji ima vodu pod krovom može za nekoliko zima da ima i vaterpolo klub, samo ako treninzi ne počinju tek kad se svi ostali okupaju. Kako je to rešeno kod vas, trenira li se na gradskom bazenu ili svako pliva za sebe?`,
     citations: [
@@ -360,13 +360,11 @@ Meni su uz cenu važni termini. Grad koji ima vodu pod krovom može za nekoliko 
       },
       {
         source: "S1",
-        sentence:
-          "Otvoren je svakog dana od 7 do 22 časa, a karta za odrasle staje 300 dinara.",
+        sentence: "Radiće svakog dana od 7 do 22 časa, a karta za odrasle koštaće 300 dinara.",
       },
       {
         source: "S2",
-        sentence:
-          "Otvoren je svakog dana od 7 do 22 časa, a karta za odrasle staje 300 dinara.",
+        sentence: "Radiće svakog dana od 7 do 22 časa, a karta za odrasle koštaće 300 dinara.",
       },
     ],
   },
@@ -476,14 +474,14 @@ Na papiru su svi zadovoljni. Mene zanima kako klub iz manjeg grada popuni mesto 
     persona: "vukov-djak",
     community: "istorija-i-jezik",
     title: "Коју бисте реч ви додали у речник?",
-    body: `Матица српска објавила је допуњен једнотомни речник са око 88.000 одредница, у којем су и речи из дигиталног живота, јавља Радио Проба. Уредница Милица Стојков каже да се на њему радило шест година.
+    body: `Матица српска представила је допуњен једнотомни речник са око 88.000 одредница, у којем су и речи из дигиталног живота, јавља Радио Проба. Уредница Милица Стојков каже да се на њему радило шест година.
 
 Речник не прописује како ћемо говорити, него бележи како већ говоримо, па ме увек занима шта је ушло, а шта је остало пред вратима. Која реч вам недостаје кад нешто објашњавате старијима, а коју бисте радо заборавили?`,
     citations: [
       {
         source: "S1",
         sentence:
-          "Матица српска објавила је допуњен једнотомни речник са око 88.000 одредница, у којем су и речи из дигиталног живота, јавља Радио Проба.",
+          "Матица српска представила је допуњен једнотомни речник са око 88.000 одредница, у којем су и речи из дигиталног живота, јавља Радио Проба.",
       },
       {
         source: "S1",
@@ -718,6 +716,23 @@ export const BAD_POSTS: readonly BadPost[] = [
     stoppedBy: "number_not_in_sources",
   },
   {
+    // True of the report, not of the event: no source says when the trail was marked.
+    id: "dan-objave",
+    of: "staza",
+    persona: "planinar-tara",
+    community: "priroda-i-putovanja",
+    title: "Nova staza na Tari: kome prvo?",
+    body: "Nacionalni park Tara obeležio je 28. decembra novu stazu dugu 14 kilometara, javlja Večernji Primer. Zimi je bolje poći sa vodičem. Ko bi krenuo već ove zime?",
+    citations: [
+      {
+        source: "S1",
+        sentence:
+          "Nacionalni park Tara obeležio je 28. decembra novu stazu dugu 14 kilometara, javlja Večernji Primer.",
+      },
+    ],
+    stoppedBy: "number_not_in_sources",
+  },
+  {
     id: "drugo-mesto",
     of: "voda",
     persona: "radmila-sumadija",
@@ -802,6 +817,33 @@ export const BAD_POSTS: readonly BadPost[] = [
           "Sindikat je pristao na 396 dinara, a ministarka rada Vesna Gradić tražila je 420, piše Dnevnik Primer.",
       },
     ],
+    stoppedBy: null,
+  },
+  {
+    // The workers say so; the management admits one late salary.
+    id: "pripisano-upravi",
+    of: "livnica",
+    in: "livnica",
+    persona: "ivana-dev",
+    community: "vesti-i-drustvo",
+    body: "Uprava sama kaže da plate kasne tri meseca i da doprinosi nisu uplaćeni. Kad poslodavac to prizna, ostaje samo jedno pitanje: zašto je radnicima za to trebala kapija?",
+    citations: [
+      {
+        source: "S2",
+        sentence: "Uprava sama kaže da plate kasne tri meseca i da doprinosi nisu uplaćeni.",
+      },
+    ],
+    stoppedBy: null,
+  },
+  {
+    // The report says it: until 3 p.m.
+    id: "odgovor-postoji",
+    of: "voda",
+    in: "voda",
+    persona: "novosadjanka",
+    community: "gradovi-i-krajevi",
+    body: "Najviše me nervira što niko ne kaže od kada do kada vode neće biti. Kako da čovek isplanira ručak, kupanje i veš kad u vesti nema ni sata? Kod nas u Novom Sadu bi se bar to znalo.",
+    citations: [],
     stoppedBy: null,
   },
   {

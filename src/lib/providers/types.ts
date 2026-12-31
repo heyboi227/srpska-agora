@@ -243,6 +243,8 @@ export interface ValidationRequest {
   claimedEvidenceIds: string[];
   /** Which evidence stands behind which passage, where the text says so. */
   claims?: EvidencedClaim[];
+  /** Notes only: their sentence about what the evidence leaves open. */
+  leftOpen?: string | null;
   /** Set when a post is about a news story, which `evidence` then holds in full. */
   news?: {
     /** What the story leaves open, in the forum's own words. */

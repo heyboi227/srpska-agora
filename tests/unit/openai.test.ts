@@ -171,6 +171,18 @@ describe("request shape", () => {
     expect(schema.required).toEqual(["title", "body", "script", "citations", "memoryNote"]);
   });
 
+  it("a thread must have a title, and nothing else may need one", async () => {
+    for (const [purpose, type] of [
+      ["thread", "string"],
+      ["reply", ["string", "null"]],
+      ["revision", ["string", "null"]],
+    ] as const) {
+      const t = setup(() => json(fixture("generation-success")));
+      await t.generation.generate(genRequest({ purpose }));
+      expect(t.captured.body).toHaveProperty("text.format.schema.properties.title", { type });
+    }
+  });
+
   it("offers a note only the given communities, and always the same source ids", async () => {
     const t = setup(() => json(fixture("story-note-success")));
     await t.notes.writeNote(noteRequest);
@@ -226,6 +238,45 @@ describe("success paths", () => {
         estimatedCostUsd: 0,
       },
     });
+  });
+
+  it("takes away what the model leaves around and inside its words", async () => {
+    const mark = "\uE200cite\uE202S3\uE201";
+    const answer = (output: object) => () =>
+      json({
+        ...(fixture("generation-success") as object),
+        output: [
+          { type: "message", content: [{ type: "output_text", text: JSON.stringify(output) }] },
+        ],
+      });
+    const sentence = `Паузе почињу 10. јануара. ${mark}`;
+    const written = await setup(
+      answer({
+        title: `Дуже паузе ${mark}${mark}`,
+        body: `${sentence} То каže и министarka${mark}.\n\nИпак, \uE200cite\uE202S1\uE202S2 није\u00AD крај.${mark}Видећемо.`,
+        script: "Cyrillic",
+        citations: [{ source: "S3", sentence }],
+        memoryNote: `Чекам јануар.${mark}`,
+      }),
+    ).generation.generate(genRequest());
+    expect(written).toMatchObject({
+      title: "Дуже паузе",
+      body: "Паузе почињу 10. јануара. То каже и министарка.\n\nИпак, није крај. Видећемо.",
+      citations: [{ source: "S3", sentence: "Паузе почињу 10. јануара." }],
+      memoryNote: "Чекам јануар.",
+    });
+
+    const note = await setup(
+      answer({
+        sensitivity: [],
+        points: [{ text: `Izašao je jedno\u00ADtomni rečnik.${mark}`, sources: ["S1"] }],
+        unclear: `Nije rečeno kada.${mark}`,
+        community: "sport",
+        partyPolitics: false,
+      }),
+    ).notes.writeNote(noteRequest);
+    expect(note.points).toEqual([{ text: "Izašao je jednotomni rečnik.", sourceIds: ["S1"] }]);
+    expect(note.unclear).toBe("Nije rečeno kada.");
   });
 
   it("drops the title for replies", async () => {
@@ -406,6 +457,8 @@ describe("prompts", () => {
   it("describes each purpose", () => {
     const reply = buildGenerationPrompt(genRequest({ purpose: "reply" })).instructions;
     expect(reply).toContain("2 to 6 sentences");
+    expect(reply).toContain('"title": null.');
+    expect(buildGenerationPrompt(genRequest()).instructions).toContain('"title": the title');
     expect(buildGenerationPrompt(genRequest({ purpose: "revision" })).instructions).toContain(
       "revisionReason",
     );
@@ -478,6 +531,7 @@ describe("prompts", () => {
       "citation_not_in_text",
       "party_politics_limit",
       "invented_citation",
+      "other_script_words",
     ];
     for (const code of codes) expect(REPAIR_CODE_HELP, code).toHaveProperty(code);
   });
@@ -618,6 +672,19 @@ describe("prompts", () => {
       expect(instructions).not.toContain("Disagree civilly");
     });
 
+    it("politicians go by their names, except under news, where a name needs a source", () => {
+      const { community } = genRequest().context;
+      const story = { headlines: [], report: [], unclear: null };
+      const [debate, underNews] = [{ community }, { community, story }].map(
+        (context) =>
+          buildGenerationPrompt(genRequest({ persona: convinced, context })).instructions,
+      );
+      expect(debate).toContain("Name the politicians and the parties you mean");
+      expect(debate).not.toContain("instead of the names");
+      expect(underNews).toContain('write "predsednik" or "mandatar" instead of the names');
+      expect(underNews).not.toContain("Name the politicians");
+    });
+
     it("a writer without convictions is neutral, whatever it writes about", () => {
       for (const politics of [undefined, ""]) {
         const { instructions } = buildGenerationPrompt(
@@ -678,6 +745,7 @@ describe("prompts", () => {
           { text: "Prva rečenica.", evidenceIds: ["a1"] },
           { text: "Druga rečenica.", evidenceIds: ["a1", "a2"] },
         ],
+        leftOpen: "Nije rečeno zašto.",
       }),
     );
     expect(thread.instructions).not.toContain("STORY NOTES");
@@ -685,7 +753,9 @@ describe("prompts", () => {
     expect(note.instructions).not.toContain("\nPOLITICS\n");
     expect(note.instructions).toContain("validator:sensitive");
     // Each passage once, with the evidence it names; the joined body would only repeat it.
-    expect(note.input).toContain("- [a1] Prva rečenica.\n- [a1, a2] Druga rečenica.");
+    expect(note.input).toContain(
+      "- [a1] Prva rečenica.\n- [a1, a2] Druga rečenica.\nLeft open: Nije rečeno zašto.\n",
+    );
     expect(note.input).not.toContain("Body: ");
   });
 });

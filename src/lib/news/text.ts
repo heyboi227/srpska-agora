@@ -1,3 +1,5 @@
+import { stripInvisible } from "@/lib/serbian/script";
+
 /**
  * Turns what a feed carries (HTML, escaped HTML, or plain text with entities)
  * into one clean line of plain text. The scanner moves forward only, so its
@@ -125,17 +127,13 @@ export function stripTags(html: string): string {
   return out;
 }
 
-/** Control, zero-width and text-direction characters, which hide or reorder what a reader sees. */
-const INVISIBLE =
-  /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u00AD\u061C\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF\uFFF9-\uFFFB]/g;
-
 /** Everything that a fragment of HTML says, sign for sign. */
 export const extractText = (html: string): string =>
   toWindowsCharacters(decodeEntities(stripTags(html)));
 
 /** One line of plain text, in composed Unicode, with single spaces. */
 export function toPlainText(html: string): string {
-  return extractText(html).replace(INVISIBLE, "").normalize("NFC").replace(/\s+/g, " ").trim();
+  return stripInvisible(extractText(html)).normalize("NFC").replace(/\s+/g, " ").trim();
 }
 
 /** WordPress adds this sentence to every excerpt; it is not part of the text. */

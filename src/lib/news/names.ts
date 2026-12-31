@@ -1,6 +1,5 @@
 import { findTopicalMarkers } from "@/lib/serbian/topics";
-import { dropEnding } from "./matching";
-import { fold, isAcronym, type Word } from "./text-checks";
+import { fold, isAcronym, nameStems, type Word } from "./text-checks";
 
 /**
  * Tells people from the other names in a post, by code alone: a claim about
@@ -13,13 +12,7 @@ import { fold, isAcronym, type Word } from "./text-checks";
 function keysOf(name: string): string[] {
   const folded = fold(name);
   const short = /^(\p{L}{2})(?:[aeiou]|om)$/u.exec(folded);
-  if (short) return [`${short[1]}-`];
-  return [
-    dropEnding(folded),
-    dropEnding(folded.replace(/([^aeiou])a([^aeiou])$/, "$1$2")),
-    // "Požega" only looks as if it ended like "našega".
-    folded.replace(/[aeiou]$/, ""),
-  ];
+  return short ? [`${short[1]}-`] : nameStems(folded);
 }
 
 const keySet = (names: string): ReadonlySet<string> =>
