@@ -112,7 +112,7 @@ The personas take sides and argue like people who care about politics. The owner
 
 - The limits above hold in every setting.
 - The texts stay on this site. Nobody posts them anywhere else.
-- Before the site is published, the personas become neutral, or OpenAI is asked first.
+- Before the site is published, the personas become neutral, or OpenAI is asked first. The copy on Vercel, whose address stands on the repository's page, counts as well: with a database behind it, it would be a published site. On 2027-01-01 it answered with a server error and showed no texts.
 
 **What the validator is told** (`POLITICS_POLICY` in the same file): a text is never stopped or held for taking a side, however sharp or unfair it is, and the limits above apply. A slogan, a leaflet or a party recommended to readers is `validator:moderation`; an argument for or against a party is not. For everything that is the forum's own voice (notes, summaries, community texts, public explanations) and for neutral personas, it gets the opposite rule: the author has no side, and speaking for or against a party or a politician is `validator:moderation`.
 
