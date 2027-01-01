@@ -28,7 +28,8 @@
   "usage": {
     "input_tokens": 1200,
     "input_tokens_details": {
-      "cached_tokens": 1024
+      "cached_tokens": 1024,
+      "cache_write_tokens": 150
     },
     "output_tokens": 300,
     "output_tokens_details": {

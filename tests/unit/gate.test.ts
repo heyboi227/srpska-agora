@@ -167,6 +167,44 @@ describe("runPublicationGate", () => {
     expect(await check("moderation_note")).toMatchObject({ outcome: "pass", problems: [] });
   });
 
+  it("holds an author to its own script, and everybody else to either one", async () => {
+    const validator = new MockValidationProvider();
+    const validate = vi.spyOn(validator, "validate");
+    const check = (script?: "Latin" | "Cyrillic") =>
+      runPublicationGate(
+        { ...serbianThread, voice: script && { script, dialect: null } },
+        { ...deps, validator },
+      );
+    expect(await check("Cyrillic")).toMatchObject({
+      outcome: "quarantine",
+      script: "Latin",
+      problems: [{ code: "wrong_script" }],
+    });
+    expect(validate).not.toHaveBeenCalled();
+    expect(await check("Latin")).toMatchObject({ outcome: "pass", problems: [] });
+    expect(await check()).toMatchObject({ outcome: "pass", problems: [] });
+  });
+
+  it("holds an author to its own dialect, and names each word of the other one once", async () => {
+    const check = (body: string, voice?: GateInput["voice"]) =>
+      runPublicationGate(
+        { ...serbianThread, title: undefined, kind: "comment", body, voice },
+        deps,
+      );
+    const ijekavian = { script: "Latin", dialect: "ijekavian" } as const;
+    const ekavian = { script: "Latin", dialect: "ekavian" } as const;
+    const slip = "Kod nas u Beču je lepo vreme, a deca su uvek napolju, i to je lepo.";
+    expect(await check(slip, ijekavian)).toMatchObject({
+      outcome: "quarantine",
+      problems: [{ code: "wrong_dialect", detail: "lepo, vreme, deca, uvek" }],
+    });
+    expect(await check(slip, ekavian)).toMatchObject({ outcome: "pass", problems: [] });
+    expect(await check(slip, { ...ijekavian, dialect: null })).toMatchObject({
+      outcome: "pass",
+    });
+    expect(await check(slip)).toMatchObject({ outcome: "pass" });
+  });
+
   it("lets the validator reject on moderation grounds", async () => {
     const report = await runPublicationGate(
       { ...serbianThread, body: `${serbianThread.body} ${MODERATION_TEST_MARKER}` },

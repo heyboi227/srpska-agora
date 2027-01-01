@@ -11,6 +11,7 @@ import {
   type ActionKind,
   type JobQueue,
 } from "@/lib/jobs/types";
+import { POLITICS_COMMUNITY } from "@/lib/news/party-politics";
 import type { Intent } from "@/lib/providers/types";
 import { SeededRandom } from "@/lib/random";
 import {
@@ -92,12 +93,11 @@ function toPlanned(
   const persona = c.personaId
     ? (snap.personas.find((p) => p.id === c.personaId) ?? null)
     : null;
-  const { intent, topicHint } = finalizeIntent(
-    c,
-    persona,
-    rng,
-    snap.threads.map((thread) => thread.title),
-  );
+  const community = c.communityId ? snap.communities.get(c.communityId) : undefined;
+  const { intent, topicHint } = finalizeIntent(c, persona, rng, {
+    recentTitles: snap.threads.map((thread) => thread.title),
+    isDebate: config.personas.takePoliticalSides && community?.slug === POLITICS_COMMUNITY,
+  });
   const jitter = withJitter ? rng.int(0, config.scheduler.jitterSeconds) : 0;
   return {
     decisionId: null,

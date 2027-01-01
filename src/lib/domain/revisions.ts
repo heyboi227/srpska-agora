@@ -1,4 +1,5 @@
 import { and, asc, eq } from "drizzle-orm";
+import { voiceOf } from "@/lib/context/persona";
 import type { DbOrTx } from "@/lib/db/client";
 import { comments, communities, contentRevisions, threads } from "@/lib/db/schema";
 import type { QuotedCitation } from "@/lib/providers/types";
@@ -116,6 +117,7 @@ export async function reviseOwnContent(
       draft: written,
       earlier,
       notes: [params.reason],
+      voice: voiceOf(persona),
       context: {
         communitySlug: target.communitySlug,
         communityName: target.communityName,

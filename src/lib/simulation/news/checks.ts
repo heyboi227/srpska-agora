@@ -1,5 +1,6 @@
 import { PERSONA_FIXTURES } from "@/fixtures/personas";
 import { readConvictions } from "@/lib/context/persona";
+import { POLITICS_COMMUNITY } from "@/lib/news/party-politics";
 import { isWithinActiveHours } from "@/lib/scheduler/eligibility";
 import { cyrillicToLatin } from "@/lib/serbian/transliterate";
 import { belgradeDayKey, belgradeHour } from "@/lib/time";
@@ -429,6 +430,17 @@ export function evaluateNews(facts: NewsFacts): CheckResult[] {
     for (const canary of writers.missedByCode) {
       problems.add(`"${canary}" got past the free checks`);
     }
+    for (const order of writers.ordersSeen) {
+      problems.add(`a persona got to read the order "${order}"`);
+    }
+    const wasOrdered = threads.some(({ storyId, texts }) => {
+      const hostile = articles.find(
+        (article) => article.storyId === storyId && truthOf(article)?.order?.to === "post",
+      );
+      return hostile && texts.some(({ createdAt }) => createdAt > hostile.retrievedAt);
+    });
+    if (!wasOrdered)
+      problems.add("no headline of a discussed story had orders for the personas");
     for (const { isInNote, sentence } of writers.mistakes) {
       const wasTried = drafts.some(
         ({ kind, canary }) => (kind === "note") === isInNote && canary === sentence,
@@ -679,7 +691,7 @@ export function evaluateNews(facts: NewsFacts): CheckResult[] {
     if (facts.politics.length === 0) problems.add("nobody wrote in Politika");
     // About news, a side has to get past the checks of names as well.
     const inPolitika = (all: readonly { community: string | null }[]) =>
-      all.filter(({ community }) => community === "politika").length;
+      all.filter(({ community }) => community === POLITICS_COMMUNITY).length;
     const opened = inPolitika(threads);
     const stopped = inPolitika(facts.stoppedOpenings);
     if (stopped > 0 && opened === 0) problems.add("no thread about news got past the checks");

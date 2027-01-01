@@ -232,6 +232,7 @@ export default async function CostsPage() {
                 <th className={TH}>Model</th>
                 <th className={TH}>Ulaz</th>
                 <th className={TH}>Keširani ulaz</th>
+                <th className={TH}>Upis u keš</th>
                 <th className={TH}>Izlaz</th>
                 <th className={TH}>Po pozivu</th>
                 <th className={TH}>Proveren</th>
@@ -246,6 +247,7 @@ export default async function CostsPage() {
                   </td>
                   <td className={TD}>{rate.format(p.inputPerMillionUsd)}</td>
                   <td className={TD}>{rate.format(p.cachedInputPerMillionUsd)}</td>
+                  <td className={TD}>{rate.format(p.cacheWritePerMillionUsd)}</td>
                   <td className={TD}>{rate.format(p.outputPerMillionUsd)}</td>
                   <td className={TD}>
                     {p.perCallUsd === undefined ? "—" : rate.format(p.perCallUsd)}

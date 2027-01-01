@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
+import { voiceOf } from "@/lib/context/persona";
 import type { DbOrTx } from "@/lib/db/client";
 import { communities, contentRevisions, threads } from "@/lib/db/schema";
 import { hasRoomForPartyPolitics, isPartyPolitical } from "@/lib/news/party-politics";
@@ -99,6 +100,7 @@ export async function createThread(
       action,
       kind: "thread",
       draft: written,
+      voice: voiceOf(persona),
       context: {
         communitySlug: community.slug,
         communityName: community.name,

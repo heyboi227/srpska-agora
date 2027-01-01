@@ -30,11 +30,11 @@ export interface ContextSections {
 const MIN_CHAIN_BODY_CHARS = 80;
 
 function turnChars(turn: ConversationTurn): number {
-  return turn.author.length + turn.body.length;
+  return turn.author.length + (turn.side?.length ?? 0) + turn.body.length;
 }
 
 function factChars(fact: FactItem): number {
-  return fact.publisher.length + fact.title.length + fact.summary.length;
+  return fact.publisher.length + (fact.title?.length ?? 0) + fact.summary.length;
 }
 
 /** Characters the sections contribute: every string a model would be shown. */

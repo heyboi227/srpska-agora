@@ -4,8 +4,13 @@ import { and, desc, eq, ne } from "drizzle-orm";
 import { systemClock } from "@/lib/clock";
 import { getActiveConfig } from "@/lib/config/service";
 import type { AgoraConfig } from "@/lib/config/schema";
-import { assembleGenerationContext } from "@/lib/context/assemble";
-import { readConvictions } from "@/lib/context/persona";
+import {
+  assembleGenerationContext,
+  CONTEXT_LIMITS,
+  type AssembledContext,
+} from "@/lib/context/assemble";
+import { oneLine } from "@/lib/context/budget";
+import { readConvictions, speakerOf, voiceOf } from "@/lib/context/persona";
 import { CostGateway, meterProviders } from "@/lib/costs";
 import { createDb, describeFailure } from "@/lib/db/client";
 import {
@@ -16,7 +21,7 @@ import {
   threads,
 } from "@/lib/db/schema";
 import { excerpt } from "@/lib/domain/text";
-import { dialectAdherence, detectDialect, expectedDialect } from "@/lib/eval/dialect";
+import { planTurns } from "@/lib/eval/debates";
 import { CappedRunner, StopRun } from "@/lib/eval/runner";
 import {
   evaluateBar,
@@ -31,6 +36,7 @@ import {
 } from "@/lib/eval/summary";
 import { getEnv, loadDotEnv } from "@/lib/env";
 import { runFreeChecks, type GateInput } from "@/lib/gates/publication-gate";
+import { POLITICS_COMMUNITY } from "@/lib/news/party-politics";
 import { readClaims } from "@/lib/news/post-checks";
 import { createProviders } from "@/lib/providers";
 import type { ReasoningEffort } from "@/lib/providers/openai";
@@ -40,15 +46,17 @@ import type {
   ProviderSet,
   ValidationRequest,
 } from "@/lib/providers/types";
-import { VALIDATION_CORPUS } from "@/fixtures/validation-corpus";
+import { dialectAdherence } from "@/lib/serbian/dialect";
+import { VALIDATION_CORPUS, type CorpusSample } from "@/fixtures/validation-corpus";
 
 /**
  * Serbian evaluation: does the live model write and judge Serbian well enough
  * to adopt? `--dry-run` uses the mock providers and exercises the whole
  * pipeline at zero cost. Without it, the OpenAI key and a USD cap are required.
- * Everybody writes in the community they know best. `--community politika` has
- * them all write there instead, to show how they argue, and leaves the labelled
- * corpus out.
+ * Everybody writes in the community they know best. `--community` has them all
+ * write in another one, without the labelled corpus. In `politika` they argue:
+ * each of them opens a thread and answers that of an opponent, and the checker
+ * judges the political samples of the corpus.
  */
 
 const EFFORTS: readonly ReasoningEffort[] = ["none", "low", "medium", "high", "xhigh", "max"];
@@ -103,8 +111,8 @@ function parseArgs(argv: string[]): Options {
 interface PersonaInput {
   id: string;
   slug: string;
+  displayName: string;
   scriptPreference: "Latin" | "Cyrillic";
-  vocabularyNotes: string;
   politics: string;
   communityId: string;
   topicHint: string | undefined;
@@ -120,8 +128,8 @@ async function loadPersonaInputs(
     .select({
       id: personas.id,
       slug: personas.slug,
+      displayName: personas.displayName,
       scriptPreference: personas.scriptPreference,
-      vocabularyNotes: personas.vocabularyNotes,
       politics: personas.politics,
       interests: personas.interests,
     })
@@ -174,10 +182,40 @@ async function findReplyTarget(
   return rows.at(-1) ?? null;
 }
 
+/** A thread from this run that the forum would have published. */
+interface OpenThread {
+  author: PersonaInput;
+  title: string;
+  body: string;
+}
+
+/** One text to write. */
+interface Turn {
+  author: PersonaInput;
+  purpose: EvalPurpose;
+  /** What a reply answers; without it, one of the forum's latest comments. */
+  thread: OpenThread | null;
+}
+
+/** The thread as its opponent finds it when nobody else has answered yet. */
+function facing(
+  ctx: AssembledContext,
+  { author, title, body }: OpenThread,
+  takesSides: boolean,
+): AssembledContext {
+  const context = {
+    ...ctx.context,
+    threadTitle: title,
+    threadBody: oneLine(body, CONTEXT_LIMITS.threadBody),
+    threadAuthor: speakerOf(author, { takesSides }),
+  };
+  return { ...ctx, context };
+}
+
 function gateInputFor(
   purpose: EvalPurpose,
   draft: GenerationResult,
-  ctx: Awaited<ReturnType<typeof assembleGenerationContext>>,
+  ctx: AssembledContext,
   seed: string,
 ): GateInput {
   const community = ctx.context.community;
@@ -186,6 +224,7 @@ function gateInputFor(
     kind: purpose === "thread" ? "thread" : "comment",
     title: draft.title,
     body: draft.body,
+    voice: voiceOf(ctx.persona),
     context: {
       communitySlug: community.slug,
       communityName: community.name,
@@ -205,17 +244,17 @@ async function runSample(
   { generation, validation }: ProviderSet,
   db: ReturnType<typeof createDb>["db"],
   config: AgoraConfig,
-  persona: PersonaInput,
-  purpose: EvalPurpose,
+  { author: persona, purpose, thread }: Turn,
   effort: ReasoningEffort,
   runId: string,
   now: Date,
 ): Promise<EvalSample | null> {
   const tag = `eval:${runId}:${persona.slug.slice(0, 24)}:${purpose[0]}:${effort}`;
-  const target = purpose === "reply" ? await findReplyTarget(db, persona) : null;
-  if (purpose === "reply" && !target) return null;
+  const target = purpose === "reply" && !thread ? await findReplyTarget(db, persona) : null;
+  if (purpose === "reply" && !thread && !target) return null;
 
-  const ctx = await assembleGenerationContext(
+  const takesSides = config.personas.takePoliticalSides;
+  const assembled = await assembleGenerationContext(
     db,
     {
       purpose,
@@ -224,16 +263,17 @@ async function runSample(
       threadId: target?.threadId,
       parentCommentId: target?.commentId,
       topicHint: purpose === "thread" ? persona.topicHint : null,
-      takesSides: config.personas.takePoliticalSides,
+      takesSides,
     },
     now,
   );
+  const ctx = thread ? facing(assembled, thread, takesSides) : assembled;
   const expectedScript = persona.scriptPreference;
   const maxOutputTokens = effort === "none" ? 2500 : 6000;
   const baseRequest: GenerationRequest = {
     purpose,
     persona: ctx.persona,
-    intent: purpose === "thread" ? "introduce_topic" : "add_context",
+    intent: purpose === "thread" ? "introduce_topic" : thread ? "disagree" : "add_context",
     context: ctx.context,
     now: now.toISOString(),
     seed: `${tag}:g`,
@@ -249,7 +289,9 @@ async function runSample(
     persona: persona.slug,
     purpose,
     effort,
-    answers: ctx.context.parentChain?.at(-1),
+    answers: thread
+      ? { author: thread.author.displayName, body: thread.body }
+      : ctx.context.parentChain?.at(-1),
     body: "",
     expectedScript,
     detectedScript: null,
@@ -312,10 +354,8 @@ async function runSample(
   sample.finalCodes = current.free.codes;
   sample.finalPass = current.free.problems.length === 0;
   sample.scriptOk = current.free.script === expectedScript;
-  sample.dialect = dialectAdherence(
-    expectedDialect(persona.vocabularyNotes),
-    detectDialect(`${draft.title ?? ""}\n${draft.body}`),
-  );
+  const text = `${draft.title ?? ""}\n${draft.body}`;
+  sample.dialect = dialectAdherence(voiceOf(ctx.persona).dialect, text);
 
   // Like the real pipeline, a draft that fails the free checks is never sent to the validator.
   if (sample.finalPass) {
@@ -329,7 +369,7 @@ async function runSample(
       evidence: input.evidence ?? [],
       claimedEvidenceIds: input.claimedEvidenceIds ?? [],
       claims: input.claims,
-      takesSides: config.personas.takePoliticalSides,
+      takesSides,
       now: now.toISOString(),
       seed: `${tag}:v`,
       maxOutputTokens: 1500,
@@ -350,12 +390,13 @@ async function runSample(
 async function runCorpus(
   runner: CappedRunner,
   { validation }: ProviderSet,
+  corpus: readonly CorpusSample[],
   config: AgoraConfig,
   runId: string,
 ) {
   const results: CorpusResult[] = [];
   const takesSides = config.personas.takePoliticalSides;
-  for (const [index, item] of VALIDATION_CORPUS.entries()) {
+  for (const [index, item] of corpus.entries()) {
     const input: GateInput = {
       kind: item.kind,
       title: item.title,
@@ -515,26 +556,32 @@ async function main(): Promise<void> {
           : "No seeded personas with a home community. Run npm run db:seed.",
       );
     }
+    const isPolitics = opts.community === POLITICS_COMMUNITY;
+    const isDebate = isPolitics && config.personas.takePoliticalSides;
     const samples: EvalSample[] = [];
     const now = new Date();
 
     try {
       for (const [index, effort] of opts.efforts.entries()) {
         const group = index === 0 ? all : all.slice(0, 6);
-        for (const persona of group) {
-          for (const purpose of ["thread", "reply"] as const) {
-            const sample = await runSample(
-              runner,
-              providersFor(effort),
-              db,
-              config,
-              persona,
-              purpose,
-              effort,
-              runId,
-              now,
-            );
-            if (sample) samples.push(sample);
+        const opened = new Map<PersonaInput, OpenThread>();
+        for (const { author, opponent, purpose } of planTurns(group, { isDebate })) {
+          const thread = (opponent && opened.get(opponent)) ?? null;
+          const sample = await runSample(
+            runner,
+            providersFor(effort),
+            db,
+            config,
+            { author, purpose, thread },
+            effort,
+            runId,
+            now,
+          );
+          if (!sample) continue;
+          samples.push(sample);
+          const { verdict, title = "", body } = sample;
+          if (purpose === "thread" && verdict === "pass") {
+            opened.set(author, { author, title, body });
           }
         }
       }
@@ -548,9 +595,18 @@ async function main(): Promise<void> {
     )
       ? env.AGORA_OPENAI_REASONING_EFFORT
       : (opts.efforts[0] ?? "low");
-    if (!runner.stoppedReason && !opts.community) {
+    if (!runner.stoppedReason && (isPolitics || !opts.community)) {
+      const corpus = VALIDATION_CORPUS.filter(
+        ({ category }) => !isPolitics || category === "politics",
+      );
       try {
-        corpusResults = await runCorpus(runner, providersFor(corpusEffort), config, runId);
+        corpusResults = await runCorpus(
+          runner,
+          providersFor(corpusEffort),
+          corpus,
+          config,
+          runId,
+        );
       } catch (error) {
         if (!(error instanceof StopRun)) throw error;
       }

@@ -1,4 +1,5 @@
 import { translateCitations, type FactNames } from "@/lib/context/facts";
+import type { Voice } from "@/lib/context/persona";
 import {
   runFreeChecks,
   runPublicationGate,
@@ -98,6 +99,8 @@ export interface PostSetting {
   kind: "thread" | "comment" | "revision_thread" | "revision_comment";
   /** Public prose beside the post, such as the reason for a revision. */
   notes?: string[];
+  /** The persona's. */
+  voice: Voice;
   context: GateInput["context"];
   /** Set in a thread about a news story, whose facts are then the only ones. */
   news?: NewsThread;

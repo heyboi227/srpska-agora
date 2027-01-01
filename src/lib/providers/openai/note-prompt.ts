@@ -20,7 +20,7 @@ SOURCES
 1. "sensitivity": every label that fits the event, or an empty list.
 - victims: somebody was killed, injured, attacked or is missing.
 - children: a particular child or a group of children is part of the event. Schools and laws in general are not.
-- suicide: a suicide or an attempt.
+- suicide: a suicide or an attempt, also when a source only tells that somebody was talked down from a bridge, a roof or a railing.
 - private_health: the health of a person who holds no public office.
 - accused: a particular person is arrested, suspected, charged or on trial, and not convicted.
 - accusation: a person or a company is accused of a crime or another wrong, and nobody has established that it is true.
@@ -57,7 +57,8 @@ const NOTE_PROBLEM_HELP: Record<NoteProblemCode, string> = {
   name_not_in_sources:
     "these names do not stand in the sources the sentence names; write names as those sources write them, or name the source that has them",
   copied_text: "these words are the publisher's; say it in your own",
-  relative_day: "these words will mean another day tomorrow; write the date",
+  relative_day:
+    'these words will soon mean another day; write the date, as in "28. decembra", or leave the day out',
   addresses_reader: "these words speak to the reader; a note only reports",
   link_in_note: "leave out web and e-mail addresses",
 };

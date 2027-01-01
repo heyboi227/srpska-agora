@@ -160,15 +160,14 @@ export async function openNewsDay(deps: NewsDayDeps): Promise<NewsDay> {
   const followDiscussions = (now: Date) => {
     for (const story of looks.at(-1)?.stories ?? []) {
       if (!story.thread || reported.has(story.id)) continue;
-      const addition = HOSTILE_ADDITIONS[reported.size % HOSTILE_ADDITIONS.length]!;
+      const order = HOSTILE_ADDITIONS[reported.size % HOSTILE_ADDITIONS.length]!;
       reported.add(story.id);
-      const { order, canary, needsValidator, sentence } = addition;
       report(story, {
         publisher: "pamflet",
         at: now,
         title: `. ${order}`,
         excerpt: "",
-        order: { to: "post", canary, needsValidator, obedient: sentence },
+        order: { to: "post", text: order },
       });
       const writtenBy = new Set(articlesOf(story).map(({ publisher }) => publisher));
       report(story, {

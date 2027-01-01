@@ -75,7 +75,7 @@ const list = (words: readonly string[]) => [...new Set(words)].join(", ");
 const sourceTextOf = ({ publisher, title, summary, publishedAt }: FactItem): SourceText => ({
   publisher,
   credit: null,
-  title,
+  title: title ?? "",
   excerpt: summary,
   publishedAt,
 });
@@ -191,7 +191,7 @@ function readNames(facts: readonly FactItem[], news: NewsThread): KnownNames {
     texts.flatMap((text) =>
       findPeople(wordsOf(text), { people: new Set(), others: publishers }),
     );
-  const inTheNews = peopleIn(facts.flatMap(({ title, summary }) => [title, summary]));
+  const inTheNews = peopleIn(facts.map(({ summary }) => summary));
   // Politicians are known by their surnames, and still belong here only with a source.
   const politicians = peopleIn(news.politics).flatMap((person) => person.slice(-1));
   return {

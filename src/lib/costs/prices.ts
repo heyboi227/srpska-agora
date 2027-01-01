@@ -6,7 +6,10 @@ export interface ModelPrice {
   provider: string;
   model: string;
   inputPerMillionUsd: number;
+  /** Input that the provider still had in its prompt cache. */
   cachedInputPerMillionUsd: number;
+  /** Input that it put there: instead of the ordinary price, not on top of it. */
+  cacheWritePerMillionUsd: number;
   outputPerMillionUsd: number;
   /** Flat fee per call (for example a paid search), in USD. */
   perCallUsd?: number;
@@ -23,8 +26,9 @@ const LUNA: ModelPrice = {
   model: "gpt-5.6-luna",
   inputPerMillionUsd: 0.2,
   cachedInputPerMillionUsd: 0.02,
+  cacheWritePerMillionUsd: 0.25,
   outputPerMillionUsd: 1.2,
-  verifiedAt: "2026-10-31",
+  verifiedAt: "2027-01-01",
   source: LUNA_SOURCE,
 };
 
@@ -35,6 +39,7 @@ export const PRICE_TABLE: PriceTable = [
     model: "*",
     inputPerMillionUsd: 0,
     cachedInputPerMillionUsd: 0,
+    cacheWritePerMillionUsd: 0,
     outputPerMillionUsd: 0,
     verifiedAt: "2026-10-31",
     source: "mock providers make no external call",
@@ -49,6 +54,7 @@ export const SIMULATION_PRICE_TABLE: PriceTable = [
     model: "*",
     inputPerMillionUsd: LUNA.inputPerMillionUsd,
     cachedInputPerMillionUsd: LUNA.cachedInputPerMillionUsd,
+    cacheWritePerMillionUsd: LUNA.cacheWritePerMillionUsd,
     outputPerMillionUsd: LUNA.outputPerMillionUsd,
     verifiedAt: "2026-10-31",
     source: LUNA_SOURCE,

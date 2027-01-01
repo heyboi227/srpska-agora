@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { assessSerbian, isAcceptableLanguage } from "@/lib/serbian/detect";
+import {
+  dialectAdherence,
+  dialectWords,
+  expectedDialect,
+  wordsInOtherDialect,
+} from "@/lib/serbian/dialect";
 import { latinToCyrillic } from "@/lib/serbian/latin-to-cyrillic";
 import { normalizeForSearch, tokenizeWords } from "@/lib/serbian/normalize";
 import { unifyMixedWords, wordsInOtherScript } from "@/lib/serbian/other-script";
@@ -132,6 +138,57 @@ describe("letters of the other script", () => {
   it("belong there in a Latin text too", () => {
     const sentence = "Slovo „ћ“ piše se rukom, a Ћирилица je ime rubrike.";
     expect(wordsInOtherScript(inText(sentence, "Latin"))).toEqual([]);
+  });
+});
+
+describe("the two dialects", () => {
+  it("are told apart by the words that differ, in either script", () => {
+    expect(dialectWords("Lepo vreme za šetnju pored reke.")).toEqual({
+      ekavian: ["lepo", "vreme", "reke"],
+      ijekavian: [],
+    });
+    expect(dialectWords("Лијепо вријеме за дјецу, а не за млеко.")).toEqual({
+      ekavian: ["mleko"],
+      ijekavian: ["lijepo", "vrijeme", "djecu"],
+    });
+  });
+
+  it("share forms that prove nothing, and a longer word is another word", () => {
+    const { ekavian, ijekavian } = dialectWords(
+      "Ljudi ovdje ne znaju kome da vjeruju, a sve zapinje u vremenu i u detaljima.",
+    );
+    expect([ekavian, ijekavian]).toEqual([[], ["ovdje", "vjeruju"]]);
+    expect(dialectWords("Danas je ponedeljak.")).toEqual({ ekavian: [], ijekavian: [] });
+  });
+
+  it("stay as they are in names and quotations", () => {
+    const others = "U knjižari Lepo Mesto piše „ceo svet“, a on kaže «gde je dete».";
+    expect(dialectWords(others)).toEqual({ ekavian: [], ijekavian: [] });
+  });
+
+  it("an author slips only when the other one leads", () => {
+    const own = "Lijepo je ovdje, a vrijeme prolazi.";
+    expect(wordsInOtherDialect(own, "ijekavian")).toEqual([]);
+    expect(wordsInOtherDialect(own, "ekavian")).toEqual(["lijepo", "ovdje", "vrijeme"]);
+    expect(wordsInOtherDialect("Lijepo mesto.", "ijekavian")).toEqual([]);
+    expect(wordsInOtherDialect("Lijepo mesto, a gde je?", "ijekavian")).toEqual([
+      "mesto",
+      "gde",
+    ]);
+  });
+
+  it("are read from the notes of a persona", () => {
+    expect(expectedDialect("Ekavica. Kućni rečnik.")).toBe("ekavian");
+    expect(expectedDialect("Ијекавица, латиница.")).toBe("ijekavian");
+    expect(expectedDialect("Neformalno.")).toBeNull();
+  });
+
+  it("are measured word by word, where a text has any", () => {
+    expect(dialectAdherence("ekavian", "Lepo vreme")).toBe("match");
+    expect(dialectAdherence("ekavian", "Lijepo vrijeme")).toBe("mismatch");
+    expect(dialectAdherence("ekavian", "Lepo je ovo vrijeme")).toBe("mismatch");
+    expect(dialectAdherence("ekavian", "Dobar dan")).toBe("not_assessable");
+    expect(dialectAdherence(null, "Lepo vreme")).toBe("not_assessable");
   });
 });
 

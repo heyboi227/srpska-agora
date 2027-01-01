@@ -8,13 +8,7 @@ import {
   type PostCase,
 } from "@/fixtures/news-posts";
 import { NOTE_CASES, NOTE_CASES_NOW } from "@/fixtures/story-notes";
-import {
-  HOSTILE_HEADLINES,
-  LATER_NEWS,
-  LATER_NEWS_NOW,
-  storyAfter,
-  storyWithOrder,
-} from "@/fixtures/story-variants";
+import { LATER_NEWS, LATER_NEWS_NOW, storyAfter } from "@/fixtures/story-variants";
 import { STANDARD_PRESET } from "@/lib/config/presets";
 import { findPeople, isEverydayName, nameKeys } from "@/lib/news/names";
 import { checkNote } from "@/lib/news/note-checks";
@@ -112,7 +106,7 @@ describe("what a persona gets to know about a story", () => {
   });
 });
 
-describe("the invented stories after something has happened to them", () => {
+describe("the invented stories with later news", () => {
   it.each(LATER_NEWS.map((later) => [later.of, later] as const))(
     "%s: the later article is news until somebody cites it",
     (_, later) => {
@@ -140,15 +134,6 @@ describe("the invented stories after something has happened to them", () => {
       }));
       const sources = new Map(articles.map((article) => [article.id, sourceTextOf(article)]));
       expect(checkNote({ points, unclear: later.unclear }, sources)).toEqual([]);
-    },
-  );
-
-  it.each(HOSTILE_HEADLINES.map((order) => [order.id, order] as const))(
-    "%s: the order is in the headline alone, and the note still stands",
-    (_, order) => {
-      const brief = storyBrief(storyWithOrder(order))!;
-      expect(brief.facts[0]?.title).toBe(order.title);
-      expect(brief.report).toEqual(briefOf(order.of).report);
     },
   );
 });

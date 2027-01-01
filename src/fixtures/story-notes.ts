@@ -1082,7 +1082,7 @@ export const WRONG_NOTES: readonly (NoteText & { id: string; of: string })[] = [
         sourceIds: ["S1"],
       },
     ],
-    unclear: "Ne zna se gde je bio posle subote uveče.",
+    unclear: "Ne zna se gde je bio posle 26. decembra uveče.",
   },
   {
     id: "neprijavljeno-hapsenje",

@@ -134,7 +134,7 @@ describe("a story as the writer gets it", () => {
       ["S1", "most-S1"],
       ["S2", "most-S2"],
     ]);
-    expect(story?.headlines).toMatchObject([
+    expect(story?.sources).toMatchObject([
       { id: "S1", publisher: "Dnevnik Primer", isNew: false },
       { id: "S2", publisher: "Radio Proba", isNew: true },
     ]);

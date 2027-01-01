@@ -75,10 +75,9 @@ export function presentFacts(
   return {
     names,
     story: {
-      headlines: brief.facts.map(({ id, publisher, title, publishedAt }) => ({
+      sources: brief.facts.map(({ id, publisher, publishedAt }) => ({
         id: rename(id),
         publisher,
-        title,
         publishedAt,
         isNew: newArticleIds.has(id),
       })),

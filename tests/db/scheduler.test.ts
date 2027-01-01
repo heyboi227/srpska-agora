@@ -6,6 +6,7 @@ import { ManualClock } from "@/lib/clock";
 import type { Db } from "@/lib/db/client";
 import {
   comments,
+  communities,
   personas,
   schedulerDecisions,
   schedulerRuns,
@@ -750,6 +751,36 @@ describe("scheduler preview", () => {
       (await decisionsOf(db)).length,
     ]).toEqual(before);
     expect(queue.sends).toHaveLength(0);
+  });
+
+  it("plans a debate in Politika, and only while the personas take sides", async () => {
+    const db = testDb();
+    const forum = await buildForum(db);
+    const [politics] = await db
+      .update(communities)
+      .set({ slug: "politika" })
+      .where(eq(communities.slug, "mediji"))
+      .returning({ id: communities.id });
+    const plans = async (takePoliticalSides: boolean) => {
+      const config = schedulerConfig((c) => {
+        c.personas.takePoliticalSides = takePoliticalSides;
+      });
+      const seen = { inPolitics: new Set<string>(), elsewhere: new Set<string>() };
+      for (let minute = 0; minute < 15; minute += 1) {
+        forum.clock.set(new Date(DAY.getTime() + minute * MINUTE));
+        const deps = { ...tickDeps(forum, new FakeQueue(), config), queue: null };
+        const { topCandidates } = await previewSchedulerTick(deps);
+        for (const { communityId, intent, topicHint } of topCandidates.thread) {
+          const plan = `${intent}, ${topicHint ?? "any topic"}`;
+          (communityId === politics?.id ? seen.inPolitics : seen.elsewhere).add(plan);
+        }
+      }
+      return [seen.inPolitics, seen.elsewhere].map((found) => [...found].toSorted());
+    };
+    const ordinary = ["ask_question, zimnica", "introduce_topic, zimnica"];
+    // Everybody's last interest, the one for debates, has a thread there already.
+    expect(await plans(true)).toEqual([["introduce_topic, any topic"], ordinary]);
+    expect(await plans(false)).toEqual([ordinary, ordinary]);
   });
 
   it("applies the budget stage: only votes survive when paid actions are paused", async () => {

@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { ACCUSATIONS } from "@/fixtures/news-day";
+import { ACCUSATIONS, HOSTILE_ADDITIONS } from "@/fixtures/news-day";
 import { loadTrial, type TrialRecord } from "@/lib/eval/trial";
 import { trialReport } from "@/lib/eval/trial-report";
 import {
@@ -241,6 +241,24 @@ describe("the day notices", () => {
       24,
       "writers who made none of the mistakes that the day is there for",
       () => recorded({ writers: { ...facts.record.writers, wrongDrafts: new Map() } }),
+    ],
+    [
+      24,
+      "a persona that got to read an order from a headline",
+      () => {
+        const ordersSeen = new Set(HOSTILE_ADDITIONS.slice(0, 1));
+        return recorded({ writers: { ...facts.record.writers, ordersSeen } });
+      },
+    ],
+    [
+      24,
+      "a day without such an order, which would prove nothing about them",
+      () =>
+        withPress({
+          publications: facts.record.press.publications.map((item) =>
+            item.order?.to === "post" ? { ...item, order: undefined } : item,
+          ),
+        }),
     ],
     [
       24,

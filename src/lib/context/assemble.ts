@@ -9,12 +9,13 @@ import type {
   GenerationPurpose,
   GenerationRequest,
   PersonaBrief,
+  Speaker,
 } from "@/lib/providers/types";
 import { fitContextSections, oneLine, sectionSizes, type ContextSections } from "./budget";
 import { loadThreadFacts, presentFacts, type FactNames } from "./facts";
 import { CONTEXT_LIMITS, type ContextLimits } from "./limits";
 import { selectPersonaMemories } from "./memory";
-import { briefPersona } from "./persona";
+import { briefPersona, speakerOf } from "./persona";
 
 export { CONTEXT_LIMITS, type ContextLimits };
 
@@ -103,6 +104,7 @@ export async function assembleGenerationContext(
 
   let threadTitle: string | undefined;
   let threadBody: string | undefined;
+  let threadAuthor: Speaker | undefined;
   let threadSummary: string | undefined;
   let parentChain: ConversationTurn[] = [];
   let recentComments: ConversationTurn[] = [];
@@ -115,8 +117,11 @@ export async function assembleGenerationContext(
         body: threads.body,
         status: threads.status,
         communityId: threads.communityId,
+        displayName: personas.displayName,
+        politics: personas.politics,
       })
       .from(threads)
+      .innerJoin(personas, eq(personas.id, threads.authorPersonaId))
       .where(eq(threads.id, threadId))
       .limit(1);
     const thread = threadRows[0];
@@ -128,7 +133,10 @@ export async function assembleGenerationContext(
     }
     threadTitle = thread.title;
     // Replies need the post they answer; the thread is published, so its body is too.
-    if (params.purpose === "reply") threadBody = oneLine(thread.body, limits.threadBody);
+    if (params.purpose === "reply") {
+      threadBody = oneLine(thread.body, limits.threadBody);
+      threadAuthor = speakerOf(thread, params);
+    }
 
     const summary = await getLatestSummary(db, threadId);
     if (summary) threadSummary = oneLine(summary.body, limits.summary);
@@ -144,7 +152,8 @@ export async function assembleGenerationContext(
           body: comments.body,
           status: comments.status,
           threadId: comments.threadId,
-          author: personas.displayName,
+          displayName: personas.displayName,
+          politics: personas.politics,
         })
         .from(comments)
         .innerJoin(personas, eq(personas.id, comments.authorPersonaId))
@@ -154,7 +163,7 @@ export async function assembleGenerationContext(
       if (!row || row.threadId !== threadId || row.status !== "published") break;
       chainIds.push(cursor);
       chainNewestFirst.push({
-        author: row.author,
+        ...speakerOf(row, params),
         body: oneLine(row.body, limits.parentChainItemChars),
       });
       cursor = row.parentCommentId;
@@ -162,7 +171,11 @@ export async function assembleGenerationContext(
     parentChain = chainNewestFirst.reverse();
 
     const recent = await db
-      .select({ body: comments.body, author: personas.displayName })
+      .select({
+        body: comments.body,
+        displayName: personas.displayName,
+        politics: personas.politics,
+      })
       .from(comments)
       .innerJoin(personas, eq(personas.id, comments.authorPersonaId))
       .where(
@@ -176,7 +189,7 @@ export async function assembleGenerationContext(
       .limit(limits.recentComments);
     recentComments = recent
       .map((row) => ({
-        author: row.author,
+        ...speakerOf(row, params),
         body: oneLine(row.body, limits.recentCommentChars),
       }))
       .reverse();
@@ -224,7 +237,10 @@ export async function assembleGenerationContext(
   const context: GenerationRequest["context"] = { community: s.community };
   if (s.topicHint) context.topicHint = s.topicHint;
   if (s.threadTitle) context.threadTitle = s.threadTitle;
-  if (s.threadBody) context.threadBody = s.threadBody;
+  if (s.threadBody) {
+    context.threadBody = s.threadBody;
+    context.threadAuthor = threadAuthor;
+  }
   if (s.threadSummary) context.threadSummary = s.threadSummary;
   if (s.parentChain.length > 0) context.parentChain = s.parentChain;
   if (s.recentComments.length > 0) context.recentComments = s.recentComments;

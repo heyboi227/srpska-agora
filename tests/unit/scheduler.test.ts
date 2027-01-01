@@ -120,7 +120,9 @@ function snapshot(over: Partial<SchedulerSnapshot> = {}): SchedulerSnapshot {
     dayStart: new Date("2026-09-09T22:00:00Z"),
     personas,
     activePersonaCount: personas.filter((p) => !p.isSuspended).length,
-    communities: new Map([["c1", { id: "c1", isActive: true, newestThreadAt: null }]]),
+    communities: new Map([
+      ["c1", { id: "c1", slug: "kuhinja", isActive: true, newestThreadAt: null }],
+    ]),
     threads,
     threadsById: new Map(threads.map((t) => [t.id, t])),
     comments,
@@ -656,13 +658,38 @@ describe("candidates", () => {
         Array.from(
           { length: 40 },
           (_, i) =>
-            finalizeIntent(candidate, persona("A"), new SeededRandom(`h${i}`), titles)
-              .topicHint,
+            finalizeIntent(candidate, persona("A"), new SeededRandom(`h${i}`), {
+              recentTitles: titles,
+            }).topicHint,
         ),
       );
     expect(hints([])).toEqual(new Set(["kuhinja", "zimnica"]));
     expect(hints(["Зимницу правите сами или купујете?"])).toEqual(new Set(["kuhinja"]));
     expect(hints(["Zimnica u gradu", "Srpska kuhinja van kuće"])).toEqual(new Set([null]));
+  });
+
+  it("has a debate live from disagreement and start from the persona's own cause", () => {
+    const plans = (over: Partial<Candidate>, recentTitles: string[] = []) => {
+      const candidate = { kind: "reply", unanswered: false, topLevel: true, ...over };
+      const all = Array.from({ length: 200 }, (_, i) =>
+        finalizeIntent(candidate as Candidate, persona("A"), new SeededRandom(`d${i}`), {
+          recentTitles,
+          isDebate: true,
+        }),
+      );
+      return Map.groupBy(all, ({ intent, topicHint }) => `${intent} ${topicHint ?? ""}`.trim());
+    };
+    const replies = plans({});
+    expect([...replies.keys()].toSorted()).toEqual(["add_context", "ask_question", "disagree"]);
+    expect(replies.get("disagree")!.length).toBeGreaterThan(100);
+    // Somebody who asked gets an answer, and news is told, in a debate as well.
+    expect([...plans({ unanswered: true }).keys()]).toEqual(["answer_question"]);
+    expect([...plans({ tellsNews: true }).keys()]).toEqual(["add_context"]);
+    // The last interest is the political one.
+    const thread = { kind: "thread" as const, targetId: null };
+    expect([...plans(thread).keys()]).toEqual(["introduce_topic zimnica"]);
+    expect([...plans(thread, ["Zimnica u gradu"]).keys()]).toEqual(["introduce_topic"]);
+    expect([...plans({ ...thread, targetId: "story" }).keys()]).toEqual(["introduce_topic"]);
   });
 
   it("updates the snapshot after a pick so later slots honour the limits", () => {

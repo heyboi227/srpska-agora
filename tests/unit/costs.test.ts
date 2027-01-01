@@ -41,7 +41,7 @@ describe("price table", () => {
 
 describe("estimates", () => {
   it("estimates input tokens from the serialized payload", () => {
-    expect(estimateInputTokens("a".repeat(98))).toBe(Math.ceil(100 / 2) + 2000);
+    expect(estimateInputTokens("a".repeat(98))).toBe(Math.ceil(100 / 2) + 3000);
   });
 
   it("matches the COST_MODEL example: 2,000 in + 500 out = 1,000 micro-USD", () => {
@@ -54,14 +54,26 @@ describe("estimates", () => {
     );
   });
 
+  it("prices what goes into the cache at a rate of its own, and never counts a token twice", () => {
+    const tokens = { inputTokens: 3000, cachedInputTokens: 1000, cacheWriteTokens: 1500 };
+    expect(actualCostMicros(luna, usage(tokens))).toBe(
+      Math.ceil(500 * 0.2 + 1000 * 0.02 + 1500 * 0.25),
+    );
+    expect(actualCostMicros(luna, usage({ ...tokens, cacheWriteTokens: 9000 }))).toBe(
+      Math.ceil(1000 * 0.02 + 2000 * 0.25),
+    );
+  });
+
   it("adds a per-call fee", () => {
     const search: ModelPrice = { ...luna, perCallUsd: 0.01 };
     expect(actualCostMicros(search, ZERO_USAGE)).toBe(10_000);
     expect(estimateUpperBoundMicros(search, 0, 0)).toBe(10_000);
   });
 
-  it("bounds the upper estimate by max output tokens", () => {
-    expect(estimateUpperBoundMicros(luna, 1000, 800)).toBe(Math.ceil(1000 * 0.2 + 800 * 1.2));
+  it("bounds the upper estimate by the dearest input and max output tokens", () => {
+    const most = { inputTokens: 1000, cacheWriteTokens: 1000, outputTokens: 800 };
+    expect(estimateUpperBoundMicros(luna, 1000, 800)).toBe(Math.ceil(1000 * 0.25 + 800 * 1.2));
+    expect(actualCostMicros(luna, usage(most))).toBe(estimateUpperBoundMicros(luna, 1000, 800));
   });
 
   it("costs nothing for the mock", () => {

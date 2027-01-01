@@ -1,4 +1,5 @@
 import type { AgoraConfig } from "@/lib/config/schema";
+import type { Voice } from "@/lib/context/persona";
 import {
   runFreeChecks,
   runPublicationGate,
@@ -130,10 +131,14 @@ export const noteBody = ({ points, unclear }: Pick<StoryNoteDraft, "points" | "u
 const isHeadlineOnly = (draft: StoryNoteDraft, { independentSources }: NoteBrief) =>
   headlineReasons(draft.sensitivity, independentSources).length > 0;
 
+/** The pages around the notes are in Latin script and Ekavian too. */
+const FORUM_VOICE: Voice = { script: "Latin", dialect: "ekavian" };
+
 function gateInput(draft: StoryNoteDraft, { sources, seed }: NoteBrief): GateInput {
   return {
     kind: "story_note",
     body: noteBody(draft),
+    voice: FORUM_VOICE,
     context: { communitySlug: "vesti", communityName: "Vesti", inheritsTopic: true },
     evidence: sources.map(({ id, publisher, title, excerpt, publishedAt }) => ({
       id,

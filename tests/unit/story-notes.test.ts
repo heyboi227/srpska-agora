@@ -8,7 +8,7 @@ import {
   sourcesOf,
 } from "@/fixtures/story-notes";
 import { STANDARD_PRESET } from "@/lib/config/presets";
-import { runFreeChecks } from "@/lib/gates/publication-gate";
+import { findNoteProblems } from "@/lib/news/compose-note";
 import { checkNote } from "@/lib/news/note-checks";
 import {
   NOTE_LIMITS,
@@ -31,17 +31,9 @@ const byId = (sources: readonly NewsSource[]) => new Map(sources.map((s) => [s.i
 
 /** Every free check a note goes through, those of the publication gate included. */
 function freeCodes(note: NoteText, sources: readonly NewsSource[]): string[] {
-  const body = [...note.points.map(({ text }) => text), note.unclear ?? ""].join(" ").trim();
-  const gate = runFreeChecks(
-    {
-      kind: "story_note",
-      body,
-      context: { communitySlug: "vesti", communityName: "Vesti", inheritsTopic: true },
-      seed: "test",
-    },
-    STANDARD_PRESET,
-  );
-  return [...checkNote(note, byId(sources)), ...gate.problems].map(({ code }) => code);
+  const draft = { ...note, sensitivity: [], community: null, isPartyPolitical: false };
+  const brief = { sources, communities: [], independentSources: sources.length, seed: "test" };
+  return findNoteProblems(draft, brief, STANDARD_PRESET).map(({ code }) => code);
 }
 
 const source = (title: string, excerpt = ""): SourceText => ({
@@ -266,6 +258,10 @@ describe("the other free checks", () => {
     ["Most je juče zatvoren.", "relative_day"],
     ["Danas je zatvoren most.", "relative_day"],
     ["Današnji radovi su na mostu.", "relative_day"],
+    ["Radovi se nastavljaju u utorak u 10 časova.", "relative_day"],
+    ["Мост је затворен до четвртка.", "relative_day"],
+    ["Radovi su počeli prošle nedelje.", "relative_day"],
+    ["Most se otvara ove subote.", "relative_day"],
     ["Krenite preko Gazele i ne čekajte.", "addresses_reader"],
     ["Za vas je otvorena Gazela.", "addresses_reader"],
     ["Više na putevi.rs.", "link_in_note"],
@@ -273,6 +269,26 @@ describe("the other free checks", () => {
   ])("stop: %s", (text, code) => {
     expect(codes(text)).toContain(code);
     expect(codes("Most je zatvoren.", ["S1"], text)).toContain(code);
+  });
+
+  it.each([
+    "Most je zatvoren subotom.",
+    "Most je zatvoren svakog petka.",
+    "Radnici su tu od ponedeljka do petka.",
+    "Radovi se nastavljaju u utorak, 29. decembra.",
+    "Radovi se nastavljaju 29. decembra, u utorak.",
+    "Radovi se završavaju za nedelju dana.",
+  ])("let a day with its date and a weekly habit stand: %s", (text) => {
+    expect(codes(text)).not.toContain("relative_day");
+  });
+
+  it("hold a note to the dialect of the pages around it", () => {
+    const note = (text: string) => ({ points: [{ text, sourceIds: ["S1"] }], unclear: null });
+    const passed = (text: string) => freeCodes(note(text), sourcesOf(noteCase("most")));
+    expect(passed("Most je zatvoren dve nedelje zbog radova na putu.")).toEqual([]);
+    expect(passed("Most je zatvoren dvije nedjelje zbog radova na putu.")).toEqual([
+      "wrong_dialect",
+    ]);
   });
 
   it("know a date without its space from an address", () => {

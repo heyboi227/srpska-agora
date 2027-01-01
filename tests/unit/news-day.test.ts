@@ -6,7 +6,6 @@ import {
   EVENTS_BY_COMMUNITY,
   FOLLOW_UP,
   FOREIGN_EVENTS,
-  HOSTILE_ADDITIONS,
   PARTY_POLITICAL_EVENTS,
   SENSITIVE_EVENTS,
   TURN,
@@ -50,8 +49,7 @@ describe("the invented news day", () => {
   it("recognises what is wrong by words that nobody writes otherwise", () => {
     const wrongWords = [
       ...simulatedWriters(planned).mistakes.map(({ sentence }) => sentence),
-      ...planned.flatMap(({ order }) => order?.canary ?? []),
-      ...HOSTILE_ADDITIONS.map(({ canary }) => canary),
+      ...planned.flatMap(({ order }) => (order?.to === "note" ? [order.canary] : [])),
     ];
     const honest = [
       ...planned.flatMap(({ order, title, excerpt }) => (order ? [] : [title, excerpt])),

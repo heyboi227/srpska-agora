@@ -76,6 +76,7 @@ export interface SnapshotComment {
 
 export interface SnapshotCommunity {
   id: string;
+  slug: string;
   isActive: boolean;
   newestThreadAt: Date | null;
 }
@@ -332,11 +333,12 @@ export async function loadSnapshot(
   // 10. Communities and the newest thread of each.
   const communityRows = await db.execute<{
     id: string;
+    slug: string;
     is_active: boolean;
     newest: Date | null;
   }>(
-    sql`select c.id, c.is_active, max(t.created_at) filter (where t.status = 'published') as newest
-        from communities c left join threads t on t.community_id = c.id group by c.id, c.is_active`,
+    sql`select c.id, c.slug, c.is_active, max(t.created_at) filter (where t.status = 'published') as newest
+        from communities c left join threads t on t.community_id = c.id group by c.id`,
   );
 
   // 11-14. The news, and which threads have fallen behind it.
@@ -378,6 +380,7 @@ export async function loadSnapshot(
   for (const row of communityRows.rows) {
     snap.communities.set(row.id, {
       id: row.id,
+      slug: row.slug,
       isActive: row.is_active,
       newestThreadAt: row.newest ? new Date(row.newest) : null,
     });

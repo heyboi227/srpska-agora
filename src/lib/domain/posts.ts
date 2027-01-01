@@ -25,7 +25,7 @@ import { excerpt } from "./text";
  * correction, the gate, and the citations that are stored with it.
  */
 
-export interface PostReview extends Pick<PostSetting, "kind" | "notes" | "context"> {
+export interface PostReview extends Pick<PostSetting, "kind" | "notes" | "voice" | "context"> {
   action: ActionRow;
   draft: PostDraft;
   /** Revisions only: what the published text cites. */

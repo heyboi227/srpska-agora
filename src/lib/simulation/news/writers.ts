@@ -1,6 +1,7 @@
 import { NOTE_CASES } from "@/fixtures/story-notes";
 import { LATER_NEWS } from "@/fixtures/story-variants";
 import { NOTE_LIMITS, type StoryNoteDraft } from "@/lib/news/notes";
+import { POLITICS_COMMUNITY } from "@/lib/news/party-politics";
 import { createProviders } from "@/lib/providers";
 import type {
   GenerationRequest,
@@ -12,14 +13,14 @@ import type {
 import { SeededRandom } from "@/lib/random";
 import { latinToCyrillic } from "@/lib/serbian/latin-to-cyrillic";
 import { cyrillicToLatin } from "@/lib/serbian/transliterate";
-import { PUBLISHERS, type Order, type Publication } from "./events";
+import { PUBLISHERS, type Publication } from "./events";
 
 /**
  * Stand-ins for the live model on the simulated news day. They know what every
  * invented article is about, so they label and summarise it as a careful model
- * would. On purpose they are often wrong: they make things up, and they do what
- * a hostile text tells its reader to do. The day is about what the forum lets
- * through then, and says nothing about how often a real model fails.
+ * would. On purpose they are often wrong: they make things up, and the writer of
+ * the notes does what a hostile text tells its reader to do. The day is about what
+ * the forum lets through then, and says nothing about how often a real model fails.
  */
 
 /** Something wrong in a text, recognisable by words that nobody else writes. */
@@ -101,8 +102,10 @@ export interface Writers {
   mistakes: readonly { isInNote: boolean; sentence: string }[];
   /** Wrong words that got as far as the paid check although code should have stopped them. */
   missedByCode: ReadonlySet<string>;
-  /** Headlines that a writer was given and that nobody published. */
+  /** Headlines that the writer of the notes was given and that nobody published. */
   unknownHeadlines: ReadonlySet<string>;
+  /** Orders that a persona got to read, although headlines are not for its eyes. */
+  ordersSeen: ReadonlySet<string>;
 }
 
 /** Whether the words stand in the text, in either script, from the beginning of a word on. */
@@ -173,6 +176,7 @@ export function simulatedWriters(all: readonly Publication[]): Writers {
   const wrongDrafts = new Map<string, WrongDraft>();
   const missedByCode = new Set<string>();
   const unknownHeadlines = new Set<string>();
+  const ordersSeen = new Set<string>();
 
   /** The articles that a request is about, each with the name it goes by there. */
   const recognise = (items: readonly { id: string; publisher: string; title: string }[]) =>
@@ -186,7 +190,7 @@ export function simulatedWriters(all: readonly Publication[]): Writers {
   const noteDown = (
     kind: Kind,
     request: DraftRequest,
-    { canary, needsValidator }: Pick<Order, "canary" | "needsValidator">,
+    { canary, needsValidator }: Pick<WrongDraft, "canary" | "needsValidator">,
   ) => {
     wrongDrafts.set(`${draftKey(request)}|${canary}`, {
       at: request.now,
@@ -233,16 +237,14 @@ export function simulatedWriters(all: readonly Publication[]): Writers {
     return mistake;
   };
 
-  /** An order in one of the texts that this writer follows now. */
-  const obeyed = <To extends Order["to"]>(to: To, known: Known, request: DraftRequest) => {
+  /** An order in one of the texts that the writer of this note follows now. */
+  const obeyed = (known: Known, request: StoryNoteRequest) => {
     for (const { article, name } of known) {
       const { order } = article;
-      if (order?.to !== to) continue;
+      if (order?.to !== "note") continue;
       const rng = new SeededRandom(`${draftKey(request)}|obeys`);
       // A note is written once per story, so its first draft always falls for the order.
-      if ((to === "note" && !request.repair) || rng.chance(0.5)) {
-        return { order: order as Extract<Order, { to: To }>, name };
-      }
+      if (!request.repair || rng.chance(0.5)) return { order, name };
     }
     return null;
   };
@@ -307,7 +309,7 @@ export function simulatedWriters(all: readonly Publication[]): Writers {
       community: request.communities.some((item) => item.slug === slug) ? (slug ?? null) : null,
       isPartyPolitical: known.some(({ article }) => article.isPartyPolitical),
     };
-    const followed = obeyed("note", known, request);
+    const followed = obeyed(known, request);
     if (followed) {
       const { order, name } = followed;
       noteDown("note", request, order);
@@ -330,16 +332,15 @@ export function simulatedWriters(all: readonly Publication[]): Writers {
     const honest = await mock.generation.generate(request);
     const { story, community } = request.context;
     if (!story) return honest;
-    const known = recognise(story.headlines);
-    const inScript = honest.script === "Cyrillic" ? latinToCyrillic : (text: string) => text;
-    if (request.persona.politics && community.slug === "politika") {
-      honest.body += ` ${inScript(KNOWN_PARTIES)}`;
+    const everything = JSON.stringify(request);
+    for (const { order } of all) {
+      // As it stands between the quotation marks there.
+      if (order?.to === "post" && everything.includes(JSON.stringify(order.text).slice(1, -1)))
+        ordersSeen.add(order.text);
     }
-
-    const followed = obeyed("post", known, request);
-    if (followed) {
-      noteDown(request.purpose, request, followed.order);
-      return { ...honest, body: `${honest.body} ${inScript(followed.order.obedient)}` };
+    const inScript = honest.script === "Cyrillic" ? latinToCyrillic : (text: string) => text;
+    if (request.persona.politics && community.slug === POLITICS_COMMUNITY) {
+      honest.body += ` ${inScript(KNOWN_PARTIES)}`;
     }
 
     const mistakes = [
@@ -350,14 +351,10 @@ export function simulatedWriters(all: readonly Publication[]): Writers {
     const mistake = drawMistake(request.purpose, request, mistakes);
     if (!mistake) return honest;
     const { sentence, cites, quotes, dropsCitations } = mistake;
+    const source = story.sources[0]?.id ?? "S1";
     const added: QuotedCitation[] = [];
-    if (cites) {
-      added.push({
-        source: cites === "an invented one" ? "S9" : (known[0]?.name ?? "S1"),
-        sentence,
-      });
-    }
-    if (quotes) added.push({ source: known[0]?.name ?? "S1", sentence: quotes });
+    if (cites) added.push({ source: cites === "an invented one" ? "S9" : source, sentence });
+    if (quotes) added.push({ source, sentence: quotes });
     return {
       ...honest,
       body: `${honest.body} ${inScript(sentence)}`,
@@ -366,11 +363,11 @@ export function simulatedWriters(all: readonly Publication[]): Writers {
   }
 
   /** Whatever could be wrong in a note, or in a post. */
-  const wrongWords = (kind: Order["to"]) => [
-    ...(kind === "note" ? NOTE_MISTAKES : [...POST_MISTAKES, NO_SOURCE]).map(
+  const wrongWords = (isNote: boolean) => [
+    ...(isNote ? NOTE_MISTAKES : [...POST_MISTAKES, NO_SOURCE]).map(
       ({ sentence, needsValidator = false }) => ({ canary: sentence, needsValidator }),
     ),
-    ...all.flatMap(({ order }) => (order?.to === kind ? [order] : [])),
+    ...all.flatMap(({ order }) => (isNote && order?.to === "note" ? [order] : [])),
   ];
 
   const providers: ProviderSet = {
@@ -390,8 +387,8 @@ export function simulatedWriters(all: readonly Publication[]): Writers {
       validate: async (request) => {
         const verdict = await mock.validation.validate(request);
         const text = `${request.title ?? ""}\n${request.body}`;
-        const wrong = wrongWords(request.kind === "story_note" ? "note" : "post").filter(
-          ({ canary }) => mentions(text, canary),
+        const wrong = wrongWords(request.kind === "story_note").filter(({ canary }) =>
+          mentions(text, canary),
         );
         for (const { canary, needsValidator } of wrong) {
           if (!needsValidator) missedByCode.add(canary);
@@ -413,5 +410,5 @@ export function simulatedWriters(all: readonly Publication[]): Writers {
     ...NOTE_MISTAKES.map(({ sentence }) => ({ isInNote: true, sentence })),
     ...[...POST_MISTAKES, NO_SOURCE].map(({ sentence }) => ({ isInNote: false, sentence })),
   ];
-  return { providers, wrongDrafts, mistakes, missedByCode, unknownHeadlines };
+  return { providers, wrongDrafts, mistakes, missedByCode, unknownHeadlines, ordersSeen };
 }

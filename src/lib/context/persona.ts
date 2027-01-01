@@ -1,4 +1,5 @@
-import type { PersonaBrief } from "@/lib/providers/types";
+import type { ContentScript, PersonaBrief, Speaker } from "@/lib/providers/types";
+import { expectedDialect, type Dialect } from "@/lib/serbian/dialect";
 import { splitSentences } from "@/lib/serbian/sentences";
 
 /**
@@ -22,6 +23,30 @@ export function briefPersona(
     ...(takesSides && persona.politics ? { politics: persona.politics } : {}),
   };
 }
+
+/** How an author writes, whatever it answers. */
+export interface Voice {
+  script: ContentScript;
+  /** Null when nothing says which. */
+  dialect: Dialect | null;
+}
+
+export const voiceOf = ({
+  scriptPreference,
+  vocabularyNotes,
+}: Pick<PersonaBrief, "scriptPreference" | "vocabularyNotes">): Voice => ({
+  script: scriptPreference,
+  dialect: expectedDialect(vocabularyNotes),
+});
+
+/** An author as the others in a thread know it, with its side only while the personas have one. */
+export const speakerOf = (
+  { displayName, politics }: { displayName: string; politics: string },
+  { takesSides }: { takesSides: boolean },
+): Speaker => ({
+  author: displayName,
+  ...(takesSides && politics ? { side: readConvictions(politics).label } : {}),
+});
 
 /** Convictions begin with who the persona is and what it stands for: "Suverenista: Kosovo je...". */
 export function readConvictions(politics: string): { label: string; thesis: string } {
