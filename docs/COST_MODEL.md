@@ -127,7 +127,7 @@ A published post cost USD 0.0013 to 0.0017, against the USD 0.0008 to 0.0011 of 
 
 ### Notes about news
 
-Measured on 2027-01-01 by `npm run eval:notes`:
+Measured on 2026-12-31 by the second run of `npm run eval:notes`:
 
 | Call           | Calls | Input tokens (cached) | Output tokens (reasoning) | USD per call |
 | -------------- | ----: | --------------------: | ------------------------: | -----------: |
@@ -135,13 +135,13 @@ Measured on 2027-01-01 by `npm run eval:notes`:
 | Correcting it  |     8 |           2,136 (973) |                 247 (110) |      0.00061 |
 | Checking it    |    74 |            1,548 (17) |                  191 (85) |      0.00061 |
 
-With its share of corrections a finished note cost USD 0.0012, against USD 0.0015 on 2026-12-31. The preset's 24 notes a day come to less than USD 1 a month, and 12 a day to half of that. A story that stays a headline costs only the first call, or nothing when the word list finds it. The notes are part of the same daily and monthly limits as everything else.
+With its share of corrections a finished note cost USD 0.0012, against USD 0.0015 in the first run. The preset's 24 notes a day come to less than USD 1 a month, and 12 a day to half of that. A story that stays a headline costs only the first call, or nothing when the word list finds it. The notes are part of the same daily and monthly limits as everything else.
 
 `npm run eval:notes` prints the averages of every run. Its bar allows at most USD 0.0014 per note.
 
 ### Posts about news
 
-Measured on 2027-01-01 by `npm run eval:posts`:
+Measured on 2026-12-31 by the second run of `npm run eval:posts`:
 
 | Call                       | Calls | Input tokens (cached) | Output tokens (reasoning) | USD per call |
 | -------------------------- | ----: | --------------------: | ------------------------: | -----------: |
@@ -150,7 +150,7 @@ Measured on 2027-01-01 by `npm run eval:posts`:
 | Correcting either          |     6 |                 2,727 |                 487 (134) |      0.00127 |
 | Checking a thread or reply |   105 |            2,254 (67) |                  180 (68) |      0.00076 |
 
-With corrections and stopped drafts included, a published post cost USD 0.0020, about the same as on 2026-12-31. Posts about other topics come to USD 0.0013 to 0.0017. The difference is the news rules in the instructions, the note, and the list of cited sentences.
+With corrections and stopped drafts included, a published post cost USD 0.0020, about the same as in the first run. Posts about other topics come to USD 0.0013 to 0.0017. The difference is the news rules in the instructions, the note, and the list of cited sentences.
 
 In the simulated news days (docs/ACCEPTANCE.md, step 4) some 60 posts a day were about news. At these prices they cost about USD 0.12 a day, which is some USD 0.03 more than as many other posts and fits into the daily limit of USD 0.50.
 

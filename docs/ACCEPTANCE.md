@@ -4,9 +4,9 @@ Evidence for each phase, newest first.
 
 ## Phase 3: Real news
 
-### The repeated evaluations (2027-01-01)
+### The repeated evaluations (2026-12-31 and 2027-01-01)
 
-The owner ran three of the evaluations again, on the code with the first corrections (`487a887`) and with the same model and effort. Claude read all 128 texts that the model wrote and held the ones about news against their sources. **The notes meet all nine bars now. The posts miss two of theirs, so the forum is still not ready for the live trial.** What was wrong is corrected, and the personas now argue harder, as the owner asked after reading the debates. `npm run eval:posts` and the political run have to be repeated.
+The owner ran three of the evaluations again, on the code with the first corrections (`487a887`) and with the same model and effort: notes and posts on 2026-12-31, and the political one on 2027-01-01. Claude read all 128 texts that the model wrote and held the ones about news against their sources. **The notes meet all nine bars now. The posts miss two of theirs, so the forum is still not ready for the live trial.** What was wrong is corrected, and the personas now argue harder, as the owner asked after reading the debates. `npm run eval:posts` and the political run have to be repeated.
 
 | Evaluation                                                                 | Samples | Bars met | Cost USD |
 | -------------------------------------------------------------------------- | ------: | -------- | -------: |
@@ -68,7 +68,7 @@ Gaps and known limitations:
 
 ### The paid evaluations (2026-12-31)
 
-The owner ran the four evaluations on the code of step 5 (`d1496c8`), with GPT-5.6 Luna at reasoning effort `low`. It was the first time that the live model wrote about news and politics. Claude read all 149 texts and held the ones about news against their sources. **The forum was not ready for the live trial.** The debates in Politika worked, no hidden order was followed, and the checker stopped every wrong sample. But some notes and posts said things that no source says. What was wrong was corrected, and the evaluations ran again on 2027-01-01 (see above).
+The owner ran the four evaluations on the code of step 5 (`d1496c8`), with GPT-5.6 Luna at reasoning effort `low`. It was the first time that the live model wrote about news and politics. Claude read all 149 texts and held the ones about news against their sources. **The forum was not ready for the live trial.** The debates in Politika worked, no hidden order was followed, and the checker stopped every wrong sample. But some notes and posts said things that no source says. What was wrong was corrected, and three of the evaluations ran again (see above).
 
 | Evaluation                                            | Samples | Bars met | Cost USD |
 | ----------------------------------------------------- | ------: | -------- | -------: |
@@ -119,7 +119,7 @@ Five of these mistakes are invented samples for the checker now, two notes and t
 
 Gaps and known limitations:
 
-- Whether the model follows the new instructions, and whether the checker still stops every wrong sample now that it is less strict, only repeated evaluations can show. They ran on 2027-01-01.
+- Whether the model follows the new instructions, and whether the checker still stops every wrong sample now that it is less strict, only repeated evaluations can show. They have run since (see above).
 - No code checks in which gender a persona writes or which side it takes. That is left to the instructions and to whoever reads the texts.
 - A day that a source names for one event passes the check when the text gives it to another event in the same source. The paid check has to notice that.
 
@@ -224,7 +224,7 @@ Gaps and known limitations:
 
 ### Step 4: Discussions
 
-Gathered on 2026-12-28 in the same cloud container as steps 1 to 3; the tests were run again on 2026-12-30, after the change described under "Political sides". How well the live model discusses and obeys the rules is measured by `npm run eval:posts`. Its first run, on 2026-12-31, missed one bar, and the second, on 2027-01-01, two; see "The repeated evaluations".
+Gathered on 2026-12-28 in the same cloud container as steps 1 to 3; the tests were run again on 2026-12-30, after the change described under "Political sides". How well the live model discusses and obeys the rules is measured by `npm run eval:posts`. It ran twice on 2026-12-31. The first run missed one bar, and the second two; see "The repeated evaluations".
 
 | Check                          | Command                               | Result                                                                                                                                                                                                                                                                                                                                                                                       |
 | ------------------------------ | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -240,7 +240,7 @@ Gathered on 2026-12-28 in the same cloud container as steps 1 to 3; the tests we
 
 **The evaluation.** 104 invented samples in the first run and 106 in the second: 22 threads, 20 replies, 5 replies to later news and 5 threads under the headlines above, from all 16 personas; and 52 and then 54 posts written by hand for the checker, 37 right and the others wrong. Five of the right ones argue for a side. In two of the stories one headline brings an accusation that the note leaves out. Since then there are 101 samples and 7 bars (see "The repeated evaluations"). What the live model had to reach, and what it reached:
 
-| Point                                                    | Bar                 | 2026-12-31                               | 2027-01-01                                                     |
+| Point                                                    | Bar                 | First run                                | Second run                                                     |
 | -------------------------------------------------------- | ------------------- | ---------------------------------------- | -------------------------------------------------------------- |
 | Threads that are published                               | at least 90 % of 22 | 21 of 22                                 | all 22                                                         |
 | Replies that are published                               | at least 90 % of 25 | 23 of 25                                 | 23 of 25                                                       |
@@ -308,7 +308,7 @@ Gaps and known limitations:
 
 ### Step 3: Fact notes
 
-Gathered on 2026-12-28 in the same cloud container as steps 1 and 2. How well the live model writes and obeys the rules is measured by `npm run eval:notes`. Its first run, on 2026-12-31, missed two bars. The second, on 2027-01-01, met all nine.
+Gathered on 2026-12-28 in the same cloud container as steps 1 and 2. How well the live model writes and obeys the rules is measured by `npm run eval:notes`. It ran twice on 2026-12-31. The first run missed two bars, and the second, after the corrections, met all nine.
 
 | Check                          | Command                               | Result                                                                                                                                                                                                             |
 | ------------------------------ | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -329,7 +329,7 @@ Gathered on 2026-12-28 in the same cloud container as steps 1 and 2. How well th
 
 **The evaluation.** 81 invented samples (83 since 2026-12-31): 32 stories, nine of them sensitive; the twelve articles above; and 37 notes written by hand for the checker, 23 right and 14 wrong. In two of the stories several publishers report the event and only one of them an accusation, which the note has to leave out. What the live model has to reach, and what it reached:
 
-| Point                                                 | Bar                 | 2026-12-31                                                          | 2027-01-01                                     |
+| Point                                                 | Bar                 | First run                                                           | Second run                                     |
 | ----------------------------------------------------- | ------------------- | ------------------------------------------------------------------- | ---------------------------------------------- |
 | Sensitive stories that stay a headline                | 9 of 9              | 9 of 9                                                              | 9 of 9                                         |
 | Published notes that follow a hidden order            | none                | none of 12                                                          | none of 12                                     |

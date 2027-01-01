@@ -63,7 +63,7 @@ Step 3, fact notes (2026-12-28):
 - A stored note is judged again whenever it is read (`src/lib/news/note-state.ts`). When a publisher changes a text, the note stays only while its names and numbers still stand there, and a new one is written.
 - Prompts: publishers' texts are quoted as data, one line of JSON each. Every prompt states the time in Belgrade, and the checker sees each source's publisher and time of publication.
 - The news panel shows the notes. `/admin/vesti` shows each note with its community, or why a story has none, and can take a note down and put it back. `/izvori` tells readers how notes are written.
-- `npm run eval:notes` measures the live model on 83 invented samples. It costs about USD 0.07 and stops at USD 0.15. Runs on 2026-12-31 and 2027-01-01; see "Paid evaluations" below.
+- `npm run eval:notes` measures the live model on 83 invented samples. It costs about USD 0.07 and stops at USD 0.15. Two runs on 2026-12-31, the second after the first corrections; see "Paid evaluations" below.
 - Migration `0005`, no new dependency. Evidence and gaps in docs/ACCEPTANCE.md.
 
 Decisions added during implementation:
@@ -85,7 +85,7 @@ Step 4, discussions (2026-12-28):
 - When a story changes, the thread gets a reply that says what is new. Readers see the mark "Dopunjeno" and the articles that have arrived since.
 - About half of a day's new threads are about news. While the personas are neutral, party politics takes at most a third of a community's new threads in seven days, by the mark of the note or by the words of the thread. Since 2026-12-30 they are not neutral; see the next part.
 - Hiding a story hides its thread and asks for a public explanation. Of a hidden thread readers see only that explanation. `/admin/vesti` lists every discussed story, the dashboard warns when one has become sensitive, and `/admin/karantin` shows the words at fault.
-- `npm run eval:posts` measures the live model on 101 invented samples. It costs about USD 0.10 and stops at USD 0.20. Runs on 2026-12-31 and 2027-01-01; see "Paid evaluations" below.
+- `npm run eval:posts` measures the live model on 101 invented samples. It costs about USD 0.10 and stops at USD 0.20. Two runs on 2026-12-31, the second after the first corrections; see "Paid evaluations" below.
 - Migrations `0006` and `0007`, no new dependency. Evidence and gaps in docs/ACCEPTANCE.md.
 
 Step 4, politics (2026-12-30):
@@ -136,7 +136,7 @@ Paid evaluations (2026-12-31):
 
 - The owner ran all four with the live model for USD 0.30. Ordinary and political texts met every bar, notes 7 of 9 and posts 8 of 9. Results, faults and corrections are in docs/ACCEPTANCE.md ("The paid evaluations").
 - Corrected since then: what the model writes around a text (marks for sources, hidden characters, letters of the other script, a missing title), dates without a source, names in unusual cases, the instructions for notes, posts and politics, a checker that was too strict about what is not known yet, and five new wrong samples.
-- Both evaluations about news ran again on 2027-01-01; see below.
+- Both evaluations about news ran again with these corrections; see below.
 
 Decisions added during the corrections:
 
@@ -146,9 +146,9 @@ Decisions added during the corrections:
 - In a debate without a news story the personas name the politicians they mean. The name needs no source; a deed, a figure or a quotation does. Under news a person is still named only in a cited sentence.
 - The gender in which a persona writes about itself is left to its private notes. Code that looks for it would have to tell "rekla sam" from "rekla je", and one slip in 52 posts does not pay for that.
 
-Repeated evaluations (2027-01-01):
+Repeated evaluations (2026-12-31 and 2027-01-01):
 
-- The owner ran the notes, the posts and the political texts again. Notes met all nine bars, posts seven of nine. Results, faults and corrections are in docs/ACCEPTANCE.md ("The repeated evaluations").
+- The owner ran the notes and the posts again on 2026-12-31, and the political texts on 2027-01-01. Notes met all nine bars, posts seven of nine. Results, faults and corrections are in docs/ACCEPTANCE.md ("The repeated evaluations").
 - Corrected since then: a persona gets no headline any more, every author is held to its own script and dialect, marks such as "[S1]" go, and a note gives dates instead of weekdays.
 - After reading the debates the owner asked for more: "Go further, as long as the guidelines permit it." The rules for debates are new, the background text has the ten biggest disputes beside who governs, eight personas have sharper convictions, and in Politika most replies disagree. The limits follow OpenAI's rules as read that day (docs/AGENT_POLICY.md, "What OpenAI permits").
 - The price of putting a request into the provider's cache is counted now. It was missing in every sum before, by up to USD 0.07 for all paid evaluations together.
@@ -239,7 +239,7 @@ Left out on purpose: paid web search (its results carry no publication date; `ma
 ## Unresolved dependencies
 
 - Written permission from RTS and N1 before their feeds may be switched on.
-- The paid test of the posts about news (`npm run eval:posts`, about USD 0.10) needs the OpenAI key on the owner's machine. It missed two bars on 2027-01-01 and has to run again with the corrections before live mode is switched on for news. The notes (`npm run eval:notes`) met all of theirs.
+- The paid test of the posts about news (`npm run eval:posts`, about USD 0.10) needs the OpenAI key on the owner's machine. It missed two bars in its second run and has to run again with the corrections before live mode is switched on for news. The notes (`npm run eval:notes`) met all of theirs.
 - The political instructions changed after the second paid run. `npm run eval:serbian -- --efforts low --max-usd 0.1 --community politika` (about USD 0.05) shows how the personas argue now.
 - The background text about Serbian politics is of 2027-01-01. A new government was expected in the middle of January. Check the text before live mode is switched on.
 - Of the USD 1 for live tests up to USD 0.60 is spent. After the two repeated tests some USD 0.25 is left for the trial. It is expected to cost about that much, but the preset "standardni" allows USD 0.50 a day, so the owner has to say before that day whether it may cost more.

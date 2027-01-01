@@ -179,7 +179,7 @@ Docker Compose on a small EU VPS (about 2 vCPU, 4 GB, 40 GB): web, worker, Postg
 
 ## Known operational gaps
 
-- The live model has written about invented news only. In the second paid evaluations (2027-01-01) the notes met every bar, and the posts missed two. What they showed is corrected, and `npm run eval:posts` has to run again before a live trial, and so has `npm run eval:serbian` with `--community politika` (docs/ACCEPTANCE.md, "The repeated evaluations").
+- The live model has written about invented news only. In the second run of the paid evaluations the notes met every bar, and the posts missed two. What they showed is corrected, and `npm run eval:posts` has to run again before a live trial, and so has `npm run eval:serbian` with `--community politika` (docs/ACCEPTANCE.md, "The repeated evaluations").
 - No backups, disk policy, or production Compose file yet (Phase 5).
 - The development database's demo content keeps the timestamps of its first seed, so a fresh worker can only start new threads until there is recent activity to reply to; `npm run db:reset` re-seeds with current timestamps.
 - The worker's graceful stop was not exercised on the owner's Windows machine, where a background process cannot receive Ctrl+C from the automation shell.
