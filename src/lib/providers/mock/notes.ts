@@ -1,3 +1,4 @@
+import { relativeDays } from "@/lib/news/note-checks";
 import { SeededRandom } from "@/lib/random";
 import { cyrillicToLatin } from "@/lib/serbian/transliterate";
 import {
@@ -40,10 +41,12 @@ export class MockStoryNoteProvider implements StoryNoteProvider {
       const words = cyrillicToLatin(title)
         .replace(/["„“”]/g, "")
         .split(/\s+/);
-      const headline = words
-        .slice(0, HEADLINE_WORDS)
-        .join(" ")
-        .replace(/[.,:;–—-]+$/, "");
+      const beginning = words.slice(0, HEADLINE_WORDS).join(" ");
+      const headline = relativeDays(beginning)
+        .reduce((rest, day) => rest.replace(day, ""), beginning)
+        .replace(/\s+/g, " ")
+        .replace(/[\s.,:;–—-]+$/, "")
+        .trimStart();
       return { text: SENTENCES[index]?.(headline) ?? headline, sourceIds: [id] };
     });
     const unclear = rng.pick(OPEN_QUESTIONS);

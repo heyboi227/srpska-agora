@@ -5,9 +5,10 @@ import { isPartyPolitical } from "./party-politics";
 import { readVocabulary, unknownNames, unknownNumbers } from "./text-checks";
 
 /**
- * What the personas get to know about a news story: its headlines and the
- * forum's own checked note. The publishers' texts go no further than to the
- * writer of that note.
+ * What the personas get to know about a news story: the forum's own checked note,
+ * and which publishers report what it says. The publishers' own words, headlines
+ * included, go no further than to the writer of that note: one of them may accuse
+ * somebody, or tell its readers what to write.
  */
 export interface StoryBrief {
   storyId: string;
@@ -31,13 +32,12 @@ export function storyBrief(story: StoryRecord): StoryBrief | null {
   const { points, unclear, communityId, createdAt } = state.note;
   const facts = story.articles.flatMap((article): FactItem[] => {
     const sentences = points.filter(({ articleIds }) => articleIds.includes(article.id));
-    // A headline that the note makes no use of can belong to another event.
+    // An article that the note makes no use of can belong to another event.
     if (sentences.length === 0) return [];
     return [
       {
         id: article.id,
         publisher: article.publisher,
-        title: article.title,
         summary: sentences.map(({ text }) => text).join(" "),
         publishedAt: publicationTime(article),
       },

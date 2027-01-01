@@ -22,15 +22,21 @@ export function unifyMixedWords(input: string): string {
   });
 }
 
+const QUOTATION = [
+  String.raw`[„“"][^„“”"\n]+[“”"]`,
+  String.raw`[‚‘'][^‚‘’'\n]+[‘’']`,
+  String.raw`[«»][^«»\n]+[«»]`,
+].join("|");
+
+/** A text without what stands in quotation marks, which can be somebody else's words. */
+export const withoutQuotations = (text: string): string =>
+  text.replace(new RegExp(QUOTATION, "gu"), " ");
+
 /** What may be in either script: quotations, addresses, and units after a number. */
 const EITHER_SCRIPT = new RegExp(
-  [
-    String.raw`[„“"][^„“”"\n]+[“”"]`,
-    String.raw`[‚‘'][^‚‘’'\n]+[‘’']`,
-    String.raw`[«»][^«»\n]+[«»]`,
-    String.raw`\S*(?:[@/#]|\.\p{L})\S*`,
-    String.raw`\d\s?\p{L}{1,3}(?![\p{L}])`,
-  ].join("|"),
+  [QUOTATION, String.raw`\S*(?:[@/#]|\.\p{L})\S*`, String.raw`\d\s?\p{L}{1,3}(?![\p{L}])`].join(
+    "|",
+  ),
   "gu",
 );
 

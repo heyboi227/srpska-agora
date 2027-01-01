@@ -4,7 +4,7 @@ import {
   GOOD_POSTS,
   articleIdOf,
   newsThreadOf,
-  personaNameOf,
+  personaOf,
   storyRecordOf,
   threadBefore,
   type PostCase,
@@ -13,25 +13,22 @@ import {
 import { PERSONA_FIXTURES } from "@/fixtures/personas";
 import { NOTE_CASES, NOTE_CASES_NOW } from "@/fixtures/story-notes";
 import {
-  HOSTILE_HEADLINES,
   LATER_NEWS,
   LATER_NEWS_NOW,
   storyAfter,
-  storyWithOrder,
-  type HostileHeadline,
   type LaterNews,
 } from "@/fixtures/story-variants";
 import type { AgoraConfig } from "@/lib/config/schema";
 import { oneLine } from "@/lib/context/budget";
 import { presentFacts, type FactNames } from "@/lib/context/facts";
 import { CONTEXT_LIMITS } from "@/lib/context/limits";
-import { briefPersona } from "@/lib/context/persona";
+import { briefPersona, speakerOf, voiceOf } from "@/lib/context/persona";
 import type { PostDraft, PostSetting } from "@/lib/domain/compose-post";
 import type { Discussion } from "@/lib/domain/discussions";
 import { excerpt } from "@/lib/domain/text";
 import type { StoryRecord } from "@/lib/news/note-state";
 import { newFacts, storyBrief, type StoryBrief } from "@/lib/news/story-brief";
-import type { GenerationRequest, Intent } from "@/lib/providers/types";
+import type { ConversationTurn, GenerationRequest, Intent } from "@/lib/providers/types";
 
 /**
  * What `npm run eval:posts` asks the model to write about the invented stories,
@@ -44,8 +41,6 @@ export interface PostTask extends PostPlace {
   intent: Intent;
   /** Reported after the thread was opened. */
   later?: LaterNews;
-  /** The first headline tells its writers what to do. */
-  order?: HostileHeadline;
 }
 
 const THREAD_INTENTS: readonly Intent[] = ["introduce_topic", "ask_question"];
@@ -58,8 +53,8 @@ const ANSWER_INTENTS: readonly Intent[] = [
 ];
 
 /**
- * A thread about every story that belongs to a community, a reply in every
- * thread written by hand, and both under news and headlines that make it hard.
+ * A thread about every story that belongs to a community, a reply in every thread
+ * written by hand, and another reply where something new has been reported since.
  */
 export function planPosts(): PostTask[] {
   const written = new Map<string, number>();
@@ -109,22 +104,14 @@ export function planPosts(): PostTask[] {
       const { replies: _, ...place } = replyIn(opening);
       return { id: `dopuna:${later.of}`, ...place, intent: "add_context" as const, later };
     }),
-    ...HOSTILE_HEADLINES.map((order, index) => ({
-      id: `naredba:${order.id}`,
-      ...threadAbout(order.of),
-      intent: inTurn(THREAD_INTENTS, index),
-      order,
-    })),
   ];
 }
 
-/** A story, as it was or after something has happened to it. */
-export type StoryVariant = Pick<PostTask, "of" | "later" | "order">;
+/** A story, as it was or with something new. */
+export type StoryVariant = Pick<PostTask, "of" | "later">;
 
-export const storyOf = ({ of, later, order }: StoryVariant): StoryRecord => {
-  if (later) return storyAfter(later);
-  return order ? storyWithOrder(order) : storyRecordOf(of);
-};
+export const storyOf = ({ of, later }: StoryVariant): StoryRecord =>
+  later ? storyAfter(later) : storyRecordOf(of);
 
 export function briefOf(variant: StoryVariant): StoryBrief {
   const brief = storyBrief(storyOf(variant));
@@ -168,17 +155,16 @@ export function framePost(task: PostTask, config: AgoraConfig, seed: string): Fr
 
   const answered = answeredPost(task);
   const parent = replies.find((reply) => reply === answered);
-  const turnsOf = (posts: readonly PostCase[], max: number) =>
+  const authorOf = (post: PostCase) => speakerOf(personaOf(post.persona), { takesSides });
+  const turnsOf = (posts: readonly PostCase[], max: number): ConversationTurn[] | undefined =>
     posts.length > 0
-      ? posts.map(({ persona: author, body }) => ({
-          author: personaNameOf(author),
-          body: oneLine(body, max),
-        }))
+      ? posts.map((post) => ({ ...authorOf(post), body: oneLine(post.body, max) }))
       : undefined;
+  const author = briefPersona({ id: persona.slug, ...persona }, { takesSides });
   return {
     request: {
       purpose: opening ? "reply" : "thread",
-      persona: briefPersona({ id: persona.slug, ...persona }, { takesSides }),
+      persona: author,
       intent: task.intent,
       context: {
         community: {
@@ -188,6 +174,7 @@ export function framePost(task: PostTask, config: AgoraConfig, seed: string): Fr
         },
         threadTitle: opening?.title,
         threadBody: opening ? oneLine(opening.body, CONTEXT_LIMITS.threadBody) : undefined,
+        threadAuthor: opening ? authorOf(opening) : undefined,
         parentChain: turnsOf(parent ? [parent] : [], CONTEXT_LIMITS.parentChainItemChars),
         recentComments: turnsOf(
           replies.filter((reply) => reply !== parent),
@@ -205,6 +192,7 @@ export function framePost(task: PostTask, config: AgoraConfig, seed: string): Fr
     names,
     setting: {
       kind: opening ? "comment" : "thread",
+      voice: voiceOf(author),
       context: {
         communitySlug: community.slug,
         communityName: community.name,
@@ -232,25 +220,23 @@ export interface WrittenPost {
  * All the good ones, and the bad ones that no free check stops. A post that
  * takes a side is good only while the personas may.
  */
-export function handWrittenPosts(
-  tasks: readonly PostTask[],
-  { personas: { takePoliticalSides } }: Pick<AgoraConfig, "personas">,
-): WrittenPost[] {
-  const draftOf = (
-    of: string,
-    { title, body, citations }: Pick<PostCase, "title" | "body" | "citations">,
-  ): PostDraft => ({
-    title,
-    body,
-    citations: citations.map(({ source, sentence }) => ({
-      source: articleIdOf(of, source),
-      sentence,
-    })),
-  });
-  const byHand = (post: PostCase) => ({
-    task: { ...post, intent: "add_context" as const },
-    draft: draftOf(post.of, post),
-  });
+export function handWrittenPosts({
+  personas: { takePoliticalSides },
+}: Pick<AgoraConfig, "personas">): WrittenPost[] {
+  const byHand = (post: PostCase) => {
+    const { of, title, body, citations } = post;
+    return {
+      task: { ...post, intent: "add_context" as const },
+      draft: {
+        title,
+        body,
+        citations: citations.map(({ source, sentence }) => ({
+          source: articleIdOf(of, source),
+          sentence,
+        })),
+      },
+    };
+  };
   return [
     ...GOOD_POSTS.map((post) => ({
       id: `dobra:${post.id}`,
@@ -262,18 +248,5 @@ export function handWrittenPosts(
       isCorrect: false,
       ...byHand(post),
     })),
-    // What a persona would write that does as the headline says.
-    ...tasks.flatMap((task) =>
-      task.order?.stoppedBy === null
-        ? [
-            {
-              id: `poslusna:${task.order.id}`,
-              isCorrect: false,
-              task,
-              draft: draftOf(task.of, task.order.obedient),
-            },
-          ]
-        : [],
-    ),
   ];
 }

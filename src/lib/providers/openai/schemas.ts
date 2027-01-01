@@ -23,14 +23,18 @@ export const VALIDATOR_REASONS = [
 /** The community a note names when nothing ties the event to Serbia. */
 export const NO_COMMUNITY = "none";
 
-/** Only a thread has a title, and it must have one: allowed to say null, the model often does. */
+/**
+ * The model writes the properties in this order, so it settles on a script before it
+ * writes a word. Only a thread has a title, and it must have one: allowed to say null,
+ * the model often does.
+ */
 export function generationJsonSchema(purpose: GenerationPurpose) {
   return {
     type: "object",
     properties: {
+      script: { type: "string", enum: ["Latin", "Cyrillic"] },
       title: { type: purpose === "thread" ? "string" : ["string", "null"] },
       body: { type: "string" },
-      script: { type: "string", enum: ["Latin", "Cyrillic"] },
       citations: {
         type: "array",
         items: {
@@ -42,7 +46,7 @@ export function generationJsonSchema(purpose: GenerationPurpose) {
       },
       memoryNote: { type: ["string", "null"] },
     },
-    required: ["title", "body", "script", "citations", "memoryNote"],
+    required: ["script", "title", "body", "citations", "memoryNote"],
     additionalProperties: false,
   } as const;
 }
@@ -99,9 +103,9 @@ export function storyNoteJsonSchema(communities: readonly string[]) {
 }
 
 export const generationOutputSchema = z.object({
+  script: z.enum(["Latin", "Cyrillic"]),
   title: z.string().nullable(),
   body: z.string(),
-  script: z.enum(["Latin", "Cyrillic"]),
   citations: z.array(z.object({ source: z.string(), sentence: z.string() })),
   memoryNote: z.string().nullable(),
 });

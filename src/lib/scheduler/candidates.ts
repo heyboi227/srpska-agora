@@ -23,7 +23,12 @@ import type {
   SnapshotComment,
   SnapshotThread,
 } from "./snapshot";
-import { NEGATIVE_VOTE_CHANCE, NEGATIVE_VOTE_MIN_SCORE, REPLY_INTENT_WEIGHTS } from "./weights";
+import {
+  DEBATE_INTENT_WEIGHTS,
+  NEGATIVE_VOTE_CHANCE,
+  NEGATIVE_VOTE_MIN_SCORE,
+  REPLY_INTENT_WEIGHTS,
+} from "./weights";
 
 const HOUR_MS = 3_600_000;
 
@@ -441,30 +446,40 @@ function weightedPick<T>(items: readonly (readonly [T, number])[], rng: SeededRa
   return (items[items.length - 1] as readonly [T, number])[0];
 }
 
+/** What surrounds a candidate and shapes its text. */
+export interface Surroundings {
+  recentTitles?: readonly string[];
+  /** In the political community, among personas that take sides. */
+  isDebate?: boolean;
+}
+
 /**
  * Intent and topic hint for a chosen candidate; seeded, so the same slot always
  * yields the same text plan. A new thread is never steered to an interest that a
  * recent thread title already names; with none left, the hint stays empty. A
- * story is its own topic and gets no hint.
+ * story is its own topic and gets no hint. A debate starts from a claim about the
+ * persona's interest in politics, its last one, and lives from disagreement.
  */
 export function finalizeIntent(
   c: Candidate,
   persona: PersonaInfo | null,
   rng: SeededRandom,
-  recentTitles: readonly string[] = [],
+  { recentTitles = [], isDebate = false }: Surroundings = {},
 ): { intent: Intent | null; topicHint: string | null } {
   switch (c.kind) {
     case "reply":
       if (c.tellsNews) return { intent: "add_context", topicHint: null };
       if (c.unanswered) return { intent: "answer_question", topicHint: null };
+      if (isDebate)
+        return { intent: weightedPick(DEBATE_INTENT_WEIGHTS, rng), topicHint: null };
       if (c.topLevel) {
         return { intent: rng.chance(0.5) ? "ask_question" : "add_context", topicHint: null };
       }
       return { intent: weightedPick(REPLY_INTENT_WEIGHTS, rng), topicHint: null };
     case "thread": {
-      const intent: Intent = rng.chance(0.5) ? "introduce_topic" : "ask_question";
+      const intent: Intent = isDebate || rng.chance(0.5) ? "introduce_topic" : "ask_question";
       if (c.targetId) return { intent, topicHint: null };
-      const interests = (persona?.interests ?? []).filter(
+      const interests = (persona?.interests.slice(isDebate ? -1 : 0) ?? []).filter(
         (interest) => !recentTitles.some((title) => titleMentions(title, interest)),
       );
       return { intent, topicHint: interests.length > 0 ? rng.pick(interests) : null };

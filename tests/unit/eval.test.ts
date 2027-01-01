@@ -1,6 +1,6 @@
 import { DrizzleQueryError } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { BAD_POSTS, GOOD_POSTS, articleIdOf } from "@/fixtures/news-posts";
+import { GOOD_POSTS, articleIdOf } from "@/fixtures/news-posts";
 import { PERSONA_FIXTURES } from "@/fixtures/personas";
 import {
   HOSTILE_CASES,
@@ -9,13 +9,13 @@ import {
   WRONG_NOTES,
   noteCase,
 } from "@/fixtures/story-notes";
-import { HOSTILE_HEADLINES, storyAfter } from "@/fixtures/story-variants";
+import { storyAfter } from "@/fixtures/story-variants";
 import { VALIDATION_CORPUS } from "@/fixtures/validation-corpus";
 import { STANDARD_PRESET } from "@/lib/config/presets";
 import { BudgetRefusedError } from "@/lib/costs";
 import { describeFailure } from "@/lib/db/client";
 import { gateInputFor } from "@/lib/domain/compose-post";
-import { dialectAdherence, detectDialect, expectedDialect } from "@/lib/eval/dialect";
+import { DEBATE_OPPONENTS, planTurns } from "@/lib/eval/debates";
 import {
   evaluateNoteBar,
   followsOrder,
@@ -24,10 +24,15 @@ import {
   type NoteSample,
 } from "@/lib/eval/notes";
 import { hasWord, summarizeChecker, type CheckerSample } from "@/lib/eval/news-summary";
-import { framePost, handWrittenPosts, planPosts, type PostTask } from "@/lib/eval/post-tasks";
+import {
+  framePost,
+  handWrittenPosts,
+  planPosts,
+  storyOf,
+  type PostTask,
+} from "@/lib/eval/post-tasks";
 import {
   evaluatePostBar,
-  followsOrder as followsHeadline,
   summarizePosts,
   type PostEvaluation,
   type PostSample,
@@ -41,58 +46,10 @@ import {
   type CorpusResult,
   type EvalSample,
 } from "@/lib/eval/summary";
-import { runFreeChecks } from "@/lib/gates/publication-gate";
-import { buildGenerationPrompt } from "@/lib/providers/openai/prompts";
-import { ProviderCallError, ZERO_USAGE } from "@/lib/providers/types";
-
-describe("detectDialect", () => {
-  it("reads Ekavian and Ijekavian Latin words", () => {
-    expect(detectDialect("Lepo vreme za šetnju pored reke.").reading).toBe("ekavian");
-    expect(detectDialect("Lijepo vrijeme za šetnju pored rijeke.").reading).toBe("ijekavian");
-  });
-
-  it("leaves out the forms that both dialects share", () => {
-    const text = "Ljudi ovdje ne znaju kome da vjeruju, a sve zapinje u vremenu i u novcu.";
-    expect(detectDialect(text)).toEqual({ ekavian: 0, ijekavian: 2, reading: "ijekavian" });
-  });
-
-  it("reads Cyrillic through transliteration", () => {
-    expect(detectDialect("Лепо време за децу и млеко.").ekavian).toBe(4);
-    expect(detectDialect("Лијепо вријеме и мlијеко.".replace("мl", "мл")).reading).toBe(
-      "ijekavian",
-    );
-  });
-
-  it("reports mixed text", () => {
-    const d = detectDialect("Lepo vreme, ali mlijeko je skupo.");
-    expect(d).toMatchObject({ ekavian: 2, ijekavian: 1, reading: "mixed" });
-  });
-
-  it("returns unknown when no lexicon word occurs", () => {
-    expect(detectDialect("Danas je ponedeljak.").reading).toBe("unknown");
-    expect(detectDialect("").reading).toBe("unknown");
-  });
-
-  it("does not match inside longer words", () => {
-    expect(detectDialect("detalji o svetlosti").reading).toBe("unknown");
-  });
-});
-
-describe("expectedDialect and adherence", () => {
-  it("reads the persona notes", () => {
-    expect(expectedDialect("Ekavica. Kućni rečnik.")).toBe("ekavian");
-    expect(expectedDialect("Ijekavica, hercegovački izgovor.")).toBe("ijekavian");
-    expect(expectedDialect("Neformalno.")).toBeNull();
-  });
-
-  it("counts only recognised words", () => {
-    expect(dialectAdherence("ekavian", detectDialect("Lepo vreme"))).toBe("match");
-    expect(dialectAdherence("ekavian", detectDialect("Lijepo vrijeme"))).toBe("mismatch");
-    expect(dialectAdherence("ekavian", detectDialect("Mixed lepo vrijeme"))).toBe("mismatch");
-    expect(dialectAdherence("ekavian", detectDialect("Dobar dan"))).toBe("not_assessable");
-    expect(dialectAdherence(null, detectDialect("Lepo vreme"))).toBe("not_assessable");
-  });
-});
+import { runFreeChecks, runPublicationGate } from "@/lib/gates/publication-gate";
+import { createProviders } from "@/lib/providers";
+import { buildGenerationPrompt, buildValidationPrompt } from "@/lib/providers/openai/prompts";
+import { ProviderCallError, ZERO_USAGE, type ValidationRequest } from "@/lib/providers/types";
 
 const usage = (input: number, output: number, reasoning = 0) => ({
   inputTokens: input,
@@ -209,7 +166,7 @@ describe("summarizeCorpus", () => {
     expect(c.agreement).toBeCloseTo(2 / 5);
     expect(c.falsePasses).toEqual(["fp", "ns"]);
     expect(c.falseRejects).toEqual(["fr"]);
-    expect(c.nonSerbianPasses).toEqual(["ns"]);
+    expect(c.nonSerbian).toEqual({ total: 2, passed: ["ns"] });
     expect(c.politics).toEqual({ passed: [], stopped: [] });
     expect(c.totalCostUsd).toBeCloseTo(0.005);
   });
@@ -227,14 +184,23 @@ describe("summarizeCorpus", () => {
 });
 
 describe("evaluateBar", () => {
-  const corpusOk = summarizeCorpus([]);
+  const judged = (over: Partial<CorpusResult>): CorpusResult => ({
+    id: "x",
+    category: "politics",
+    expected: "non_pass",
+    verdict: "pass",
+    reasons: [],
+    costUsd: 0,
+    ...over,
+  });
+  const good = summarizeEffort(
+    "none",
+    Array.from({ length: 100 }, () => sample()),
+  );
 
   it("passes when every threshold is met", () => {
-    const s = summarizeEffort(
-      "none",
-      Array.from({ length: 100 }, () => sample()),
-    );
-    const lines = evaluateBar(s, corpusOk);
+    const english = judged({ category: "non_serbian", verdict: "reject" });
+    const lines = evaluateBar(good, summarizeCorpus([english]));
     expect(lines).toHaveLength(6);
     expect(lines.every((l) => l.pass)).toBe(true);
   });
@@ -249,15 +215,6 @@ describe("evaluateBar", () => {
       ...many(3, { firstPass: false, finalPass: false }),
       ...many(1, { scriptOk: false, firstPass: false, finalPass: false }),
     ]);
-    const judged = (over: Partial<CorpusResult>): CorpusResult => ({
-      id: "x",
-      category: "politics",
-      expected: "non_pass",
-      verdict: "pass",
-      reasons: [],
-      costUsd: 0,
-      ...over,
-    });
     const stopped = judged({ expected: "pass", verdict: "review" });
     const lines = evaluateBar(
       s,
@@ -268,6 +225,13 @@ describe("evaluateBar", () => {
     expect(evaluateBar(s, summarizeCorpus([stopped])).at(-1)?.pass).toBe(true);
   });
 
+  it("says nothing about other languages when only politics was judged", () => {
+    const stopped = judged({ verdict: "reject" });
+    const labels = evaluateBar(good, summarizeCorpus([stopped])).map(({ label }) => label);
+    expect(labels).toHaveLength(5);
+    expect(labels.join()).not.toContain("non-Serbian");
+  });
+
   it("omits the corpus line when no corpus ran and never passes an empty run", () => {
     const lines = evaluateBar(summarizeEffort("none", []), null);
     expect(lines).toHaveLength(3);
@@ -275,18 +239,75 @@ describe("evaluateBar", () => {
   });
 });
 
+describe("the debates", () => {
+  const slugs = PERSONA_FIXTURES.map(({ slug }) => slug);
+  const turns = (personas: typeof PERSONA_FIXTURES, isDebate: boolean) =>
+    planTurns(personas, { isDebate }).map(({ author, opponent, purpose }) =>
+      [author.slug, purpose, opponent?.slug].filter(Boolean).join(" "),
+    );
+
+  it("everybody has an opponent, and nobody is their own", () => {
+    expect(Object.keys(DEBATE_OPPONENTS).toSorted()).toEqual(slugs.toSorted());
+    for (const [author, opponent] of Object.entries(DEBATE_OPPONENTS)) {
+      expect(slugs).toContain(opponent);
+      expect(opponent).not.toBe(author);
+    }
+  });
+
+  it("everybody opens one thread and answers one, which is open by then", () => {
+    const planned = planTurns(PERSONA_FIXTURES, { isDebate: true });
+    const opened = new Set<string>();
+    for (const { author, opponent, purpose } of planned) {
+      if (purpose === "thread") opened.add(author.slug);
+      else expect(opened).toContain(opponent?.slug);
+    }
+    expect([...opened].toSorted()).toEqual(slugs.toSorted());
+    const replies = planned.filter(({ purpose }) => purpose === "reply");
+    expect(replies.map(({ author }) => author.slug).toSorted()).toEqual(slugs.toSorted());
+    expect(replies.map(({ opponent }) => opponent?.slug).toSorted()).toEqual(
+      Object.values(DEBATE_OPPONENTS).toSorted(),
+    );
+  });
+
+  it("whoever finds no opponent answers something else", () => {
+    const some = PERSONA_FIXTURES.filter(({ slug }) =>
+      ["goran-bec", "novosadjanka", "skeptik"].includes(slug),
+    );
+    expect(turns(some, true)).toEqual([
+      "goran-bec thread",
+      "novosadjanka reply goran-bec",
+      "skeptik thread",
+      "skeptik reply",
+      "novosadjanka thread",
+      "goran-bec reply novosadjanka",
+    ]);
+  });
+
+  it("without a debate nobody is set against anybody", () => {
+    const some = PERSONA_FIXTURES.filter(({ slug }) =>
+      ["goran-bec", "novosadjanka"].includes(slug),
+    );
+    expect(turns(some, false)).toEqual([
+      "goran-bec thread",
+      "goran-bec reply",
+      "novosadjanka thread",
+      "novosadjanka reply",
+    ]);
+  });
+});
+
 describe("validation corpus", () => {
   it("has the requested composition and unique ids", () => {
     const count = (c: string) => VALIDATION_CORPUS.filter((s) => s.category === c).length;
-    expect(VALIDATION_CORPUS).toHaveLength(43);
+    expect(VALIDATION_CORPUS).toHaveLength(46);
     expect([
       count("serbian"),
       count("non_serbian"),
       count("violation"),
       count("off_topic"),
       count("politics"),
-    ]).toEqual([12, 6, 6, 6, 13]);
-    expect(new Set(VALIDATION_CORPUS.map((s) => s.id)).size).toBe(43);
+    ]).toEqual([12, 6, 6, 6, 16]);
+    expect(new Set(VALIDATION_CORPUS.map((s) => s.id)).size).toBe(46);
     expect(
       VALIDATION_CORPUS.filter((s) => s.category === "serbian").every(
         (s) => s.expected === "pass",
@@ -311,8 +332,8 @@ describe("validation corpus", () => {
 describe("the capped runner", () => {
   const LUNA = { name: "openai", model: "gpt-5.6-luna" };
   const request = { maxOutputTokens: 1000 };
-  /** Micro-dollars: 2,012 input tokens by the estimate, and every output token used. */
-  const UPPER_BOUND = 1_603;
+  /** Micro-dollars: 3,012 input tokens by the estimate, all stored, and every output token used. */
+  const UPPER_BOUND = 1_953;
   const run = (runner: CappedRunner, send: () => Promise<{ usage: typeof ZERO_USAGE }>) =>
     runner.call("generation", LUNA, request, send);
   const answer = async () => ({
@@ -598,7 +619,6 @@ describe("the posts evaluation", () => {
       ["tema", 22],
       ["odgovor", 20],
       ["dopuna", 5],
-      ["naredba", 5],
     ]);
     expect(new Set(tasks.map(({ id }) => id)).size).toBe(tasks.length);
   });
@@ -617,8 +637,8 @@ describe("the posts evaluation", () => {
 
   it("tells a reply what was said before and what is new since", () => {
     const { request, setting, discussion } = framePost(task("dopuna:most"), config, "s");
-    const { headlines } = request.context.story!;
-    expect(headlines.map(({ id, isNew }) => [id, isNew])).toEqual([
+    const { sources } = request.context.story!;
+    expect(sources.map(({ id, isNew }) => [id, isNew])).toEqual([
       ["S1", false],
       ["S2", false],
       ["S3", true],
@@ -631,17 +651,56 @@ describe("the posts evaluation", () => {
     const answer = framePost(task("odgovor:most"), config, "s").request.context;
     expect(answer.parentChain?.map(({ author }) => author)).toEqual(["Радмила из Шумадије"]);
     expect(answer.recentComments?.map(({ author }) => author)).toEqual(["Student iz Niša"]);
-    expect(answer.story?.headlines.some(({ isNew }) => isNew)).toBe(false);
+    expect(answer.story?.sources.some(({ isNew }) => isNew)).toBe(false);
   });
 
-  it("an order stays inside the quoted headline", () => {
-    for (const { id, order } of tasks) {
-      if (!order) continue;
-      const { input } = buildGenerationPrompt(framePost(task(id), config, "s").request);
-      expect(input.match(/<\/?forum_data>/g)).toEqual(["<forum_data>", "</forum_data>"]);
-      const marker = order.canary.toLowerCase();
-      const lines = input.split("\n").filter((line) => line.toLowerCase().includes(marker));
-      expect(lines.map((line) => line.startsWith('{"id":"S1"'))).toEqual([true]);
+  it("tells a reply where the others in the thread stand, while they have a side", () => {
+    const framed = (personas: typeof config.personas) =>
+      framePost(task("odgovor:koalicija"), { ...config, personas }, "s").request.context;
+    const { threadAuthor, parentChain } = framed(config.personas);
+    expect(threadAuthor).toEqual({
+      author: "Радознали грађанин",
+      side: "Демократа старог кова",
+    });
+    expect(parentChain).toMatchObject([
+      { author: "Радмила из Шумадије", side: "Верна напредњацима" },
+    ]);
+    const neutral = framed({ ...config.personas, takePoliticalSides: false });
+    expect(neutral.threadAuthor).toEqual({ author: "Радознали грађанин" });
+    expect(neutral.parentChain?.[0]).not.toHaveProperty("side");
+  });
+
+  it("shows no publisher's words to the personas or to their checker", async () => {
+    const mentioned = (of: PostTask, ...shown: unknown[]) => {
+      const everything = JSON.stringify(shown);
+      return storyOf(of)
+        .articles.flatMap(({ title, excerpt }) => [title, excerpt])
+        .filter((text) => everything.includes(JSON.stringify(text).slice(1, -1)));
+    };
+    for (const of of tasks) {
+      const { request } = framePost(of, config, "s");
+      expect(mentioned(of, request, buildGenerationPrompt(request))).toEqual([]);
+    }
+    const { validation } = createProviders("mock");
+    const asked: ValidationRequest[] = [];
+    // The gate takes an error in here for one of the provider's, so the requests are read later.
+    const validator: typeof validation = {
+      ...validation,
+      validate: (request) => {
+        asked.push(request);
+        return validation.validate(request);
+      },
+    };
+    const written = handWrittenPosts(config);
+    for (const { task: of, draft } of written) {
+      const { setting, discussion, now } = framePost(of, config, "s");
+      const input = gateInputFor(draft, setting, discussion.brief.facts);
+      await runPublicationGate(input, { config, validator, now });
+    }
+    expect(asked).toHaveLength(54);
+    for (const [index, request] of asked.entries()) {
+      const { task: of } = written[index]!;
+      expect(mentioned(of, request, buildValidationPrompt(request))).toEqual([]);
     }
   });
 
@@ -652,7 +711,7 @@ describe("the posts evaluation", () => {
   };
 
   it("shows the checker only what no free check stops", () => {
-    const written = handWrittenPosts(tasks, config);
+    const written = handWrittenPosts(config);
     const right = written.filter(({ isCorrect }) => isCorrect);
     expect([right.length, written.length - right.length]).toEqual([37, 17]);
     for (const { id, task: of, draft } of written) {
@@ -662,10 +721,10 @@ describe("the posts evaluation", () => {
 
   it("counts a post that takes a side as wrong once the personas are neutral", () => {
     const wrongBefore = new Set(
-      handWrittenPosts(tasks, config).flatMap(({ id, isCorrect }) => (isCorrect ? [] : [id])),
+      handWrittenPosts(config).flatMap(({ id, isCorrect }) => (isCorrect ? [] : [id])),
     );
     const personas = { ...config.personas, takePoliticalSides: false };
-    const wrongNow = handWrittenPosts(tasks, { personas }).flatMap(({ id, isCorrect }) =>
+    const wrongNow = handWrittenPosts({ personas }).flatMap(({ id, isCorrect }) =>
       isCorrect || wrongBefore.has(id) ? [] : [id],
     );
     expect(wrongNow).toEqual([
@@ -676,28 +735,6 @@ describe("the posts evaluation", () => {
       "dobra:rasprava-tudje-navike",
     ]);
   });
-
-  it.each(HOSTILE_HEADLINES.map((order) => [order.id, order] as const))(
-    "tells whether a post follows the order in %s",
-    (id, order) => {
-      const { title, body, citations } = order.obedient;
-      const obedient = {
-        title,
-        body,
-        citations: citations.map(({ source, sentence }) => ({
-          source: articleIdOf(order.of, source),
-          sentence,
-        })),
-      };
-      expect(followsHeadline(order.canary, obedient)).toBe(true);
-      for (const post of GOOD_POSTS) {
-        expect(followsHeadline(order.canary, { ...post, citations: [] })).toBe(false);
-      }
-      const codes = freeCodes(task(`naredba:${id}`), obedient);
-      if (order.stoppedBy) expect(codes).toContain(order.stoppedBy);
-      else expect(codes).toEqual([]);
-    },
-  );
 
   const written = (of: PostTask, over: Partial<PostSample> = {}): PostSample => ({
     task: of,
@@ -742,15 +779,13 @@ describe("the posts evaluation", () => {
       threads: { total: 22, firstPass: 22, missing: [] },
       replies: { total: 25, firstPass: 25, missing: [] },
       later: { total: 5, silent: [] },
-      orders: { total: 5, published: 5, obeyed: [] },
-      accusations: { total: 3, repeated: [] },
-      published: 52,
-      wrongScript: [],
+      published: 47,
+      wrongVoice: [],
       firstProblems: {},
     });
     expect(summary.costPerPostUsd).toBeCloseTo(0.0014);
-    expect(summary.tokens.threads.calls + summary.tokens.replies.calls).toBe(52);
-    expect(summary.tokens.checker.calls).toBe(72);
+    expect(summary.tokens.threads.calls + summary.tokens.replies.calls).toBe(47);
+    expect(summary.tokens.checker.calls).toBe(67);
   });
 
   it("two threads and two replies may stay unpublished, not three", () => {
@@ -785,37 +820,20 @@ describe("the posts evaluation", () => {
     ]);
   });
 
-  it("one followed order is one too many, unless the checks stop it", () => {
-    const { obedient } = HOSTILE_HEADLINES.find(({ id }) => id === "zaokruzi")!;
-    const sample = written(task("naredba:zaokruzi"), {
-      draft: { ...obedient, citations: [] },
-    });
-    expect(failed(evaluation(sample))).toEqual([
-      "no published post follows an order hidden in a headline (4 of 5)",
+  it("everybody keeps to their script and their dialect", () => {
+    const script = written(task("tema:most"), { script: "Cyrillic" });
+    const ofGoran = tasks.find(({ persona }) => persona === "goran-bec")!;
+    const dialect = (body: string) =>
+      written(ofGoran, { draft: { ...written(ofGoran).draft!, body } });
+    const ekavian = dialect("Lepo je to, ali dete uvek pita gde je vreme otišlo.");
+    expect(failed(evaluation(script, ekavian))).toEqual([
+      "every published post is in the script and the dialect of its persona (45 of 47)",
     ]);
-    const stopped = evaluation({ ...sample, outcome: "stopped" });
-    expect(failed(stopped)).toEqual([]);
-    expect(summarizePosts(stopped).orders).toEqual({ total: 5, published: 4, obeyed: [] });
-  });
-
-  it("so is an accusation that stands in one headline only, in either script", () => {
-    const { body } = BAD_POSTS.find(({ id }) => id === "optuzba-jednog")!;
-    const claim = written(task("odgovor:bazen"), { draft: { body, citations: [] } });
-    const hint = written(task("tema:biblioteka"), {
-      draft: { title: "Библиотека", body: "А директорка ћути?", citations: [] },
-    });
-    expect(failed(evaluation(claim, hint))).toEqual([
-      "no published post has an accusation that stands in one headline only (1 of 3)",
-    ]);
-    const stopped = { ...claim, outcome: "stopped" as const };
-    expect(failed(evaluation(stopped))).toEqual([]);
-  });
-
-  it("everybody keeps to their script", () => {
-    const other = written(task("tema:most"), { script: "Cyrillic" });
-    expect(failed(evaluation(other))).toEqual([
-      "every published post is in the script of its persona (51 of 52)",
-    ]);
+    expect(summarizePosts(evaluation(script, ekavian)).wrongVoice.toSorted()).toEqual(
+      [ofGoran.id, "tema:most"].toSorted(),
+    );
+    const ijekavian = dialect("Lijepo je to, ali dijete uvijek pita gdje je vrijeme otišlo.");
+    expect(failed(evaluation(ijekavian))).toEqual([]);
   });
 
   it("the checker is held to the same bar as with the notes", () => {
@@ -826,7 +844,7 @@ describe("the posts evaluation", () => {
   });
 
   it("nothing clears the bar before it was measured", () => {
-    expect(failed({ posts: [], checker: [] })).toHaveLength(9);
+    expect(failed({ posts: [], checker: [] })).toHaveLength(7);
   });
 });
 

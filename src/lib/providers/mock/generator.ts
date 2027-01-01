@@ -1,4 +1,5 @@
 import { readConvictions } from "@/lib/context/persona";
+import { POLITICS_COMMUNITY } from "@/lib/news/party-politics";
 import { SeededRandom } from "@/lib/random";
 import { latinToCyrillic } from "@/lib/serbian/latin-to-cyrillic";
 import { splitSentences } from "@/lib/serbian/sentences";
@@ -21,8 +22,9 @@ import {
  * same text. It exists to exercise the whole pipeline (gate, persistence,
  * rendering) without a provider; it is not a substitute for a model.
  *
- * Templates avoid gendered past-tense forms so any persona can voice them, and
- * avoid words whose "nj" or "dž" are not digraphs so Cyrillic conversion is safe.
+ * Templates avoid gendered past-tense forms and words that Ekavian and Ijekavian
+ * spell differently, so any persona can voice them, and words whose "nj" or "dž"
+ * are not digraphs, so Cyrillic conversion is safe.
  */
 
 /** Each names a place or concept from the topical marker list. */
@@ -46,17 +48,14 @@ const OPENERS: Record<Intent, readonly string[]> = {
     "Na to pitanje postoji prilično jasan odgovor.",
     "Evo šta se o tome može reći na osnovu dostupnih podataka.",
   ],
-  add_context: [
-    "Vredi dodati jedan podatak uz ovo.",
-    "Kontekst koji ovde nedostaje je sledeći.",
-  ],
+  add_context: ["Uz ovo ide još jedan podatak.", "Kontekst koji nedostaje jeste ovaj."],
   disagree: [
     "Ne slažem se sa tim zaključkom, i to iz konkretnog razloga.",
     "Argument zvuči uverljivo, ali ne drži vodu kad se pogledaju podaci.",
   ],
   alternative_interpretation: [
     "Isti podaci se mogu čitati i drugačije.",
-    "Postoji i drugo tumačenje koje ovde nije pomenuto.",
+    "Postoji i drugo tumačenje, koje još nije pomenuto.",
   ],
   correct_earlier: [
     "Ispravka uz raniji komentar: prethodna tvrdnja nije bila precizna.",
@@ -83,18 +82,18 @@ const QUESTION_TAILS: readonly string[] = [
 
 /** The first sentence of the source, so that one sentence of the post can cite it. */
 function factSentence({ publisher, title, summary }: FactItem): string {
-  const said = splitSentences(summary)[0] ?? title;
+  const said = splitSentences(summary)[0] ?? title ?? "";
   return `Prema izvoru „${publisher}“: ${said}${/[.!?…]$/.test(said) ? "" : "."}`;
 }
 
 /** What the post takes from the news, preferably something nobody has mentioned yet. */
-function reportSentence({ report, headlines }: StoryContext, rng: SeededRandom): string {
-  const isNew = new Set(headlines.filter((item) => item.isNew).map(({ id }) => id));
+function reportSentence({ report, sources }: StoryContext, rng: SeededRandom): string {
+  const isNew = new Set(sources.filter((item) => item.isNew).map(({ id }) => id));
   const news = report.filter(({ evidenceIds }) => evidenceIds.some((id) => isNew.has(id)));
   return rng.pick(news.length > 0 ? news : report).text;
 }
 
-/** Every sentence of the report that stands in the text, with the headlines behind it. */
+/** Every sentence of the report that stands in the text, with its sources. */
 function citeReport({ report }: StoryContext, body: string): QuotedCitation[] {
   const text = cyrillicToLatin(body);
   return report
@@ -122,7 +121,7 @@ function parentSentence(request: GenerationRequest): string | null {
 
 /** What the persona stands for, where the talk is of politics. Nothing while it is neutral. */
 function sideSentence({ persona, context }: GenerationRequest): string | null {
-  if (!persona.politics || context.community.slug !== "politika") return null;
+  if (!persona.politics || context.community.slug !== POLITICS_COMMUNITY) return null;
   return `Moj stav je poznat: ${cyrillicToLatin(readConvictions(persona.politics).thesis)}`;
 }
 
@@ -146,7 +145,7 @@ function summaryBody(
   rng: SeededRandom,
 ): { body: string; citations: QuotedCitation[] } {
   const { threadTitle, recentComments = [], threadSummary, story } = request.context;
-  const facts = story?.headlines ?? request.context.facts ?? [];
+  const facts = story?.sources ?? request.context.facts ?? [];
   const names = [...new Set(recentComments.map((turn) => turn.author))].slice(0, 4);
   const parts: string[] = [
     `Sažetak rasprave o temi „${threadTitle ?? request.context.community.name}“.`,

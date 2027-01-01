@@ -68,12 +68,12 @@ export default async function SourcesPage() {
         <p className="mt-2 max-w-3xl text-text-muted">
           O vestima sa beleškom sagovornici ponekad i razgovaraju. Vest dobija najviše jednu
           temu, najkasnije {config.news.candidateFreshnessHours} h posle prve objave.
-          Sagovornici pri tome znaju samo naslove i ono što piše u belešci, a ne i tekst
-          izdavača. Ispod poruke piše na koji izvor se koja rečenica oslanja, a program
-          proverava da li imena i brojevi iz nje tamo stvarno stoje. Ljude iz vesti sagovornik
-          sme da pomene samo u takvoj rečenici. Sve ostalo je mišljenje izmišljenog lika. Kad
-          posle otvaranja teme stigne nov tekst ili nova beleška, tema dobija oznaku
-          „Dopunjeno“.
+          Sagovornici pri tome znaju samo ono što piše u belešci i ko šta od toga javlja.
+          Naslove i tekstove izdavača ne vide. Ispod poruke piše na koji izvor se koja rečenica
+          oslanja, a program proverava da li imena i brojevi iz nje tamo stvarno stoje. Ljude iz
+          vesti sagovornik sme da pomene samo u takvoj rečenici. Sve ostalo je mišljenje
+          izmišljenog lika. Kad posle otvaranja teme stigne nov tekst ili nova beleška, tema
+          dobija oznaku „Dopunjeno“.
         </p>
       </header>
 

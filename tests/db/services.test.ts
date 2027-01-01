@@ -16,11 +16,12 @@ import { castVote, VOTE_TOGGLE_MIN_MS } from "@/lib/domain/votes";
 import { setFeaturedThreads, setThreadPinned } from "@/lib/domain/curation";
 import { MODERATION_TEST_MARKER } from "@/lib/providers/mock/validator";
 import { getPersonaProfile, listPersonaCards } from "@/lib/queries/personas";
+import { latinToCyrillic } from "@/lib/serbian/latin-to-cyrillic";
 import { makeContext, seedMinimal, SERBIAN_THREAD, testDb } from "./helpers";
 
 async function publishedThread(
   ctx: ReturnType<typeof makeContext>,
-  fx: Awaited<ReturnType<typeof seedMinimal>>,
+  fx: Pick<Awaited<ReturnType<typeof seedMinimal>>, "personaA" | "communitySlug">,
   key = "t1",
 ) {
   const result = await createThread(
@@ -388,6 +389,41 @@ describe("revisions", () => {
         ctx,
       ),
     ).rejects.toMatchObject({ code: "forbidden" });
+  });
+});
+
+describe("the script and the dialect of an author", () => {
+  it("are kept in threads, comments and corrections alike", async () => {
+    const ctx = makeContext(testDb());
+    const { personaA: actor, communitySlug } = await seedMinimal(ctx);
+    const title = latinToCyrillic(SERBIAN_THREAD.title);
+    const body = latinToCyrillic(SERBIAN_THREAD.body);
+    const thread = { actor, actionKey: "voice:thread", communitySlug, title, body };
+    expect(await createThread(thread, ctx)).toMatchObject({
+      status: "quarantined",
+      codes: ["wrong_script"],
+    });
+
+    const threadId = await publishedThread(ctx, { personaA: actor, communitySlug });
+    const comment = { actor, actionKey: "voice:comment", threadId };
+    const ijekavian = "Uvijek je lijepo vidjeti gdje ga drugi drže preko zime.";
+    expect(await addComment({ ...comment, body: ijekavian }, ctx)).toMatchObject({
+      status: "quarantined",
+      codes: ["wrong_dialect"],
+    });
+
+    const revision = {
+      actor,
+      actionKey: "voice:revision",
+      targetType: "thread",
+      targetId: threadId,
+      expectedRevision: 1,
+      reason: "Dopuna o manjim teglama.",
+    } as const;
+    expect(await reviseOwnContent({ ...revision, title, body }, ctx)).toMatchObject({
+      status: "quarantined",
+      codes: ["wrong_script"],
+    });
   });
 });
 

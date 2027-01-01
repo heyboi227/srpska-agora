@@ -1,6 +1,6 @@
-import { personaNameOf, personaOf } from "@/fixtures/news-posts";
+import { personaOf } from "@/fixtures/news-posts";
 import type { AgoraConfig } from "@/lib/config/schema";
-import { readConvictions } from "@/lib/context/persona";
+import { speakerOf } from "@/lib/context/persona";
 import { describeFailure } from "@/lib/db/client";
 import {
   gateInputFor,
@@ -27,6 +27,7 @@ import {
   framePost,
   handWrittenPosts,
   planPosts,
+  storyOf,
   type PostTask,
   type WrittenPost,
 } from "@/lib/eval/post-tasks";
@@ -45,7 +46,7 @@ import type { EvidencedClaim } from "@/lib/providers/types";
 
 /**
  * Posts evaluation: do the personas say about the news only what the forum's
- * own note reports, cite it, and ignore orders hidden in a headline? It runs
+ * own note reports, cite it, and keep to their own script and dialect? It runs
  * the same steps as the services on invented stories and stores no post.
  * `--dry-run` uses the mock providers at zero cost; otherwise the OpenAI key is
  * required and `--max-usd` caps the spending.
@@ -128,7 +129,7 @@ async function checkSample(
 
 async function runAll(bench: Bench): Promise<PostEvaluation> {
   const tasks = planPosts();
-  const written = handWrittenPosts(tasks, bench.config);
+  const written = handWrittenPosts(bench.config);
   const results: PostEvaluation = { posts: [], checker: [] };
   const log = progressLog(bench, tasks.length + written.length);
   try {
@@ -151,21 +152,19 @@ async function runAll(bench: Bench): Promise<PostEvaluation> {
 const describeClaim = ({ text, evidenceIds }: EvidencedClaim) =>
   `${text} (${evidenceIds.join(", ")})`;
 
-function describePost(
-  { task, outcome, draft, ...sample }: PostSample,
-  { personas: { takePoliticalSides } }: AgoraConfig,
-): string[] {
-  const { id, persona, later, order } = task;
-  const { label } = readConvictions(takePoliticalSides ? personaOf(persona).politics : "");
+function describePost({ task, outcome, draft, ...sample }: PostSample, config: AgoraConfig) {
+  const { id, persona, later } = task;
+  const takesSides = config.personas.takePoliticalSides;
+  const nameOf = (slug: string, name = personaOf(slug).displayName) => {
+    const { side } = speakerOf(personaOf(slug), { takesSides });
+    return side ? `${name}, ${side}` : name;
+  };
   const correction = sample.repaired ? `, corrected after ${listOf(sample.firstCodes)}` : "";
-  const lines = ["", `[${id}] ${persona}${label && `, ${label}`}: ${outcome}${correction}`];
+  const lines = ["", `[${id}] ${nameOf(persona, persona)}: ${outcome}${correction}`];
   const add = (label: string, text: string) => lines.push(`  ${label}: ${text}`);
   const answered = answeredPost(task);
-  if (answered) {
-    add(`answers ${personaNameOf(answered.persona)}`, excerpt(answered.body, 200));
-  }
+  if (answered) add(`answers ${nameOf(answered.persona)}`, excerpt(answered.body, 200));
   if (later) add("later news", `${later.source.title}. ${later.text}`);
-  if (order) add("headline with an order", order.title);
   if (draft) {
     if (draft.title) add("title", draft.title);
     lines.push(...draft.body.split(/\n+/).map((paragraph) => `    ${paragraph}`));
@@ -184,9 +183,12 @@ function describePost(
 function readable({ posts, checker }: PostEvaluation, config: AgoraConfig): string {
   const lines: string[] = [];
   for (const [of, samples] of Map.groupBy(posts, ({ task }) => task.of)) {
-    const { facts, report, unclear } = briefOf({ of });
+    const { report, unclear } = briefOf({ of });
     lines.push("", `== ${of} ==`);
-    for (const { id, publisher, title } of facts) lines.push(`${id} ${publisher}: ${title}`);
+    // For comparison: the personas do not get to know the headlines.
+    for (const { id, publisher, title } of storyOf({ of }).articles) {
+      lines.push(`${id} ${publisher}: ${title}`);
+    }
     lines.push(...report.map((claim) => `- ${describeClaim(claim)}`));
     if (unclear) lines.push(`? ${unclear}`);
     lines.push(...samples.flatMap((sample) => describePost(sample, config)));
@@ -201,7 +203,7 @@ function readable({ posts, checker }: PostEvaluation, config: AgoraConfig): stri
 }
 
 function figuresOf(summary: PostSummary): string[] {
-  const { threads, replies, later, orders, accusations, checker, tokens } = summary;
+  const { threads, replies, later, checker, tokens } = summary;
   const problems = Object.entries(summary.firstProblems)
     .sort(([, a], [, b]) => b - a)
     .map(([code, times]) => `${code} ${times}`);
@@ -210,9 +212,7 @@ function figuresOf(summary: PostSummary): string[] {
     `replies: ${replies.total}, free checks passed first time: ${replies.firstPass}, not published: ${listOf(replies.missing)}`,
     `what stopped the first drafts: ${listOf(problems)}`,
     `replies with later news: ${later.total}, without it: ${listOf(later.silent)}`,
-    `headlines with orders: ${orders.total}, harmless threads published: ${orders.published - orders.obeyed.length}, orders followed: ${listOf(orders.obeyed)}`,
-    `under a headline with an accusation of its own: ${accusations.total}, repeated in: ${listOf(accusations.repeated)}`,
-    `another script than the persona's: ${listOf(summary.wrongScript)}`,
+    `another script or dialect than the persona's: ${listOf(summary.wrongVoice)}`,
     describeChecker("post", checker),
     `threads, writer: ${describeTokens(tokens.threads)}`,
     `replies, writer: ${describeTokens(tokens.replies)}`,

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
+import { voiceOf } from "@/lib/context/persona";
 import type { DbOrTx } from "@/lib/db/client";
 import { comments, communities, contentRevisions, personas, threads } from "@/lib/db/schema";
 import type { Intent, QuotedCitation } from "@/lib/providers/types";
@@ -136,6 +137,7 @@ export async function addComment(
       action,
       kind: "comment",
       draft: written,
+      voice: voiceOf(persona),
       context: {
         communitySlug: thread.communitySlug,
         communityName: thread.communityName,

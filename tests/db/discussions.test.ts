@@ -192,7 +192,7 @@ describe("a thread about a story", () => {
     const [request] = h.gen.requests;
     expect(request?.context.facts).toBeUndefined();
     expect(request?.context.story).toMatchObject({
-      headlines: [
+      sources: [
         { id: "S1", publisher: "dnevnik", isNew: false },
         { id: "S2", publisher: "portal", isNew: false },
       ],
@@ -202,8 +202,11 @@ describe("a thread about a story", () => {
       ],
       unclear: UNCLEAR,
     });
-    // The publishers' own sentences go to the writer of the note and no further.
-    expect(JSON.stringify([h.gen.requests, h.val.requests])).not.toContain("u nosaču");
+    // The publishers' own words, headlines included, go to the writer of the note and no further.
+    const asked = JSON.stringify([h.gen.requests, h.val.requests]);
+    for (const words of ["u nosaču", "Zatvoren most kod Kanjiže", "Preko Tise kod Sente"]) {
+      expect(asked).not.toContain(words);
+    }
 
     expect(h.val.requests).toMatchObject([
       {
@@ -571,7 +574,7 @@ describe("a reply under a story", () => {
     const { storyId, first, second } = await addBridge();
     const threadId = await openThread(storyId);
     const newOnes = () =>
-      h.gen.requests.at(-1)?.context.story?.headlines.map(({ isNew }) => isNew);
+      h.gen.requests.at(-1)?.context.story?.sources.map(({ isNew }) => isNew);
 
     h.gen.script = () => written("Kod nas se to rešava splavom, pa ko stigne.", []);
     await run(planReply(threadId));

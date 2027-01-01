@@ -20,16 +20,22 @@ import {
   ProviderNotConfiguredError,
   ZERO_USAGE,
   type GenerationRequest,
+  type Usage,
 } from "@/lib/providers/types";
 import { makeContext, seedMinimal, SERBIAN_THREAD, testDb } from "./helpers";
 
 const START = new Date("2026-09-10T10:00:00Z");
 const MINUTE = 60_000;
 
-// Payload "x" estimates 2,002 input tokens; with 1000 output tokens a Luna call
-// reserves ceil(2002 * 0.2 + 1000 * 1.2) = 1601 micro-USD.
-const EST = 1601;
-const FULL_USAGE = { ...ZERO_USAGE, inputTokens: 2002, outputTokens: 1000 };
+// Payload "x" estimates 3,002 input tokens; with 1000 output tokens a Luna call
+// reserves ceil(3002 * 0.25 + 1000 * 1.2) = 1951 micro-USD, as if all input went to the cache.
+const EST = 1951;
+const FULL_USAGE: Usage = {
+  ...ZERO_USAGE,
+  inputTokens: 3002,
+  cacheWriteTokens: 3002,
+  outputTokens: 1000,
+};
 
 function meta(over: Partial<CallMeta> = {}): CallMeta {
   return {
@@ -375,7 +381,7 @@ describe("action reserve and the paused stage", () => {
   });
 
   it("pauses when the remainder is below twice the recent call estimate, ignoring rejected rows", async () => {
-    // A 10,000 micro-USD day; each call estimates 1,601 and settles at 1,200.
+    // A 10,000 micro-USD day; each call estimates 1,951 and settles at 1,200.
     const { db, clock, ctx, gateway } = setup({ day: 0.01 });
     const usage = { ...ZERO_USAGE, inputTokens: 0, outputTokens: 1000 };
     for (let i = 0; i < 6; i++) await gateway.run(meta({ actionKey: "r" + i }), ok(usage));

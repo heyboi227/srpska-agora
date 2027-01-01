@@ -117,7 +117,7 @@ async function planTask(h: JobHarness, task: PostTask): Promise<ActionJobPayload
  * `npm run eval:posts` builds its requests without a forum. The worker has to
  * ask for the same, in the same words, or the evaluation measures something else.
  */
-it.each(["tema:tramvaj", "odgovor:tramvaj", "dopuna:tramvaj"])(
+it.each(["tema:tramvaj", "odgovor:tramvaj", "dopuna:tramvaj", "odgovor:koalicija"])(
   "the evaluation asks for %s as the worker does",
   async (id) => {
     const h = await jobHarness(db, { config: newsConfig() });

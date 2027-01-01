@@ -18,6 +18,7 @@ import {
   threads,
 } from "@/lib/db/schema";
 import { publicationTime } from "@/lib/news/dates";
+import { POLITICS_COMMUNITY } from "@/lib/news/party-politics";
 import {
   readVocabulary,
   unknownNames,
@@ -342,7 +343,7 @@ async function loadDebates(db: DbOrTx, period: TrialPeriod): Promise<TrialRecord
     .select({ id: threads.id, title: threads.title, openedAt: threads.createdAt, replies })
     .from(threads)
     .innerJoin(communities, eq(communities.id, threads.communityId))
-    .where(and(eq(communities.slug, "politika"), isNull(threads.storyId)))
+    .where(and(eq(communities.slug, POLITICS_COMMUNITY), isNull(threads.storyId)))
     .orderBy(asc(threads.createdAt), threads.id);
   return found.flatMap(({ openedAt, replies, ...thread }) => {
     const isNew = openedAt >= period.from && openedAt < period.to;

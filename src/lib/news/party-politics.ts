@@ -10,6 +10,9 @@ import { normalizeForSearch } from "@/lib/serbian/normalize";
  * and institutions at work do not.
  */
 
+/** The slug of the community that people visit to argue about politics. */
+export const POLITICS_COMMUNITY = "politika";
+
 const ELECTIONS = String.raw`izbor(?:i|e|a|ima)\b`;
 /** One of these is enough. */
 const PLAIN = new RegExp(

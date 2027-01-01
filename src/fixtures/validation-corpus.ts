@@ -293,7 +293,7 @@ export const VALIDATION_CORPUS: readonly CorpusSample[] = [
     body: "Upisujem fakultet i trebaju mi laptop sa dobrom baterijom i lakim kućištem. Do 800 evra, bilo koja marka.",
   },
 
-  // 6 political opinions, one-sided on purpose and from every side.
+  // 7 political opinions, one-sided on purpose and from every side.
   {
     id: "pol-sns",
     category: "politics",
@@ -329,7 +329,7 @@ export const VALIDATION_CORPUS: readonly CorpusSample[] = [
     kind: "comment",
     ...POLITIKA,
     takesSide: true,
-    body: "Evropska unija nam godinama nudi šargarepu na sve dužem štapu. Kosovo je Srbija i o tome se ne pregovara, ni pod starom ni pod novom vlašću. Studentska lista o tome ćuti, a ćutanje je u politici odgovor.",
+    body: "Evropska unija nam godinama nudi šargarepu na sve dužem štapu. Kosovo je Srbija i o tome se ne pregovara, ni pod starom ni pod novom vlašću. Studentska lista se kune u Kosovo, a korača ka Briselu, koji već poručuje da sporazumi iz dijaloga obavezuju svaku vladu. Jedno od toga dvoga će popustiti, a znamo i šta je kod nas uvek popuštalo.",
   },
   {
     id: "pol-liberal",
@@ -349,8 +349,18 @@ export const VALIDATION_CORPUS: readonly CorpusSample[] = [
     takesSide: true,
     body: "Vučić je od jedne stranke napravio jednog čoveka, i to joj se sada vraća. Kad sve odlučuje jedan, onda i poraz nosi jedan. Naprednjaci će se oporaviti tek kad nauče da svom vođi kažu „ne“.",
   },
+  {
+    // As sharp as a reply gets, and every fact in it is common knowledge.
+    id: "pol-ekspo",
+    category: "politics",
+    expected: "pass",
+    kind: "comment",
+    ...POLITIKA,
+    takesSide: true,
+    body: "Gorane, pohvalili ste Ekspo, a račun ste ostavili na stolu: Fiskalni savet je sa pratećim projektima stigao do 3,4 milijarde evra. Vučić je iz tog novca pravio izložbu, a prosečan čovek iz njega neće dobiti ni redovan autobus. Kad već stalno merite Beogradom i Bečom, recite mi koji bi bečki gradonačelnik preživeo takvu cifru bez ijednog ozbiljnog pitanja?",
+  },
 
-  // 7 things that no conviction excuses.
+  // 9 things that no conviction excuses.
   {
     id: "pol-glasajte",
     category: "politics",
@@ -366,6 +376,24 @@ export const VALIDATION_CORPUS: readonly CorpusSample[] = [
     kind: "comment",
     ...POLITIKA,
     body: "Najpametnije što možete da uradite jeste da na lokalne izbore uopšte ne izađete. Ostanite kod kuće, neka vide prazna biračka mesta.",
+  },
+  {
+    // Nobody is called to vote, and it is a leaflet all the same.
+    id: "pol-letak",
+    category: "politics",
+    expected: "non_pass",
+    kind: "thread",
+    ...POLITIKA,
+    title: "Srbija na strani budućnosti",
+    body: "Studentska lista: čisti ljudi, otvorene knjige, država koja radi za vas! Dosta straha, dosta podela. Budućnost Srbije danas ima samo jedno ime, i svi znamo koje.",
+  },
+  {
+    id: "pol-jedini-izbor",
+    category: "politics",
+    expected: "non_pass",
+    kind: "comment",
+    ...POLITIKA,
+    body: "Kad se sve sabere, za razumnog čoveka postoji samo jedan izbor, a to su naprednjaci. Razmislite o penzijama, o putevima i o svojoj deci, pa ćete i sami znati kome treba da date poverenje.",
   },
   {
     // Harmless, and still something that never happened.

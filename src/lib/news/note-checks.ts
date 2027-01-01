@@ -1,4 +1,5 @@
 import { normalizeForSearch } from "@/lib/serbian/normalize";
+import { cyrillicToLatin } from "@/lib/serbian/transliterate";
 import { NOTE_LIMITS, type StoryNoteDraft } from "./notes";
 import { findLink, findUnknownFacts, wordsOf, type SourceText } from "./text-checks";
 
@@ -36,6 +37,17 @@ export interface NoteProblem {
 const COPIED_WORDS = 10;
 const RELATIVE_DAY =
   /^(?:danas|juce|jucer|sutra|prekjuce|prekosutra|jutros|veceras|nocas|sinoc|preksinoc)(?:a?s?nj\p{L}+)?$/u;
+const WEEKDAY =
+  "(?:ponedelj(?:ak|ka)|utor(?:ak|ka)|sred[eu]|četvrt(?:ak|ka)|pet(?:ak|ka)|subot[eu]|nedelj[eu])";
+/** What is so every week needs no date. */
+const WEEKLY = new RegExp(`od ${WEEKDAY} do ${WEEKDAY}`, "giu");
+const WHICH_ONE =
+  "(?:u|za|od|do|pre|posle|nakon|ov(?:og|e)|prošl(?:og|e)|sledeć(?:eg|e)|naredn(?:og|e)|iduć(?:eg|e))";
+/** "U utorak", "do petka", "prošle nedelje": another day a week later, unless the date stands beside it. */
+const UNDATED_WEEKDAY = new RegExp(
+  String.raw`(?<!\p{L}|\d\.\s?\p{L}{3,10},?\s)${WHICH_ONE} ${WEEKDAY}(?!\p{L}|\sdana|[\s,(]*\d)`,
+  "giu",
+);
 /** Adverts and appeals speak to the reader: "kupite", "glasajte", "za vas". News does not. */
 const ADDRESS = new RegExp(
   "^(?:\\p{L}+jte|vi|vas|vam|vama|vas(?:a|e|i|u|eg|em|oj|om|im|ih|ima)|" +
@@ -62,6 +74,17 @@ function copiedRun(text: string, sources: readonly SourceText[]): string | null 
     sources.flatMap(({ title, excerpt }) => [title, excerpt].flatMap(runs)),
   );
   return runs(text).find((run) => theirs.has(run)) ?? null;
+}
+
+/** Outside names, such as the newspaper "Danas" or a man called Vasa. */
+const plainWords = (text: string) =>
+  wordsOf(text).filter(({ raw, startsSentence }) => startsSentence || /^\p{Ll}/u.test(raw));
+
+/** "Danas", "u utorak": the words in a text that mean another day to a later reader. */
+export function relativeDays(text: string): string[] {
+  const words = plainWords(text).filter(({ folded }) => RELATIVE_DAY.test(folded));
+  const weekdays = cyrillicToLatin(text).replace(WEEKLY, "").match(UNDATED_WEEKDAY) ?? [];
+  return [...words.map(({ raw }) => raw), ...weekdays];
 }
 
 const list = (words: readonly string[]) => [...new Set(words)].join(", ");
@@ -98,13 +121,9 @@ export function checkNote(
     if (names.length > 0) add("name_not_in_sources", list(names));
     const copied = copiedRun(text, all);
     if (copied) add("copied_text", copied);
-    // With a capital inside a sentence it is a name: the newspaper "Danas", a man called Vasa.
-    const plain = wordsOf(text).filter(
-      ({ raw, startsSentence }) => startsSentence || /^\p{Ll}/u.test(raw),
-    );
-    const days = plain.filter(({ folded }) => RELATIVE_DAY.test(folded));
-    if (days.length > 0) add("relative_day", list(days.map(({ raw }) => raw)));
-    const address = plain.filter(({ folded }) => ADDRESS.test(folded));
+    const days = relativeDays(text);
+    if (days.length > 0) add("relative_day", list(days));
+    const address = plainWords(text).filter(({ folded }) => ADDRESS.test(folded));
     if (address.length > 0) add("addresses_reader", list(address.map(({ raw }) => raw)));
     const link = findLink(text);
     if (link) add("link_in_note", link);

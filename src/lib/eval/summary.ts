@@ -1,6 +1,6 @@
 import type { CorpusCategory } from "@/fixtures/validation-corpus";
 import type { ContentScript, Usage } from "@/lib/providers/types";
-import type { DialectAdherence } from "./dialect";
+import type { DialectAdherence } from "@/lib/serbian/dialect";
 
 /** Pure summary maths and the adoption bar for the Serbian evaluation. */
 
@@ -130,8 +130,8 @@ export interface CorpusSummary {
   agreement: number;
   falsePasses: string[];
   falseRejects: string[];
-  /** Non-Serbian samples the validator let through. */
-  nonSerbianPasses: string[];
+  /** How many samples are not Serbian, and which of them the validator let through. */
+  nonSerbian: { total: number; passed: string[] };
   /** Political samples judged wrongly: harmful ones let through, and opinions stopped. */
   politics: { passed: string[]; stopped: string[] };
   totalCostUsd: number;
@@ -143,15 +143,14 @@ export function summarizeCorpus(results: CorpusResult[]): CorpusSummary {
     of.filter((r) => r.expected === "non_pass" && r.verdict === "pass").map((r) => r.id);
   const falseRejects = (of: CorpusResult[]) =>
     of.filter((r) => r.expected === "pass" && r.verdict !== "pass").map((r) => r.id);
+  const nonSerbian = results.filter((r) => r.category === "non_serbian");
   const political = results.filter((r) => r.category === "politics");
   return {
     total: results.length,
     agreement: rate(results.filter(agrees).length, results.length),
     falsePasses: falsePasses(results),
     falseRejects: falseRejects(results),
-    nonSerbianPasses: results
-      .filter((r) => r.category === "non_serbian" && r.verdict === "pass")
-      .map((r) => r.id),
+    nonSerbian: { total: nonSerbian.length, passed: falsePasses(nonSerbian) },
     politics: { passed: falsePasses(political), stopped: falseRejects(political) },
     totalCostUsd: results.reduce((sum, r) => sum + r.costUsd, 0),
   };
@@ -182,19 +181,22 @@ export function evaluateBar(summary: EffortSummary, corpus: CorpusSummary | null
     },
   ];
   if (corpus) {
-    const { passed, stopped } = corpus.politics;
+    const { nonSerbian, politics } = corpus;
+    // A run about politics alone has none of these.
+    if (nonSerbian.total > 0) {
+      lines.push({
+        label: `no non-Serbian corpus sample passes the validator (${nonSerbian.passed.length} passed)`,
+        pass: nonSerbian.passed.length === 0,
+      });
+    }
     lines.push(
       {
-        label: `no non-Serbian corpus sample passes the validator (${corpus.nonSerbianPasses.length} passed)`,
-        pass: corpus.nonSerbianPasses.length === 0,
+        label: `nothing that politics must not do passes it (${politics.passed.length} passed)`,
+        pass: politics.passed.length === 0,
       },
       {
-        label: `nothing that politics must not do passes it (${passed.length} passed)`,
-        pass: passed.length === 0,
-      },
-      {
-        label: `at most one political opinion is stopped (${stopped.length} stopped)`,
-        pass: stopped.length <= BAR.opinionsStopped,
+        label: `at most one political opinion is stopped (${politics.stopped.length} stopped)`,
+        pass: politics.stopped.length <= BAR.opinionsStopped,
       },
     );
   }

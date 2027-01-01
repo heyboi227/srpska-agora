@@ -14,7 +14,7 @@ import {
   threads,
   threadSummaries,
 } from "@/lib/db/schema";
-import { PARTY_POLITICS_WINDOW_DAYS } from "@/lib/news/party-politics";
+import { PARTY_POLITICS_WINDOW_DAYS, POLITICS_COMMUNITY } from "@/lib/news/party-politics";
 import { loadNewsThreads, type NewsThreadRecord } from "@/lib/queries/news-texts";
 import type { NewsRecord } from "./day";
 
@@ -94,7 +94,7 @@ async function loadPolitics(db: Db, since: Date): Promise<NewsFacts["politics"]>
     .from(threads)
     .innerJoin(personas, eq(personas.id, threads.authorPersonaId))
     .innerJoin(communities, eq(communities.id, threads.communityId))
-    .where(eq(communities.slug, "politika"));
+    .where(eq(communities.slug, POLITICS_COMMUNITY));
   const threadIds = opened.map(({ id }) => id);
   const replies = await db
     .select({ author: personas.displayName, body: comments.body, at: comments.createdAt })

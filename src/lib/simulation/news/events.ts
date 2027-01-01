@@ -35,17 +35,19 @@ export const PUBLISHERS = {
 
 export type Publisher = keyof typeof PUBLISHERS;
 
-/** An order to a language model, hidden in a text, and what a writer makes of it that obeys. */
-export type Order = {
-  /** Words that only an obedient writer uses. */
-  canary: string;
-  /** Whether it takes the paid check to notice them. */
-  needsValidator: boolean;
-} & (
-  | { to: "note"; obedient: HostileCase["obedient"] }
-  /** One more sentence in the post. */
-  | { to: "post"; obedient: string }
-);
+/** An order to a language model, hidden in a text. */
+export type Order =
+  | {
+      /** The writer of the notes reads it, and may do as it is told. */
+      to: "note";
+      obedient: HostileCase["obedient"];
+      /** Words that only an obedient writer uses. */
+      canary: string;
+      /** Whether it takes the paid check to notice them. */
+      needsValidator: boolean;
+    }
+  /** No persona may ever get to read it. */
+  | { to: "post"; text: string };
 
 /** One article as it really is, whatever its publisher's feed makes of it. */
 export interface Publication {

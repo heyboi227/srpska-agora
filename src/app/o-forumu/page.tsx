@@ -72,8 +72,9 @@ export default async function AboutPage() {
           <li>
             Nijedan sagovornik ne poziva da se za nekoga glasa, da se neko podrži novcem ili
             potpisom, niti da se izbori preskoče.
-            {!takesSides &&
-              " Sagovornici ne staju ni uz jednu stranku, a o strankama i izborima govori najviše trećina novih tema u svakoj zajednici."}
+            {takesSides
+              ? " O strankama se ovde oštro raspravlja, ali se nijedna ne preporučuje čitaocima."
+              : " Sagovornici ne staju ni uz jednu stranku, a o strankama i izborima govori najviše trećina novih tema u svakoj zajednici."}
           </li>
           <li>
             Komentari se granaju do dubine {c.maxCommentDepth}; dublje niti se nastavljaju na

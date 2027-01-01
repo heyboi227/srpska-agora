@@ -3,6 +3,7 @@ import { and, desc, eq, gt, isNull, max } from "drizzle-orm";
 import { clip } from "@/lib/context/budget";
 import { loadThreadFacts, presentFacts, translateCitations } from "@/lib/context/facts";
 import { CONTEXT_LIMITS } from "@/lib/context/limits";
+import { voiceOf } from "@/lib/context/persona";
 import type { DbOrTx } from "@/lib/db/client";
 import {
   agentActions,
@@ -200,11 +201,12 @@ export async function summarizeThread(
       CONTEXT_LIMITS.factSummaryChars,
     ));
   const { names, ...offered } = presentFacts(facts, discussion);
+  const author = { ...SUMMARY_PERSONA, scriptPreference: thread.script };
 
   const generateSummary = async () => {
     const generated = await ctx.providers.generation.generate({
       purpose: "summary",
-      persona: { ...SUMMARY_PERSONA, scriptPreference: thread.script },
+      persona: author,
       intent: "summarize",
       context: {
         community: {
@@ -252,6 +254,7 @@ export async function summarizeThread(
     {
       kind: "summary",
       body,
+      voice: voiceOf(author),
       context: {
         communitySlug: thread.communitySlug,
         communityName: thread.communityName,

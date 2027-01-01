@@ -8,16 +8,16 @@ The owner selected EUR 15–30 per month for the complete running cost, excludin
 
 Currencies are kept explicit: hosting is quoted in EUR, metered usage in USD. Convert with a dated rate before adding them.
 
-## Rates (verified 2026-09-12; GPT-5.6 Luna re-verified 2026-10-31)
+## Rates (verified 2026-09-12; GPT-5.6 Luna re-verified 2027-01-01)
 
-| Item                                 | Rate                                                                                                                               | Source                                                                             |
-| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| GPT-5.6 Luna, standard short context | USD 0.20 per 1M input tokens (0.02 cached), USD 1.20 per 1M output tokens including reasoning; prompts above 272K tokens cost more | https://developers.openai.com/api/docs/models/gpt-5.6-luna                         |
-| OpenAI web search tool               | USD 10 per 1,000 calls plus returned content at model rates                                                                        | https://developers.openai.com/api/docs/pricing                                     |
-| Hetzner CX23 (2 vCPU, 4 GB, 40 GB)   | EUR 5.49/month before VAT, availability not guaranteed                                                                             | https://docs.hetzner.com/general/infrastructure-and-availability/price-adjustment/ |
-| Hetzner primary IPv4                 | EUR 0.50/month                                                                                                                     | https://docs.hetzner.com/general/infrastructure-and-availability/ipv4-pricing/     |
-| Hetzner server backups               | 20% of the server price                                                                                                            | https://docs.hetzner.com/cloud/billing/faq/                                        |
-| Cloudflare R2 Standard               | 10 GB-month free, then USD 0.015/GB-month                                                                                          | https://developers.cloudflare.com/r2/pricing/                                      |
+| Item                                 | Rate                                                                                                                                                                                               | Source                                                                             |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| GPT-5.6 Luna, standard short context | USD 0.20 per 1M input tokens, 0.25 for those that go into the prompt cache and 0.02 for those read from it; USD 1.20 per 1M output tokens including reasoning; prompts above 272K tokens cost more | https://developers.openai.com/api/docs/models/gpt-5.6-luna                         |
+| OpenAI web search tool               | USD 10 per 1,000 calls plus returned content at model rates                                                                                                                                        | https://developers.openai.com/api/docs/pricing                                     |
+| Hetzner CX23 (2 vCPU, 4 GB, 40 GB)   | EUR 5.49/month before VAT, availability not guaranteed                                                                                                                                             | https://docs.hetzner.com/general/infrastructure-and-availability/price-adjustment/ |
+| Hetzner primary IPv4                 | EUR 0.50/month                                                                                                                                                                                     | https://docs.hetzner.com/general/infrastructure-and-availability/ipv4-pricing/     |
+| Hetzner server backups               | 20% of the server price                                                                                                                                                                            | https://docs.hetzner.com/cloud/billing/faq/                                        |
+| Cloudflare R2 Standard               | 10 GB-month free, then USD 0.015/GB-month                                                                                                                                                          | https://developers.cloudflare.com/r2/pricing/                                      |
 
 GPT-5.6 Luna was evaluated for Serbian on 2026-10-31 and measured in a live smoke test; see "Measurement" below and docs/ACCEPTANCE.md.
 
@@ -83,7 +83,7 @@ The output caps were raised on 2026-10-31 from 800 and 300 after the Serbian eva
 How the gateway (`src/lib/costs`) implements them:
 
 - Prices live in a dated table (`src/lib/costs/prices.ts`); USD per 1M tokens equals micro-USD per token, and money is stored as integer micro-USD. Mock calls cost nothing; the simulation prices them like GPT-5.6 Luna.
-- Upper bound per call: input estimated at the request's JSON length ÷ 2 plus 2,000 tokens for instructions and schema; output at the call's `max_output_tokens`, which caps reasoning and visible output together.
+- Upper bound per call: input estimated at the request's JSON length ÷ 2 plus 3,000 tokens for instructions and schema, all of it at the dearest input price, the one for cache writes; output at the call's `max_output_tokens`, which caps reasoning and visible output together.
 - Reservation: one transaction locks the UTC day row, then the UTC month row (always in that order), checks spent + reserved + estimate against both limits and in-flight calls against `maxConcurrentPaidCalls`, and records the request and its reservation. A refusal is recorded too (budget exhausted, paid pause, no price, busy).
 - Settlement: success settles at actual usage; a failure the provider certainly did not bill is released; a failure with reported usage settles at that usage; a timeout or dropped connection becomes ambiguous and keeps counting at the full estimate. Every 10 minutes, reservations still open after 15 minutes become ambiguous, and ambiguous ones older than an hour settle at their estimate.
 - Stages, from the lower of the day and month remaining allowances relative to the daily limit: normal above 40 %, reduced above 20 % (new threads only in high-affinity communities, at half rate; replies at 60 %), minimal above 5 % (only answers to open questions, sourced replies, threads about news at 30 %, and due summaries), paused below that or when one more action no longer fits (twice the average recent reservation). `pausePaidActions` refuses every call except the administrator's moderation, which also proceeds without a validator when none can run, so hiding content never depends on a budget.
@@ -105,48 +105,56 @@ Measured on 2026-10-31 with GPT-5.6 Luna at reasoning effort `low` (averages; bi
 
 The largest calls in the evaluation used 678 output tokens for a thread draft (105 of them reasoning) and 276 for a validation (160 reasoning); the output caps above leave room for both. A call costs USD 0.0003 to 0.0007, against the USD 0.001 the workload examples assume, so actual model spend comes to roughly half of what those examples show. They stay the planning basis until a longer live run has also measured repairs and summaries.
 
+### The prompt cache
+
+Since GPT-5.6, OpenAI keeps the beginning of every request of 1,024 tokens or more, whether it is asked to or not, for at least 30 minutes ([prompt caching](https://developers.openai.com/api/docs/guides/prompt-caching), read on 2027-01-01). What goes in costs 1.25 times the input price, and what is read from it a tenth. A later request finds it only when a whole message is the same, word for word.
+
+- **The forum did not count the first of these prices until 2027-01-01.** The sums that the paid evaluations printed are therefore too low, by up to USD 0.07 for both runs together. They have cost up to USD 0.60, not USD 0.53. The tables below have the price in, for every token that was not read from the cache in a request of 1,024 tokens or more. Amounts that are already stored in `provider_requests` stay as they are, and the price table in `/admin/troskovi` shows this price too now.
+- **The instructions are the same for every author now.** In the second run the writer of the notes had the same instructions every time, and 43 of 44 first drafts found them in the cache. The writers of posts had theirs beginning with the persona and found them in 6 of 52 requests. For the checkers, whose instructions ended with hints about the text, it was 6 of 211. Since then the persona, the task and the hints stand in the message with the data, after the instructions.
+- **Expected:** while the personas take sides, the instructions make up 2,000 to 2,700 tokens of every request for a post and for its check. When they come from the cache, the two together cost about a third less. The next paid run has to show it. Neutral personas have less than 1,024 tokens of instructions, so for them nothing changes.
+
 ### Political convictions
 
-Measured on 2026-12-31 by `npm run eval:serbian`, while the personas take sides (32 ordinary texts and 32 in Politika):
+Measured by `npm run eval:serbian`, while the personas take sides: 32 ordinary texts on 2026-12-31 and 32 in Politika on 2027-01-01:
 
 | Call              | Ordinary: input, output (reasoning), USD | Politika: input, output (reasoning), USD |
 | ----------------- | ---------------------------------------- | ---------------------------------------- |
-| Thread generation | 1,604, 446 (88), 0.00086                 | 1,606, 556 (117), 0.00099                |
-| Reply generation  | 2,011, 220 (42), 0.00067                 | 2,359, 271 (65), 0.00080                 |
-| Validation        | 1,677, 120 (10), 0.00047                 | 1,719, 131 (17), 0.00049                 |
+| Thread generation | 1,604, 446 (88), 0.00094                 | 1,688, 537 (94), 0.00107                 |
+| Reply generation  | 2,011, 220 (42), 0.00077                 | 2,435, 269 (66), 0.00093                 |
+| Validation        | 1,677, 120 (10), 0.00055                 | 1,721, 144 (28), 0.00059                 |
 
-A published post costs USD 0.0011 to 0.0015, against the USD 0.0008 to 0.0011 of neutral personas in the table above. At the daily maxima of the standard preset the difference is less than USD 0.05 a day.
+A published post cost USD 0.0013 to 0.0017, against the USD 0.0008 to 0.0011 of neutral personas in the table above. Since then the rules and the facts for the debates have grown by some 600 tokens, and the cache should more than make up for them.
 
 ### Notes about news
 
-Measured on 2026-12-31 by `npm run eval:notes`:
+Measured on 2026-12-31 by the second run of `npm run eval:notes`:
 
 | Call           | Calls | Input tokens (cached) | Output tokens (reasoning) | USD per call |
 | -------------- | ----: | --------------------: | ------------------------: | -----------: |
-| Writing a note |    44 |                 1,831 |                  162 (56) |      0.00056 |
-| Correcting it  |    10 |           2,082 (825) |                 250 (109) |      0.00057 |
-| Checking it    |    70 |                 1,432 |                 216 (108) |      0.00055 |
+| Writing a note |    44 |         1,912 (1,028) |                  161 (56) |      0.00044 |
+| Correcting it  |     8 |           2,136 (973) |                 247 (110) |      0.00061 |
+| Checking it    |    74 |            1,548 (17) |                  191 (85) |      0.00061 |
 
-With its share of corrections a finished note cost USD 0.0013. Since then the instructions have grown by some 300 tokens for both calls together, which adds less than USD 0.0001. The preset's 24 notes a day come to less than USD 1 a month, and 12 a day to half of that. A story that stays a headline costs only the first call, or nothing when the word list finds it. The notes are part of the same daily and monthly limits as everything else.
+With its share of corrections a finished note cost USD 0.0012, against USD 0.0015 in the first run. The preset's 24 notes a day come to less than USD 1 a month, and 12 a day to half of that. A story that stays a headline costs only the first call, or nothing when the word list finds it. The notes are part of the same daily and monthly limits as everything else.
 
 `npm run eval:notes` prints the averages of every run. Its bar allows at most USD 0.0014 per note.
 
 ### Posts about news
 
-Measured on 2026-12-31 by `npm run eval:posts`:
+Measured on 2026-12-31 by the second run of `npm run eval:posts`:
 
 | Call                       | Calls | Input tokens (cached) | Output tokens (reasoning) | USD per call |
 | -------------------------- | ----: | --------------------: | ------------------------: | -----------: |
-| Opening a thread           |    27 |           2,082 (395) |                 534 (137) |      0.00099 |
-| Writing a reply            |    25 |                 2,310 |                 370 (109) |      0.00091 |
-| Correcting either          |    11 |           2,468 (165) |                 564 (185) |      0.00114 |
-| Checking a thread or reply |   102 |            2,165 (98) |                  177 (66) |      0.00063 |
+| Opening a thread           |    27 |           2,215 (424) |                 504 (115) |      0.00106 |
+| Writing a reply            |    25 |                 2,437 |                  375 (97) |      0.00106 |
+| Correcting either          |     6 |                 2,727 |                 487 (134) |      0.00127 |
+| Checking a thread or reply |   105 |            2,254 (67) |                  180 (68) |      0.00076 |
 
-With corrections and stopped drafts included, a published thread cost USD 0.0021 and a published reply USD 0.0017. While the personas are neutral it is about USD 0.0003 less. Posts about other topics come to USD 0.0011 to 0.0015. The difference is the news rules in the instructions, the note, and the list of cited sentences.
+With corrections and stopped drafts included, a published post cost USD 0.0020, about the same as in the first run. Posts about other topics come to USD 0.0013 to 0.0017. The difference is the news rules in the instructions, the note, and the list of cited sentences.
 
-In the simulated news days (docs/ACCEPTANCE.md, step 4) some 60 posts a day were about news. At these prices they cost about USD 0.11 a day, which is some USD 0.03 more than as many other posts and fits into the daily limit of USD 0.50.
+In the simulated news days (docs/ACCEPTANCE.md, step 4) some 60 posts a day were about news. At these prices they cost about USD 0.12 a day, which is some USD 0.03 more than as many other posts and fits into the daily limit of USD 0.50.
 
-`npm run eval:posts` prints the averages of every run. It costs about USD 0.13 and stops at USD 0.20. Its bar allows at most USD 0.0025 per published post, with corrections and stopped drafts of that post included.
+`npm run eval:posts` prints the averages of every run. It costs about USD 0.10 and stops at USD 0.20. Its bar allows at most USD 0.0025 per published post, with corrections and stopped drafts of that post included.
 
 ## Model adoption
 

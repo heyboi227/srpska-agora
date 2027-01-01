@@ -150,6 +150,26 @@ describe("assembleGenerationContext", () => {
     expect(await politicsWhen(false)).toBeUndefined();
   });
 
+  it("names whoever speaks, and where they stand while the personas take sides", async () => {
+    const s = await setup();
+    const author = s.fx.personaAId;
+    const parent = await addRow(s, { body: "Na ovo se odgovara.", minute: 1, author });
+    await addRow(s, { body: "Ovo je rečeno usput.", minute: 2, author });
+    const speakersWhen = async (takesSides: boolean) => {
+      const params = { ...replyParams(s, parent.id), takesSides };
+      const { context } = await assembleGenerationContext(s.db, params, s.ctx.now());
+      const { threadAuthor, parentChain = [], recentComments = [] } = context;
+      return { threadAuthor, parentChain, recentComments };
+    };
+    const slavica = { author: "Slavica iz Zrenjanina", side: "Autonomaškinja" };
+    expect(await speakersWhen(true)).toEqual({
+      threadAuthor: slavica,
+      parentChain: [{ ...slavica, body: "Na ovo se odgovara." }],
+      recentComments: [{ ...slavica, body: "Ovo je rečeno usput." }],
+    });
+    expect(JSON.stringify(await speakersWhen(false))).not.toContain("side");
+  });
+
   it("gives a reply the thread's opening post, whitespace-folded and capped at 1,000 characters", async () => {
     const s = await setup();
     const long = `Početni post o ajvaru.${String.fromCharCode(10)}${"x".repeat(1500)}`;

@@ -1,4 +1,5 @@
 import type { AgoraConfig } from "@/lib/config/schema";
+import type { Voice } from "@/lib/context/persona";
 import { BudgetRefusedError } from "@/lib/costs/gateway";
 import { NOTE_LIMITS } from "@/lib/news/notes";
 import { checkPost, type NewsThread } from "@/lib/news/post-checks";
@@ -17,6 +18,7 @@ import {
   isAcceptableLanguage,
   type LanguageAssessment,
 } from "@/lib/serbian/detect";
+import { wordsInOtherDialect } from "@/lib/serbian/dialect";
 import { wordsInOtherScript } from "@/lib/serbian/other-script";
 import { findEncodingIssues } from "@/lib/serbian/script";
 import { findTopicalMarkers, type TopicalCheck } from "@/lib/serbian/topics";
@@ -39,6 +41,8 @@ export interface GateInput {
   body: string;
   /** Extra public prose validated for language and encoding only (e.g. a revision reason). */
   notes?: string[];
+  /** How the author writes. Without it either script will do, and so will either dialect. */
+  voice?: Voice;
   context: {
     communitySlug: string;
     communityName: string;
@@ -209,6 +213,13 @@ export function runFreeChecks(input: GateInput, config: AgoraConfig): FreeChecks
       ? []
       : [...new Set(wordsInOtherScript(`${title}\n${body}`))];
   if (strayWords.length > 0) codes.push("other_script_words");
+  // An author keeps to its own script and dialect, whatever it answers or writes about.
+  const { voice } = input;
+  if (voice && script && script !== voice.script) codes.push("wrong_script");
+  const foreignWords = voice?.dialect
+    ? [...new Set(wordsInOtherDialect(`${title}\n${body}`, voice.dialect))]
+    : [];
+  if (foreignWords.length > 0) codes.push("wrong_dialect");
   for (const note of notes) {
     const noteAssessment = assessSerbian(note);
     if (!isAcceptableLanguage(noteAssessment.outcome) && noteAssessment.tokens >= 3) {
@@ -241,6 +252,7 @@ export function runFreeChecks(input: GateInput, config: AgoraConfig): FreeChecks
   const named: DraftProblem[] = [
     ...wrongFacts,
     { code: "other_script_words", detail: strayWords.join(", ") },
+    { code: "wrong_dialect", detail: foreignWords.join(", ") },
   ];
   // Soft codes are recorded but do not block on their own.
   const problems = codes

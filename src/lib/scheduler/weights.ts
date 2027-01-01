@@ -67,6 +67,12 @@ export const REPLY_INTENT_WEIGHTS = [
   ["disagree", 0.3],
   ["alternative_interpretation", 0.2],
 ] as const;
+/** In Politika, while the personas take sides: whoever goes there wants to argue. */
+export const DEBATE_INTENT_WEIGHTS = [
+  ["disagree", 0.7],
+  ["add_context", 0.15],
+  ["ask_question", 0.15],
+] as const;
 
 /** Snapshot bounds: what one tick looks at. */
 export const SNAPSHOT_LIMITS = {

@@ -39,6 +39,8 @@ export interface Usage {
   reasoningTokens: number;
   /** Input tokens served from the provider's prompt cache (a subset of inputTokens). */
   cachedInputTokens: number;
+  /** Input tokens put into that cache, at a price of their own (also a subset). */
+  cacheWriteTokens?: number;
   estimatedCostUsd: number;
 }
 
@@ -77,32 +79,40 @@ export interface FactItem {
   /** The article's id; a model gets a short name instead ("S1"), and the server translates. */
   id: string;
   publisher: string;
-  title: string;
+  /** Missing in a discussion about news: there only what the forum's own note says counts. */
+  title?: string;
   summary: string;
   /** ISO time; only the day when the publisher gives no more than that. */
   publishedAt: string;
 }
 
-/** A news story as its discussion gets to know it: headlines and the forum's own checked note. */
+/**
+ * A news story as its discussion gets to know it: the forum's own checked note and
+ * who reports what it says. Nobody has checked the headlines, so they are not here.
+ */
 export interface StoryContext {
-  headlines: {
+  sources: {
     /** "S1", "S2"...: cited like a fact. */
     id: string;
     publisher: string;
-    title: string;
     /** ISO time; only the day when the publisher gives no more than that. */
     publishedAt: string;
-    /** Came or changed after the discussion began, and nobody has mentioned it yet. */
+    /** Came or changed after the discussion began, and nobody there has told what it says. */
     isNew: boolean;
   }[];
-  /** What is reported, sentence by sentence, with the headlines behind each. */
+  /** What is reported, sentence by sentence, with the sources of each. */
   report: EvidencedClaim[];
   /** What the sources leave open. */
   unclear: string | null;
 }
 
-export interface ConversationTurn {
+export interface Speaker {
   author: string;
+  /** Where the author stands in politics, in a few words, while the personas take sides. */
+  side?: string;
+}
+
+export interface ConversationTurn extends Speaker {
   body: string;
 }
 
@@ -119,6 +129,8 @@ export interface GenerationRequest {
     threadTitle?: string;
     /** The thread's opening post (published text only, truncated), for replies and summaries. */
     threadBody?: string;
+    /** Who wrote it, for replies. */
+    threadAuthor?: Speaker;
     threadSummary?: string;
     parentChain?: ConversationTurn[];
     recentComments?: ConversationTurn[];

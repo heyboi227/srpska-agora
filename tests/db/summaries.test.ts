@@ -18,6 +18,7 @@ import type {
   TextGenerationProvider,
 } from "@/lib/providers/types";
 import { getLatestThreadSummary } from "@/lib/queries/threads";
+import { latinToCyrillic } from "@/lib/serbian/latin-to-cyrillic";
 import { articles, sources } from "@/lib/db/schema";
 import { makeContext, seedMinimal, SERBIAN_THREAD, testDb } from "./helpers";
 
@@ -277,6 +278,25 @@ describe("summarizeThread", () => {
     if (result.status !== "quarantined") return;
     expect(result.codes).toContain("summary_too_long");
     expect(await s.db.select().from(threadSummaries)).toHaveLength(0);
+  });
+
+  it("keeps to the script of the thread", async () => {
+    const s = await setup();
+    await addComments(s, EVERY);
+    const inner = s.ctx.providers.generation;
+    const inCyrillic: TextGenerationProvider = {
+      ...inner,
+      generate: async (request, signal) => {
+        const result = await inner.generate(request, signal);
+        return { ...result, body: latinToCyrillic(result.body) };
+      },
+    };
+    s.ctx.providers = { ...s.ctx.providers, generation: inCyrillic };
+    const summary = { actionKey: "sum:script", threadId: s.threadId };
+    expect(await summarizeThread(summary, s.ctx)).toMatchObject({
+      status: "quarantined",
+      codes: ["wrong_script"],
+    });
   });
 
   it("force writes a summary that is not due", async () => {

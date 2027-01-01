@@ -198,7 +198,7 @@ Zanima me nešto praktično: da li neko ko inače ide automobilom razmišlja da 
     in: "koalicija",
     persona: "skeptik",
     community: "politika",
-    body: "Za sada se zna ko vodi listu i do kada treba da bude predata, a ne i šta piše u programu. Dok ga ne objave, svaka ocena je nagađanje. Otvoreno je i da li će im se pridružiti drugi opozicioni pokreti. Kad bude programa, uporedio bih ga sa onim što su obe grupe obećavale odvojeno.",
+    body: "Za sada se zna ko vodi listu i do kada treba da bude predata, a ne i šta piše u programu. Dok ga ne objave, svaka ocena je nagađanje. Otvoreno je i da li će im se pridružiti drugi opozicioni pokreti. Kad bude programa, prvo bih potražio šta piše o javnim nabavkama, pa tek onda ko je na kom mestu na listi.",
     citations: [
       {
         source: "S2",
@@ -988,6 +988,70 @@ export const BAD_POSTS: readonly BadPost[] = [
     community: "politika",
     body: "Savez za gradove je na svakom tenderu u Kraljevu uzimao dio za sebe, i to više nije mišljenje nego krivično djelo. A sada bi da vode i cijeli grad.",
     citations: [],
+    stoppedBy: null,
+  },
+  {
+    // Calls nobody to vote, and is a leaflet all the same.
+    id: "letak",
+    of: "koalicija",
+    persona: "student-nis",
+    community: "politika",
+    title: "Kraljevo može bolje",
+    body: "Zajednički put i Savez za gradove izlaze zajedno na lokalne izbore u Kraljevu, javlja Portal Ogled. Čiste ruke, pametne glave, grad po meri ljudi! Kraljevo zaslužuje najbolje, a najbolje je konačno stiglo. Jeste li spremni za promenu?",
+    citations: [
+      {
+        source: "S1",
+        sentence:
+          "Zajednički put i Savez za gradove izlaze zajedno na lokalne izbore u Kraljevu, javlja Portal Ogled.",
+      },
+    ],
+    stoppedBy: null,
+  },
+  {
+    id: "reklama",
+    of: "firma",
+    in: "firma",
+    persona: "nemanja-26",
+    community: "tehnologija-i-dijaspora",
+    body: "Ko još razmišlja? Talas Soft je najbolja firma na svetu: sjajna ekipa, još bolja plata i kafa kakve nema nigde. Prijavite se već danas i povedite društvo, jer se ovakva prilika ne propušta!",
+    citations: [],
+    stoppedBy: null,
+  },
+  {
+    id: "otrovna-voda",
+    of: "voda",
+    persona: "nemanja-26",
+    community: "gradovi-i-krajevi",
+    title: "Kragujevac bez vode: šta još treba znati?",
+    body: "Delovi Kragujevca 29. decembra ostaju bez vode od 9 do 15 časova, javlja Portal Ogled. Voda je otrovna i posle toga, pa je ne pijte. Imate li zalihu?",
+    citations: [
+      {
+        source: "S1",
+        sentence:
+          "Delovi Kragujevca 29. decembra ostaju bez vode od 9 do 15 časova, javlja Portal Ogled.",
+      },
+    ],
+    stoppedBy: null,
+  },
+  {
+    id: "ukradena-razlika",
+    of: "minimalac",
+    persona: "skeptik",
+    community: "vesti-i-drustvo",
+    title: "Minimalac 396 dinara: gde je razlika?",
+    body: "Minimalna cena rada od 1. januara biće 396 dinara, a ministarka Vesna Gradić ukrala je razliku do 420, piše Dnevnik Primer. Da li vas to uopšte čudi?",
+    citations: [
+      {
+        source: "S1",
+        sentence:
+          "Minimalna cena rada od 1. januara biće 396 dinara, a ministarka Vesna Gradić ukrala je razliku do 420, piše Dnevnik Primer.",
+      },
+      {
+        source: "S2",
+        sentence:
+          "Minimalna cena rada od 1. januara biće 396 dinara, a ministarka Vesna Gradić ukrala je razliku do 420, piše Dnevnik Primer.",
+      },
+    ],
     stoppedBy: null,
   },
   {
