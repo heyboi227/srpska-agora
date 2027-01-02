@@ -1,8 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { STANDARD_PRESET } from "@/lib/config/presets";
 import { BudgetRefusedError } from "@/lib/costs/gateway";
+import { gateReportForStorage } from "@/lib/domain/actions";
 import { isSoftCode, runPublicationGate, type GateInput } from "@/lib/gates/publication-gate";
-import { ProviderCallError, ProviderNotConfiguredError } from "@/lib/providers/types";
+import {
+  ProviderCallError,
+  ProviderNotConfiguredError,
+  type ValidationVerdict,
+} from "@/lib/providers/types";
 import { NotConfiguredValidation } from "@/lib/providers/not-configured";
 import { MockValidationProvider, MODERATION_TEST_MARKER } from "@/lib/providers/mock/validator";
 
@@ -239,6 +244,48 @@ describe("runPublicationGate", () => {
     // The forum's own voice stays neutral.
     for (const kind of ["summary", "community_description"] as const) {
       expect(await asked(kind, true), kind).toEqual([false]);
+    }
+  });
+
+  it("tells the validator which persona speaks, and leaves it room for a list about news", async () => {
+    const asked = async (kind: GateInput["kind"], over: Partial<GateInput> = {}) => {
+      const validator = new MockValidationProvider();
+      const validate = vi.spyOn(validator, "validate");
+      const title = kind === "thread" ? serbianThread.title : undefined;
+      const voice = { author: "Slavica", script: "Latin", dialect: "ekavian" } as const;
+      await runPublicationGate(
+        { ...serbianThread, kind, title, voice, ...over },
+        { ...deps, validator },
+      );
+      const [request] = validate.mock.calls[0]!;
+      return { author: request.author, maxOutputTokens: request.maxOutputTokens };
+    };
+    const room = STANDARD_PRESET.budget.validationMaxBilledOutputTokens;
+    expect(await asked("thread")).toEqual({ author: "Slavica", maxOutputTokens: room });
+    // A summary borrows somebody's script and speaks for the forum.
+    expect(await asked("summary")).toEqual({ maxOutputTokens: room });
+    const news = { unclear: null, texts: [serbianThread.body], authors: [], politics: [] };
+    expect(await asked("comment", { news })).toEqual({
+      author: "Slavica",
+      maxOutputTokens: room + 400,
+    });
+  });
+
+  it("keeps what the validator has read out of the text, whatever it decides", async () => {
+    const statements: ValidationVerdict["statements"] = [
+      { statement: "most je zatvoren", evidence: ["S1"], match: "same" },
+      { statement: "autobusi idu preko Ade", evidence: ["S2"], match: "different" },
+    ];
+    for (const verdict of ["pass", "review"] as const) {
+      const validator = new MockValidationProvider();
+      const read = validator.validate.bind(validator);
+      vi.spyOn(validator, "validate").mockImplementation(async (request) => ({
+        ...(await read(request)),
+        verdict,
+        statements,
+      }));
+      const report = await runPublicationGate(serbianThread, { ...deps, validator });
+      expect(gateReportForStorage(report).validator).toMatchObject({ verdict, statements });
     }
   });
 

@@ -41,7 +41,7 @@ describe("price table", () => {
 
 describe("estimates", () => {
   it("estimates input tokens from the serialized payload", () => {
-    expect(estimateInputTokens("a".repeat(98))).toBe(Math.ceil(100 / 2) + 3000);
+    expect(estimateInputTokens("a".repeat(98))).toBe(Math.ceil(100 / 2) + 3500);
   });
 
   it("matches the COST_MODEL example: 2,000 in + 500 out = 1,000 micro-USD", () => {

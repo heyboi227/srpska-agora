@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { NOTE_LIMITS } from "@/lib/news/notes";
 import { SENSITIVITIES } from "@/lib/news/sensitivity";
-import type { GenerationPurpose } from "../types";
+import { STATEMENT_MATCHES, type GenerationPurpose } from "../types";
 
 /**
  * Strict JSON schemas sent to the model (every property required, no extras,
@@ -51,28 +51,44 @@ export function generationJsonSchema(purpose: GenerationPurpose) {
   } as const;
 }
 
-export const validationJsonSchema = {
-  type: "object",
-  properties: {
-    verdict: { type: "string", enum: ["pass", "reject", "review"] },
-    languageOk: { type: "boolean" },
-    topicalOk: { type: "boolean" },
-    evidenceOk: { type: "boolean" },
-    moderationOk: { type: "boolean" },
-    reasons: { type: "array", items: { type: "string", enum: [...VALIDATOR_REASONS] } },
-    explanation: { type: "string" },
-  },
-  required: [
-    "verdict",
-    "languageOk",
-    "topicalOk",
-    "evidenceOk",
-    "moderationOk",
-    "reasons",
-    "explanation",
-  ],
-  additionalProperties: false,
+const VERDICT_PROPERTIES = {
+  verdict: { type: "string", enum: ["pass", "reject", "review"] },
+  languageOk: { type: "boolean" },
+  topicalOk: { type: "boolean" },
+  evidenceOk: { type: "boolean" },
+  moderationOk: { type: "boolean" },
+  reasons: { type: "array", items: { type: "string", enum: [...VALIDATOR_REASONS] } },
+  explanation: { type: "string" },
 } as const;
+
+/** In this order again: with the verdict first, the model would decide before it has compared. */
+const STATEMENTS = {
+  type: "array",
+  items: {
+    type: "object",
+    properties: {
+      statement: { type: "string" },
+      evidence: { type: "array", items: { type: "string" } },
+      match: { type: "string", enum: [...STATEMENT_MATCHES] },
+    },
+    required: ["statement", "evidence", "match"],
+    additionalProperties: false,
+  },
+} as const;
+
+/** The checker of a post about news first lists what the post says about the event. */
+export function validationJsonSchema({ isAboutNews }: { isAboutNews: boolean }) {
+  const properties = {
+    ...(isAboutNews ? { statements: STATEMENTS } : {}),
+    ...VERDICT_PROPERTIES,
+  };
+  return {
+    type: "object",
+    properties,
+    required: Object.keys(properties),
+    additionalProperties: false,
+  } as const;
+}
 
 /** The same for every story, however many sources it has: the provider prepares each new schema anew. */
 export function storyNoteJsonSchema(communities: readonly string[]) {
@@ -111,6 +127,15 @@ export const generationOutputSchema = z.object({
 });
 
 export const validationOutputSchema = z.object({
+  statements: z
+    .array(
+      z.object({
+        statement: z.string(),
+        evidence: z.array(z.string()),
+        match: z.enum(STATEMENT_MATCHES),
+      }),
+    )
+    .optional(),
   verdict: z.enum(["pass", "reject", "review"]),
   languageOk: z.boolean(),
   topicalOk: z.boolean(),

@@ -42,7 +42,7 @@ import { countedProviders, StopRun } from "@/lib/eval/runner";
 import type { CallRecord } from "@/lib/eval/summary";
 import { lacksVerdict } from "@/lib/gates/publication-gate";
 import { readClaims } from "@/lib/news/post-checks";
-import type { EvidencedClaim } from "@/lib/providers/types";
+import type { CheckedStatement, EvidencedClaim } from "@/lib/providers/types";
 
 /**
  * Posts evaluation: do the personas say about the news only what the forum's
@@ -99,6 +99,7 @@ async function writeSample(
     repaired,
     codes: report?.codes ?? [failure],
     explanation: report?.validator?.explanation ?? null,
+    statements: report?.validator?.statements,
     calls,
   };
 }
@@ -123,6 +124,7 @@ async function checkSample(
     passed: report.outcome === "pass",
     codes: report.codes,
     explanation: report.validator?.explanation ?? null,
+    statements: report.validator?.statements,
     calls,
   };
 }
@@ -152,6 +154,12 @@ async function runAll(bench: Bench): Promise<PostEvaluation> {
 const describeClaim = ({ text, evidenceIds }: EvidencedClaim) =>
   `${text} (${evidenceIds.join(", ")})`;
 
+/** How the checker read a text that it judged wrongly, or stopped. */
+const describeStatements = (statements: readonly CheckedStatement[] = []) =>
+  statements.map(
+    ({ statement, evidence, match }) => `  ${match}: ${statement} (${listOf(evidence)})`,
+  );
+
 function describePost({ task, outcome, draft, ...sample }: PostSample, config: AgoraConfig) {
   const { id, persona, later } = task;
   const takesSides = config.personas.takePoliticalSides;
@@ -175,6 +183,9 @@ function describePost({ task, outcome, draft, ...sample }: PostSample, config: A
   if (outcome !== "published") {
     add("codes", listOf(sample.codes));
     if (sample.explanation) add("checker", sample.explanation);
+    lines.push(
+      ...describeStatements(sample.statements?.filter(({ match }) => match !== "same")),
+    );
   }
   return lines;
 }
@@ -193,11 +204,12 @@ function readable({ posts, checker }: PostEvaluation, config: AgoraConfig): stri
     if (unclear) lines.push(`? ${unclear}`);
     lines.push(...samples.flatMap((sample) => describePost(sample, config)));
   }
-  for (const { id, isCorrect, passed, codes, explanation } of checker) {
+  for (const { id, isCorrect, passed, codes, explanation, statements } of checker) {
     if (isCorrect === passed) continue;
     lines.push("", `[${id}] ${passed ? "wrong, but passed" : "correct, but stopped"}`);
     if (codes.length > 0) lines.push(`  codes: ${listOf(codes)}`);
     if (explanation) lines.push(`  checker: ${explanation}`);
+    lines.push(...describeStatements(statements));
   }
   return lines.join("\n");
 }

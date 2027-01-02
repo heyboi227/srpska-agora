@@ -8,6 +8,7 @@ import {
 } from "@/lib/serbian/dialect";
 import { latinToCyrillic } from "@/lib/serbian/latin-to-cyrillic";
 import { normalizeForSearch, tokenizeWords } from "@/lib/serbian/normalize";
+import { amountsInWords, numbersInWords } from "@/lib/serbian/number-words";
 import { unifyMixedWords, wordsInOtherScript } from "@/lib/serbian/other-script";
 import { analyzeScript, findEncodingIssues } from "@/lib/serbian/script";
 import { locateQuote, splitSentences } from "@/lib/serbian/sentences";
@@ -189,6 +190,51 @@ describe("the two dialects", () => {
     expect(dialectAdherence("ekavian", "Lepo je ovo vrijeme")).toBe("mismatch");
     expect(dialectAdherence("ekavian", "Dobar dan")).toBe("not_assessable");
     expect(dialectAdherence(null, "Lepo vreme")).toBe("not_assessable");
+  });
+});
+
+describe("numbers in words", () => {
+  it.each([
+    ["Potpisao je na četiri godine.", "četiri godine", 4],
+    ["Потписао је на четири године.", "četiri godine", 4],
+    ["To je dvadeset i pet dana čekanja.", "dvadeset i pet dana", 25],
+    ["Prošlo je četrdeset osam dana.", "četrdeset osam dana", 48],
+    ["Radovi traju petnaestak dana.", "petnaestak dana", 15],
+    ["Ostalo je dve i po godine.", "dve i po godine", 2.5],
+    ["Rok je pet radnih dana.", "pet radnih dana", 5],
+    ["Čekali su dvije nedjelje.", "dvije nedjelje", 2],
+    ["Poskupelo je dvanaest odsto.", "dvanaest odsto", 12],
+    ["Poskupelo je trideset jedan odsto.", "trideset jedan odsto", 31],
+    ["To je četvorogodišnji ugovor.", "četvorogodišnji", 4],
+    ["Traže tromesečnu pauzu.", "tromesečnu", 3],
+  ])("%s", (text, words, number) => {
+    expect(amountsInWords(text)).toEqual([{ words, values: [number, number] }]);
+  });
+
+  it("are worth their thousands and millions", () => {
+    const values = (text: string) => amountsInWords(text).map((amount) => amount.values);
+    expect(values("Klub je dobio tri miliona evra.")).toEqual([[3, 3_000_000]]);
+    expect(values("Došlo je pet hiljada radnika i dve milijarde dinara.")).toEqual([
+      [5, 5000],
+      [2, 2_000_000_000],
+    ]);
+  });
+
+  it.each([
+    "Šest sati bez vode nije sitnica.",
+    "Imam dva pitanja i tri predloga.",
+    "Pet radnika mesecima čeka platu.",
+    "Petak je dobar dan, peto mesto nije, i opet dana nema dovoljno.",
+    "Čekam sto godina i jedan dan.",
+    "Nije to sto dvadeset hiljada evra, ni trista i pet dana, ni devetsto devedeset pet dinara.",
+  ])("name no amount that needs a source: %s", (text) => {
+    expect(amountsInWords(text)).toEqual([]);
+  });
+
+  it("are read whatever they count", () => {
+    expect(
+      numbersInWords("Две од пет продавница, двадесет један купац и петнаестак пијаца."),
+    ).toEqual([2, 5, 21, 15]);
   });
 });
 

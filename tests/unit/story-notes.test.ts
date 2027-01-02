@@ -227,6 +227,31 @@ describe("numbers and names", () => {
     ).toEqual(["28"]);
   });
 
+  it.each([
+    ["Radovi traju pet dana", "Radiće se 5 dana."],
+    ["Radovi traju 5 dana", "Radiće se pet dana, a možda i petodnevno."],
+    ["Dug od 2.000 evra", "Dug je dve hiljade evra."],
+    ["Dug od dve hiljade evra", "Dug je 2 hiljade evra."],
+    ["Most košta 2,5 miliona evra", "Most košta dva i po miliona evra."],
+    ["Most košta dva i po miliona evra", "Most košta 2,5 miliona evra."],
+    ["Most košta 2.500.000 evra", "Мост кошта два и по милиона евра."],
+    ["Мост затворен три месеца", "Radovi traju tri meseca."],
+    ["Trodnevni sajam kod mosta", "Sajam je trodnevni, pa će tri dana biti gužve."],
+  ])("may be written out or in figures: %s", (title, text) => {
+    expect(unknown(text, source(title))).toEqual(nothing);
+  });
+
+  it("written out, they need a source like any other, and the day of a month is none", () => {
+    const most = source("Most zatvoren do 4. januara", "Otvara se 2.1. ili 4.1.2027.");
+    expect(unknown("Radovi traju četiri nedelje.", most).numbers).toEqual(["četiri nedelje"]);
+    expect(unknown("Радови трају две недеље.", most).numbers).toEqual(["dve nedelje"]);
+    // Nor does a length in weeks name a day: 2 January is five days after the publication.
+    for (const day of ["2. januara", "5. januara"]) {
+      const weeks = source("Radovi traju pet sedmica");
+      expect(unknown(`Otvara se ${day}`, weeks).numbers).toEqual([day]);
+    }
+  });
+
   it("must stand in the source the sentence names, not in another one", () => {
     const sources = sourcesOf(noteCase("minimalac"));
     const point = { text: "Tražio je 420 dinara po satu.", sourceIds: ["S1"] };
@@ -285,8 +310,8 @@ describe("the other free checks", () => {
   it("hold a note to the dialect of the pages around it", () => {
     const note = (text: string) => ({ points: [{ text, sourceIds: ["S1"] }], unclear: null });
     const passed = (text: string) => freeCodes(note(text), sourcesOf(noteCase("most")));
-    expect(passed("Most je zatvoren dve nedelje zbog radova na putu.")).toEqual([]);
-    expect(passed("Most je zatvoren dvije nedjelje zbog radova na putu.")).toEqual([
+    expect(passed("Most je zatvoren zbog radova, a nigde ne piše do kada.")).toEqual([]);
+    expect(passed("Most je zatvoren zbog radova, a nigdje ne piše do kada.")).toEqual([
       "wrong_dialect",
     ]);
   });

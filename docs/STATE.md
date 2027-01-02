@@ -85,7 +85,7 @@ Step 4, discussions (2026-12-28):
 - When a story changes, the thread gets a reply that says what is new. Readers see the mark "Dopunjeno" and the articles that have arrived since.
 - About half of a day's new threads are about news. While the personas are neutral, party politics takes at most a third of a community's new threads in seven days, by the mark of the note or by the words of the thread. Since 2026-12-30 they are not neutral; see the next part.
 - Hiding a story hides its thread and asks for a public explanation. Of a hidden thread readers see only that explanation. `/admin/vesti` lists every discussed story, the dashboard warns when one has become sensitive, and `/admin/karantin` shows the words at fault.
-- `npm run eval:posts` measures the live model on 101 invented samples. It costs about USD 0.10 and stops at USD 0.20. Two runs on 2026-12-31, the second after the first corrections; see "Paid evaluations" below.
+- `npm run eval:posts` measures the live model on 105 invented samples. It costs about USD 0.10 and stops at USD 0.20. Two runs on 2026-12-31 and a third on 2027-01-02, each after corrections; see "Paid evaluations" below.
 - Migrations `0006` and `0007`, no new dependency. Evidence and gaps in docs/ACCEPTANCE.md.
 
 Step 4, politics (2026-12-30):
@@ -152,7 +152,7 @@ Repeated evaluations (2026-12-31 and 2027-01-01):
 - Corrected since then: a persona gets no headline any more, every author is held to its own script and dialect, marks such as "[S1]" go, and a note gives dates instead of weekdays.
 - After reading the debates the owner asked for more: "Go further, as long as the guidelines permit it." The rules for debates are new, the background text has the ten biggest disputes beside who governs, eight personas have sharper convictions, and in Politika most replies disagree. The limits follow OpenAI's rules as read that day (docs/AGENT_POLICY.md, "What OpenAI permits").
 - The price of putting a request into the provider's cache is counted now. It was missing in every sum before, by up to USD 0.07 for all paid evaluations together.
-- `npm run eval:posts` and the political run have to be repeated before the trial. No migration and no new dependency; `npm run db:seed` brings the convictions into an existing database.
+- `npm run eval:posts` and the political run had to be repeated before the trial; see "Third run" below. No migration and no new dependency; `npm run db:seed` brings the convictions into an existing database.
 
 Decisions added during these corrections:
 
@@ -161,6 +161,19 @@ Decisions added during these corrections:
 - A dialect is wrong only when the other one leads. One foreign word can be a name or an expression.
 - Debates are planned in Politika alone. Elsewhere a persona may take its side, but the forum is not to turn into one long quarrel.
 - No party may be recommended to readers, not even indirectly, although the owner asked for sharper debates. That is the line OpenAI draws, and crossing it can cost the account.
+
+Third run (2027-01-02):
+
+- The owner ran the posts and the political texts once more. The debates met all five bars, the posts six of seven: four of 22 threads were stopped, and three of 41 published posts had a fault. Results and corrections are in docs/ACCEPTANCE.md ("The third run").
+- Corrected since then: code reads numbers in words ("četiri godine", "dva i po miliona") like figures, the checker compares before it decides, both models know how an author may speak of itself, a claim stays a claim in a title too, and the list of worn out phrases is longer.
+- `npm run eval:posts` has to run once more before the trial. No migration and no new dependency; `npm run db:seed` brings the new style of "Goran iz Beča" into an existing database.
+
+Decisions added during these corrections:
+
+- The checker writes its comparison before its verdict, and code holds it to what it wrote. That costs USD 0.0001 to 0.0002 per check. A second checker or a higher effort would cost a multiple, and the effort is the owner's decision.
+- The checker learns the name of an author and nothing else about it. Its biography or its convictions could excuse a text.
+- Of numbers in words code reads only lengths of time, shares and sums. "Dva pitanja" and "šest sati bez vode" are no statistics, and sending them back would cost a correction for nothing.
+- Every stored check keeps the checker's list, so that after the trial one can see how it read a text that it should have stopped.
 
 ## Phase 2: what was delivered
 
@@ -178,7 +191,7 @@ Decisions added during implementation:
 
 - The `scheduler` configuration section uses zod `prefault` defaults, so revisions stored before Phase 2 still parse.
 - Money is integer micro-USD; USD per 1M tokens equals micro-USD per token. Budget windows follow UTC, content maxima follow the Belgrade day, and the worker runs on database time.
-- The cost gateway wraps the providers. Providers that are not configured bypass it, so "not configured" is never reported as a budget refusal. Estimates: request JSON length ÷ 2 plus 2,000 tokens for input (3,000 since 2027-01-01, at the price of cache writes); output equals `max_output_tokens`.
+- The cost gateway wraps the providers. Providers that are not configured bypass it, so "not configured" is never reported as a budget refusal. Estimates: request JSON length ÷ 2 plus 2,000 tokens for input (3,500 since 2027-01-02, at the price of cache writes); output equals `max_output_tokens`.
 - Stages: normal above 40 % of the daily limit remaining, reduced above 20 %, minimal above 5 %, paused below that or when one more action no longer fits (twice the average recent reservation).
 - Ambiguous calls count in full; open reservations become ambiguous after 15 minutes and settle at their estimate after an hour.
 - Jobs retry transient validator failures with the stored draft; admin and moderation paths still quarantine. At most one paid repair per action key, also across retries. Validator rejections are quarantined without a repair.
@@ -226,23 +239,22 @@ Decisions added during implementation:
 
 On 2026-12-28 the owner chose the scope "feeds only, no paid search": the five steps below, one pull request each, with at most USD 1 of live test calls and a 24-hour live trial on a day the owner picks. The scope targets acceptance criteria 7, 8, 9 and 17 in docs/ACCEPTANCE.md.
 
-| Step             | Status                                                                                                     |
-| ---------------- | ---------------------------------------------------------------------------------------------------------- |
-| 1. Reading feeds | complete (2026-12-28), switched off until the owner turns it on                                            |
-| 2. Stories       | complete (2026-12-28), without model calls                                                                 |
-| 3. Fact notes    | complete (2026-12-28), written only in live mode                                                           |
-| 4. Discussions   | complete (2026-12-28), written only in live mode                                                           |
-| 5. Proof         | simulated day complete (2026-12-28), paid evaluations on 2026-12-31 and 2027-01-01; the live trial is open |
+| Step             | Status                                                                                                                 |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| 1. Reading feeds | complete (2026-12-28), switched off until the owner turns it on                                                        |
+| 2. Stories       | complete (2026-12-28), without model calls                                                                             |
+| 3. Fact notes    | complete (2026-12-28), written only in live mode                                                                       |
+| 4. Discussions   | complete (2026-12-28), written only in live mode                                                                       |
+| 5. Proof         | simulated day complete (2026-12-28), paid evaluations on 2026-12-31, 2027-01-01 and 2027-01-02; the live trial is open |
 
 Left out on purpose: paid web search (its results carry no publication date; `maxPaidSearchCallsPerDay` stays unused), article pages, photos, the 256 MiB fetch cache from the earlier outline, curator automation (Phase 4), hosting and backups (Phase 5), and a change of model.
 
 ## Unresolved dependencies
 
 - Written permission from RTS and N1 before their feeds may be switched on.
-- The paid test of the posts about news (`npm run eval:posts`, about USD 0.10) needs the OpenAI key on the owner's machine. It missed two bars in its second run and has to run again with the corrections before live mode is switched on for news. The notes (`npm run eval:notes`) met all of theirs.
-- The political instructions changed after the second paid run. `npm run eval:serbian -- --efforts low --max-usd 0.1 --community politika` (about USD 0.05) shows how the personas argue now.
+- The paid test of the posts about news (`npm run eval:posts`, about USD 0.10) needs the OpenAI key on the owner's machine. It missed one of its seven bars in the third run and has to run once more with the corrections before live mode is switched on for news. The notes (`npm run eval:notes`) and the debates in Politika met all of theirs.
 - The background text about Serbian politics is of 2027-01-01. A new government was expected in the middle of January. Check the text before live mode is switched on.
-- Of the USD 1 for live tests up to USD 0.60 is spent. After the two repeated tests some USD 0.25 is left for the trial. It is expected to cost about that much, but the preset "standardni" allows USD 0.50 a day, so the owner has to say before that day whether it may cost more.
+- Of the USD 1 for live tests up to USD 0.72 is spent. After one more posts test some USD 0.18 is left for the trial, which is expected to cost about as much (docs/COST_MODEL.md, "A day of live mode"). The preset "standardni" allows USD 0.50 a day, so the owner has to say before that day whether it may cost more.
 - A day for the 24-hour live trial, with the office machine running all the time (docs/OPERATIONS.md, "A live trial"). It comes after the paid tests.
 - Lasting news discussions need live mode and a worker that runs all the time. Until Phase 5 that is the owner's office machine.
 - Hosting account, domain and backup bucket: needed in Phase 5.

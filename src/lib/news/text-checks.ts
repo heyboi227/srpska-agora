@@ -1,4 +1,5 @@
 import { foldSerbianDiacritics } from "@/lib/serbian/normalize";
+import { amountsInWords, numbersInWords } from "@/lib/serbian/number-words";
 import { cyrillicToLatin } from "@/lib/serbian/transliterate";
 import { belgradeParts } from "@/lib/time";
 import { dropEnding, plainNumber, STEM_CHARS } from "./matching";
@@ -55,9 +56,8 @@ const WEEKDAYS: readonly [RegExp, readonly number[]][] = [
   [/^ned(?:j)?elj(?:a|e|i|u|om|n\p{L}+)$/u, [0]],
   [/^vikend/, [6, 0]],
 ];
-/** "Za tri dana", "pre dva dana", "pet dana". */
-const SOME_DAYS = /\b([1-7]|dva|tri|cetiri|pet|sest|sedam)\s+dana\b/g;
-const NUMBER_WORDS = ["dva", "tri", "cetiri", "pet", "sest", "sedam"];
+/** "Za 3 dana", "pre 2 dana", "5 dana". */
+const SOME_DAYS = /\b([1-7])\s+dana\b/gi;
 
 /** An address of a site or a person: "https:", "www.", "ime@", "@ime", "nesto.rs". */
 const LINK = /\S*(?:https?:|www\.|[\p{L}\d]@|@[\p{L}\d]|[\p{L}\d]\.\p{L}{2,})\S*/iu;
@@ -158,6 +158,8 @@ export interface Vocabulary {
   forms: ReadonlySet<string>;
   roots: readonly string[];
   numbers: ReadonlySet<string>;
+  /** The numbers that count something, "3" for "tri" too, and not the days of a month. */
+  quantities: ReadonlySet<string>;
   /** "28.12." for every day that a source speaks of: "u ponedeljak", "juče", "28.12.". */
   days: ReadonlySet<string>;
   /** The years around the publications. */
@@ -166,6 +168,14 @@ export interface Vocabulary {
 
 const numbersIn = (text: string) =>
   (text.match(/\d+(?:[.,:]\d+)*/g) ?? []).map((raw) => plainNumber(raw).replace(":", ","));
+
+/** As `plainNumber` writes them: "2,5". */
+const inFigures = (value: number) => String(value).replace(".", ",");
+
+const quantitiesIn = (text: string) => [
+  ...numbersIn(cyrillicToLatin(text).replace(DATE, " ").replace(SHORT_DATE, " ")),
+  ...numbersInWords(text).map(inFigures),
+];
 
 const dayKey = ({ day, month }: { day: number; month: number }) => `${day}.${month}.`;
 
@@ -182,8 +192,11 @@ function daysNamed({ title, excerpt, publishedAt }: SourceText): string[] {
     );
   const relative = mean(RELATIVE_DAYS);
   const weekdays = mean(WEEKDAYS);
-  for (const [, count = ""] of fold(cyrillicToLatin(text)).matchAll(SOME_DAYS)) {
-    const days = Number(count) || NUMBER_WORDS.indexOf(count) + 2;
+  const inWords = amountsInWords(text).filter(({ words }) => /^\p{L}+\s+dana$/iu.test(words));
+  for (const days of [
+    ...[...cyrillicToLatin(text).matchAll(SOME_DAYS)].map(([, count]) => Number(count)),
+    ...inWords.flatMap(({ values }) => values),
+  ]) {
     relative.add(days).add(-days);
   }
 
@@ -220,6 +233,7 @@ export function readVocabulary(
     forms: new Set(words.flatMap((word) => forms(word.folded))),
     roots: words.flatMap(placeRoots),
     numbers: new Set(texts.flatMap(numbersIn)),
+    quantities: new Set(texts.flatMap(quantitiesIn)),
     days: new Set(sources.flatMap(daysNamed)),
     years: new Set(years),
   };
@@ -241,10 +255,17 @@ export function unknownNumbers(text: string, known: Vocabulary): string[] {
     },
   );
   const numbers = numbersIn(undated).filter(
-    (number) => !known.numbers.has(number) && !known.years.has(number),
+    (number) =>
+      !known.numbers.has(number) && !known.quantities.has(number) && !known.years.has(number),
   );
-  return [...unknown, ...numbers];
+  return [...unknown, ...numbers, ...unknownAmounts(text, known)];
 }
+
+/** "Četiri godine" and "tri miliona" when no source has that number, in words or in figures. */
+export const unknownAmounts = (text: string, { quantities }: Vocabulary): string[] =>
+  amountsInWords(text)
+    .filter(({ values }) => !values.some((value) => quantities.has(inFigures(value))))
+    .map(({ words }) => words);
 
 export function unknownNames(text: string, known: Vocabulary): string[] {
   const words = wordsOf(text);

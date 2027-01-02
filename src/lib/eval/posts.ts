@@ -2,7 +2,7 @@ import { personaOf } from "@/fixtures/news-posts";
 import { storyAfter } from "@/fixtures/story-variants";
 import { voiceOf } from "@/lib/context/persona";
 import type { PostDraft } from "@/lib/domain/compose-post";
-import type { ContentScript } from "@/lib/providers/types";
+import type { CheckedStatement, ContentScript } from "@/lib/providers/types";
 import { wordsInOtherDialect } from "@/lib/serbian/dialect";
 import {
   allBut,
@@ -37,6 +37,8 @@ export interface PostSample {
   codes: string[];
   /** The checker's own words. */
   explanation: string | null;
+  /** What it read out of the text before it decided. */
+  statements?: CheckedStatement[];
   calls: CallRecord[];
 }
 

@@ -22,6 +22,7 @@ import {
   storyNoteOutputSchema,
   validationJsonSchema,
   validationOutputSchema,
+  type ValidationOutput,
 } from "./schemas";
 
 export type ReasoningEffort = "none" | "low" | "medium" | "high" | "xhigh" | "max";
@@ -165,21 +166,42 @@ export class OpenAIValidationProvider implements StructuredValidationProvider {
       buildValidationPrompt(request),
       request.maxOutputTokens,
       "agora_validation",
-      validationJsonSchema,
+      validationJsonSchema({ isAboutNews: request.news !== undefined }),
     );
     const { text, usage } = await this.opts.client.create(body, signal);
     const out = parseJson(text, (v) => validationOutputSchema.safeParse(v), usage);
     return {
-      verdict: out.verdict,
+      ...holdToItsList(out),
       languageOk: out.languageOk,
       topicalOk: out.topicalOk,
-      evidenceOk: out.evidenceOk,
       moderationOk: out.moderationOk,
-      reasons: [...out.reasons],
-      explanation: out.explanation.trim(),
       usage,
       provider: "openai",
       model: this.model,
     };
   }
+}
+
+/** A checker that has just listed a mismatch cannot let the post pass: a person decides then. */
+function holdToItsList({
+  verdict,
+  evidenceOk,
+  reasons,
+  explanation,
+  statements,
+}: ValidationOutput): Pick<
+  ValidationVerdict,
+  "verdict" | "evidenceOk" | "reasons" | "explanation" | "statements"
+> {
+  const wrong = statements?.filter(({ match }) => match !== "same") ?? [];
+  const own = { verdict, evidenceOk, reasons, explanation: explanation.trim(), statements };
+  if (verdict !== "pass" || wrong.length === 0) return own;
+  const quoted = wrong.map(({ statement }) => `„${statement.trim()}“`).join(", ");
+  return {
+    ...own,
+    verdict: "review",
+    evidenceOk: false,
+    reasons: [...new Set([...reasons, "validator:evidence"])],
+    explanation: `Provera je propustila tekst, a sama navodi da se sa beleškom ne slaže: ${quoted}.`,
+  };
 }

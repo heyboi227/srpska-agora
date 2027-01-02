@@ -218,6 +218,23 @@ describe("posts about news, checked without a model", () => {
     ]);
   });
 
+  it("a length of time needs a source as well when it is written out", () => {
+    const cited = { source: "S2", sentence: "Radovi traju bar pet dana." };
+    const said = (title: string, rest = "") =>
+      problemsOf(aboutBridge({ title, body: `${cited.sentence} ${rest}`, citations: [cited] }));
+    expect(said("Pet dana preko Gazele", "Pet dana se može izdržati.")).toEqual([]);
+    expect(said("Most zatvoren na tri nedelje")).toEqual([
+      { code: "unknown_number", detail: "tri nedelje" },
+    ]);
+    expect(said("Kuda ćete?", "Za dva meseca niko se toga neće ni sećati.")).toEqual([
+      { code: "unknown_number", detail: "dva meseca" },
+    ]);
+    const wrong = { source: "S2", sentence: "Radovi traju bar osam dana." };
+    expect(problemsOf(aboutBridge({ body: wrong.sentence, citations: [wrong] }))).toEqual([
+      { code: "number_not_in_sources", detail: "osam dana" },
+    ]);
+  });
+
   it("a publisher is nobody in the news, whatever the case of its name", () => {
     for (const body of ["Čuo sam to na Radiju Proba.", "Верујем Радију „Проба“, без шале."]) {
       expect(problemsOf(aboutBridge({ body, citations: [] })), body).toEqual([]);

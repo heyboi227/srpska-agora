@@ -27,13 +27,13 @@ import { makeContext, seedMinimal, SERBIAN_THREAD, testDb } from "./helpers";
 const START = new Date("2026-09-10T10:00:00Z");
 const MINUTE = 60_000;
 
-// Payload "x" estimates 3,002 input tokens; with 1000 output tokens a Luna call
-// reserves ceil(3002 * 0.25 + 1000 * 1.2) = 1951 micro-USD, as if all input went to the cache.
-const EST = 1951;
+// Payload "x" estimates 3,502 input tokens; with 1000 output tokens a Luna call
+// reserves ceil(3502 * 0.25 + 1000 * 1.2) = 2076 micro-USD, as if all input went to the cache.
+const EST = 2076;
 const FULL_USAGE: Usage = {
   ...ZERO_USAGE,
-  inputTokens: 3002,
-  cacheWriteTokens: 3002,
+  inputTokens: 3502,
+  cacheWriteTokens: 3502,
   outputTokens: 1000,
 };
 
