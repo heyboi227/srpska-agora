@@ -181,6 +181,7 @@ export function gateReportForStorage(report: GateReport): Record<string, unknown
           verdict: report.validator.verdict,
           reasons: report.validator.reasons,
           explanation: report.validator.explanation,
+          statements: report.validator.statements,
           provider: report.validator.provider,
           model: report.validator.model,
           usage: report.validator.usage,

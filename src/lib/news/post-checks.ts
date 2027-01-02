@@ -6,6 +6,7 @@ import { sensitiveWords } from "./sensitivity";
 import {
   findLink,
   readVocabulary,
+  unknownAmounts,
   unknownNames,
   unknownNumbers,
   wordsOf,
@@ -157,7 +158,10 @@ export function checkPost(
   const statistics = uncited
     .flatMap((text) => cyrillicToLatin(text).match(STATISTIC) ?? [])
     .filter((number) => !YEAR.test(number));
-  add("unknown_number", unknownNumbers([headline, ...statistics].join(" "), known));
+  add("unknown_number", [
+    ...unknownNumbers([headline, ...statistics].join(" "), known),
+    ...uncited.flatMap((text) => unknownAmounts(text, known)),
+  ]);
 
   // The title carries no citation of its own: the body has to support it.
   const names = readNames(facts, news);

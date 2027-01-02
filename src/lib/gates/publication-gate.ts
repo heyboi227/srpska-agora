@@ -115,6 +115,11 @@ const POST_KINDS = new Set<GateKind>([
   "revision_comment",
 ]);
 const TOPICAL_KINDS = new Set<GateKind>(["thread", "revision_thread", "summary"]);
+/**
+ * For the list of statements that the checker of a post about news writes first. It comes
+ * on top of the configured limit, which is enough for a verdict alone.
+ */
+const STATEMENTS_MAX_TOKENS = 400;
 /** What speaks for one persona. Everything else is the forum's own voice, which has no side. */
 const PERSONA_KINDS = new Set<GateKind>([...POST_KINDS, "persona_profile"]);
 
@@ -283,6 +288,8 @@ export async function runPublicationGate(
   try {
     validator = await deps.validator.validate({
       kind: input.kind,
+      // A summary is written in a persona's script and dialect, but speaks for the forum.
+      author: PERSONA_KINDS.has(input.kind) ? input.voice?.author : undefined,
       title: TITLE_KINDS.has(input.kind) ? (input.title?.trim() ?? "") : undefined,
       body: input.body.trim(),
       context: input.context,
@@ -295,7 +302,9 @@ export async function runPublicationGate(
       takesSides: config.personas.takePoliticalSides && PERSONA_KINDS.has(input.kind),
       now: deps.now.toISOString(),
       seed: input.seed,
-      maxOutputTokens: config.budget.validationMaxBilledOutputTokens,
+      maxOutputTokens:
+        config.budget.validationMaxBilledOutputTokens +
+        (input.news ? STATEMENTS_MAX_TOKENS : 0),
     });
   } catch (error) {
     if (deps.transientValidatorErrors === "throw" && isTransientValidatorError(error))

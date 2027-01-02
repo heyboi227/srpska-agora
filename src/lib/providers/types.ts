@@ -229,6 +229,17 @@ export type GateKind =
   | "summary"
   | "story_note";
 
+/** How what a post says compares with the evidence. Everything but "same" stops it. */
+export const STATEMENT_MATCHES = ["same", "claim_as_fact", "different", "absent"] as const;
+
+/** Something a post says about the event, as the validator has read it. */
+export interface CheckedStatement {
+  statement: string;
+  /** The evidence that says it, or says it differently. */
+  evidence: string[];
+  match: (typeof STATEMENT_MATCHES)[number];
+}
+
 /** A passage of the text under review and the evidence it names for itself. */
 export interface EvidencedClaim {
   text: string;
@@ -237,6 +248,8 @@ export interface EvidencedClaim {
 
 export interface ValidationRequest {
   kind: GateKind;
+  /** The display name of the persona that speaks. Missing for the forum's own voice. */
+  author?: string;
   title?: string;
   body: string;
   context: {
@@ -280,8 +293,10 @@ export interface ValidationVerdict {
   moderationOk: boolean;
   /** Concise decision codes, e.g. "validator:off_topic". */
   reasons: string[];
-  /** Serbian, one or two sentences, suitable for the administrator queue. */
+  /** Serbian, one or two sentences, suitable for the administrator queue. Can be empty for a pass. */
   explanation: string;
+  /** Posts about news only: what they say about the event, compared piece by piece. */
+  statements?: CheckedStatement[];
   usage: Usage;
   provider: string;
   model: string;

@@ -24,17 +24,21 @@ export function briefPersona(
   };
 }
 
-/** How an author writes, whatever it answers. */
+/** Who speaks, and how the author writes, whatever it answers. */
 export interface Voice {
+  /** The persona's display name. Missing where the forum itself speaks. */
+  author?: string;
   script: ContentScript;
   /** Null when nothing says which. */
   dialect: Dialect | null;
 }
 
 export const voiceOf = ({
+  displayName,
   scriptPreference,
   vocabularyNotes,
-}: Pick<PersonaBrief, "scriptPreference" | "vocabularyNotes">): Voice => ({
+}: Pick<PersonaBrief, "displayName" | "scriptPreference" | "vocabularyNotes">): Voice => ({
+  author: displayName,
   script: scriptPreference,
   dialect: expectedDialect(vocabularyNotes),
 });

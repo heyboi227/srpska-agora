@@ -1,4 +1,5 @@
 import { lacksVerdict } from "@/lib/gates/publication-gate";
+import type { CheckedStatement } from "@/lib/providers/types";
 import { cyrillicToLatin } from "@/lib/serbian/transliterate";
 import { rate, type BarLine, type CallRecord } from "./summary";
 
@@ -12,6 +13,8 @@ export interface CheckerSample {
   codes: string[];
   /** The checker's own words. */
   explanation: string | null;
+  /** Posts only: what it read out of the text before it decided. */
+  statements?: CheckedStatement[];
   calls: CallRecord[];
 }
 

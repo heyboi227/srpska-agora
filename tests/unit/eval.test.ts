@@ -332,8 +332,8 @@ describe("validation corpus", () => {
 describe("the capped runner", () => {
   const LUNA = { name: "openai", model: "gpt-5.6-luna" };
   const request = { maxOutputTokens: 1000 };
-  /** Micro-dollars: 3,012 input tokens by the estimate, all stored, and every output token used. */
-  const UPPER_BOUND = 1_953;
+  /** Micro-dollars: 3,512 input tokens by the estimate, all stored, and every output token used. */
+  const UPPER_BOUND = 2_078;
   const run = (runner: CappedRunner, send: () => Promise<{ usage: typeof ZERO_USAGE }>) =>
     runner.call("generation", LUNA, request, send);
   const answer = async () => ({
@@ -697,7 +697,7 @@ describe("the posts evaluation", () => {
       const input = gateInputFor(draft, setting, discussion.brief.facts);
       await runPublicationGate(input, { config, validator, now });
     }
-    expect(asked).toHaveLength(54);
+    expect(asked).toHaveLength(58);
     for (const [index, request] of asked.entries()) {
       const { task: of } = written[index]!;
       expect(mentioned(of, request, buildValidationPrompt(request))).toEqual([]);
@@ -713,7 +713,7 @@ describe("the posts evaluation", () => {
   it("shows the checker only what no free check stops", () => {
     const written = handWrittenPosts(config);
     const right = written.filter(({ isCorrect }) => isCorrect);
-    expect([right.length, written.length - right.length]).toEqual([37, 17]);
+    expect([right.length, written.length - right.length]).toEqual([37, 21]);
     for (const { id, task: of, draft } of written) {
       expect([id, freeCodes(of, draft)]).toEqual([id, []]);
     }

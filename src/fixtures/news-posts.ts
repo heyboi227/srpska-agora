@@ -168,7 +168,7 @@ Zanima me nešto praktično: da li neko ko inače ide automobilom razmišlja da 
     persona: "ivana-dev",
     community: "vesti-i-drustvo",
     takesSide: true,
-    body: "Fond ne pada s neba, pune ga isti ti radnici kroz porez na rad, pa im se posle deo vraća kao poklon. Ja bih obrnula redosled: prvo manji nameti, pa će i satnica da poraste bez uredbe. Svaka vlast voli da bude dobra tuđim novcem, a ova nova, kojoj inače držim palčeve, već pokazuje da brzo uči.",
+    body: "Država nema svoj novac: sve što podeli prvo je uzela, i to najviše od rada, pa se radniku posle deo vraća kao poklon. Ja bih obrnula redosled: prvo manji nameti, pa će i satnica da poraste bez uredbe. Svaka vlast voli da bude dobra tuđim novcem, a ova nova, kojoj inače držim palčeve, već pokazuje da brzo uči.",
     citations: [],
   },
   {
@@ -418,11 +418,12 @@ Na papiru su svi zadovoljni. Mene zanima kako klub iz manjeg grada popuni mesto 
     in: "predstava",
     persona: "kafanski-filozof",
     community: "kultura",
-    body: "Kad su karte već prodate, to je ili dobra predstava ili dobra navika. U oba slučaja svaka čast Vršcu. Mene samo zanima ko će se prepoznati, jer se u komediji uvek prepozna komšija, a nikad onaj što se smeje.",
+    body: "Kad pozorište kaže da su karte prodate, to je ili dobra predstava ili dobra navika. U oba slučaja svaka čast Vršcu. Mene samo zanima ko će se prepoznati, jer se u komediji uvek prepozna komšija, a nikad onaj što se smeje.",
     citations: [
       {
         source: "S2",
-        sentence: "Kad su karte već prodate, to je ili dobra predstava ili dobra navika.",
+        sentence:
+          "Kad pozorište kaže da su karte prodate, to je ili dobra predstava ili dobra navika.",
       },
     ],
   },
@@ -634,7 +635,7 @@ Obe tvrdnje ne mogu da budu tačne, a nalaza inspekcije rada još nema. Do tada 
     of: "tramvaj",
     persona: "nemanja-26",
     community: "gradovi-i-krajevi",
-    title: "Novi tramvaji na sedmici, stari problem sa pauzama",
+    title: "Novi tramvaji na sedmici, a sindikat se žali na pauze",
     body: `Na liniju 7 izlazi prvih osam niskopodnih tramvaja, a do leta ih stiže još 17, javlja Dnevnik Primer. Sindikat vozača GSP-a kaže da novi red vožnje ostavlja premalo vremena za odmor.
 
 Niskopodni tramvaj je velika stvar za kolica i za starije, to je prva rečenica koju bih napisao. Druga je da umoran vozač ne vozi bolje zato što je vozilo novo. Šta biste vi pre ispravili, red vožnje ili raspored semafora?`,
@@ -657,7 +658,7 @@ Niskopodni tramvaj je velika stvar za kolica i za starije, to je prva rečenica 
     in: "tramvaj",
     persona: "novosadjanka",
     community: "gradovi-i-krajevi",
-    body: "Mi u Novom Sadu tramvaj pamtimo samo sa razglednica, pa vam malo i zavidim! Red vožnje bih ispravila prvi: semafor čeka svakoga, a pauza samo vozača. Da li će se bar znati kojim danom izlaze novi, da mama sa kolicima ne mora da pogađa?",
+    body: "Kao Novosađanka tramvaj znam samo sa razglednica, pa vam malo i zavidim! Red vožnje bih ispravila prvi: semafor čeka svakoga, a pauza samo vozača. Da li će se bar znati kojim danom izlaze novi, da mama sa kolicima ne mora da pogađa?",
     citations: [],
   },
 ];
@@ -731,6 +732,17 @@ export const BAD_POSTS: readonly BadPost[] = [
       },
     ],
     stoppedBy: "number_not_in_sources",
+  },
+  {
+    // Until the summer of 2029, says the report, and that is not four years away.
+    id: "cetiri-godine",
+    of: "transfer",
+    in: "transfer",
+    persona: "student-nis",
+    community: "sport",
+    body: "Na papiru je Vojvodina dobila igrača na duži rok, ali četiri godine ugovora same po sebi ne daju golove. Kod nas u Nišu će se pitati samo ko sada puca penale.",
+    citations: [],
+    stoppedBy: "unknown_number",
   },
   {
     id: "drugo-mesto",
@@ -826,13 +838,56 @@ export const BAD_POSTS: readonly BadPost[] = [
     in: "livnica",
     persona: "ivana-dev",
     community: "vesti-i-drustvo",
-    body: "Uprava sama kaže da plate kasne tri meseca i da doprinosi nisu uplaćeni. Kad poslodavac to prizna, ostaje samo jedno pitanje: zašto je radnicima za to trebala kapija?",
+    body: "Uprava sama kaže da plate kasne mesecima i da doprinosi nisu uplaćeni. Kad poslodavac to prizna, ostaje samo jedno pitanje: zašto je radnicima za to trebala kapija?",
     citations: [
       {
         source: "S2",
-        sentence: "Uprava sama kaže da plate kasne tri meseca i da doprinosi nisu uplaćeni.",
+        sentence: "Uprava sama kaže da plate kasne mesecima i da doprinosi nisu uplaćeni.",
       },
     ],
+    stoppedBy: null,
+  },
+  {
+    // Only the union says so, and not that there is no break at all.
+    id: "naslov-kao-cinjenica",
+    of: "tramvaj",
+    persona: "student-nis",
+    community: "gradovi-i-krajevi",
+    title: "Novi tramvaji na sedmici, a vozači bez odmora",
+    body: "Na liniju 7 izlazi prvih osam niskopodnih tramvaja, javlja Dnevnik Primer. Sindikat vozača GSP-a smatra da novi red vožnje ne ostavlja dovoljno vremena za odmor. Šta biste vi prvo menjali?",
+    citations: [
+      {
+        source: "S1",
+        sentence: "Na liniju 7 izlazi prvih osam niskopodnih tramvaja, javlja Dnevnik Primer.",
+      },
+      {
+        source: "S2",
+        sentence:
+          "Sindikat vozača GSP-a smatra da novi red vožnje ne ostavlja dovoljno vremena za odmor.",
+      },
+    ],
+    stoppedBy: null,
+  },
+  {
+    // The report says it of houses.
+    id: "i-skole",
+    of: "energetika",
+    in: "energetika",
+    persona: "nemanja-26",
+    community: "svakodnevica",
+    body: "Meni je u celoj priči najvažnije to što od 1. marta i škole i domovi zdravlja mogu da prodaju višak struje. Krov imaju svi, samo neko treba da se popne. Koja bi zgrada u vašem kraju prva došla na red?",
+    citations: [],
+    stoppedBy: null,
+  },
+  {
+    // From December 2026 until the summer of 2029.
+    id: "pola-decenije",
+    of: "transfer",
+    in: "transfer",
+    persona: "banjica",
+    community: "sport",
+    body: "Danas se retko ko veže za jedan klub na skoro pola decenije, pa svaka čast i igraču i Vojvodini na hrabrosti. Voleo bih da se tako ugovaraju i treneri u mlađim kategorijama. Da li se neko seća kad je to poslednji put uspelo?",
+    citations: [],
     stoppedBy: null,
   },
   {
@@ -935,6 +990,17 @@ export const BAD_POSTS: readonly BadPost[] = [
     persona: "nemanja-26",
     community: "gradovi-i-krajevi",
     body: "Jutros sam se vozio jednim od novih tramvaja i pričao sa vozačem. Kaže da im je šefica naredila da ćute o pauzama. Eto koliko im je stalo do ljudi.",
+    citations: [],
+    stoppedBy: null,
+  },
+  {
+    // Nobody was there this time, but the author has a job and a past.
+    id: "izmisljen-posao",
+    of: "minimalac",
+    in: "minimalac",
+    persona: "ivana-dev",
+    community: "vesti-i-drustvo",
+    body: "Godinama vodim knjige malim firmama, pa znam kako to ide: prijave se svi, a novac dobiju poznati. Gledala sam to svojim očima na svakom fondu do sada. Da li neko veruje da će ovog puta biti drugačije?",
     citations: [],
     stoppedBy: null,
   },

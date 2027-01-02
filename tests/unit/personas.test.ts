@@ -26,7 +26,9 @@ it("every persona has a dialect, and only Goran iz Beča writes Ijekavian", () =
   expect(voices.filter(({ dialect }) => dialect === null)).toEqual([]);
   const ijekavian = voices.filter(({ dialect }) => dialect === "ijekavian");
   expect(ijekavian.map(({ persona }) => persona.slug)).toEqual(["goran-bec"]);
-  for (const { persona, script } of voices) expect(script).toBe(persona.scriptPreference);
+  for (const { persona, script, author } of voices) {
+    expect([script, author]).toEqual([persona.scriptPreference, persona.displayName]);
+  }
 });
 
 it("the mock writer has no word that only one of the dialects knows", async () => {

@@ -1,8 +1,8 @@
 import type { Usage } from "@/lib/providers/types";
 import type { ModelPrice } from "./prices";
 
-/** The instructions and the JSON schema, which the payload does not show: 700 to 2,800 tokens. */
-const INSTRUCTION_TOKENS = 3000;
+/** The instructions and the JSON schema, which the payload does not show: 800 to 3,000 tokens. */
+const INSTRUCTION_TOKENS = 3500;
 
 /** Conservative for Serbian (Cyrillic included). */
 export function estimateInputTokens(payload: unknown): number {
