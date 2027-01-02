@@ -83,7 +83,7 @@ The output caps were raised on 2026-10-31 from 800 and 300 after the Serbian eva
 How the gateway (`src/lib/costs`) implements them:
 
 - Prices live in a dated table (`src/lib/costs/prices.ts`); USD per 1M tokens equals micro-USD per token, and money is stored as integer micro-USD. Mock calls cost nothing; the simulation prices them like GPT-5.6 Luna.
-- Upper bound per call: input estimated at the request's JSON length ÷ 2 plus 3,000 tokens for instructions and schema, all of it at the dearest input price, the one for cache writes; output at the call's `max_output_tokens`, which caps reasoning and visible output together.
+- Upper bound per call: input estimated at the request's JSON length ÷ 2 plus 3,500 tokens for instructions and schema, all of it at the dearest input price, the one for cache writes; output at the call's `max_output_tokens`, which caps reasoning and visible output together. The check of a post about news gets 400 tokens more than the configured limit, for its list of what the post says.
 - Reservation: one transaction locks the UTC day row, then the UTC month row (always in that order), checks spent + reserved + estimate against both limits and in-flight calls against `maxConcurrentPaidCalls`, and records the request and its reservation. A refusal is recorded too (budget exhausted, paid pause, no price, busy).
 - Settlement: success settles at actual usage; a failure the provider certainly did not bill is released; a failure with reported usage settles at that usage; a timeout or dropped connection becomes ambiguous and keeps counting at the full estimate. Every 10 minutes, reservations still open after 15 minutes become ambiguous, and ambiguous ones older than an hour settle at their estimate.
 - Stages, from the lower of the day and month remaining allowances relative to the daily limit: normal above 40 %, reduced above 20 % (new threads only in high-affinity communities, at half rate; replies at 60 %), minimal above 5 % (only answers to open questions, sourced replies, threads about news at 30 %, and due summaries), paused below that or when one more action no longer fits (twice the average recent reservation). `pausePaidActions` refuses every call except the administrator's moderation, which also proceeds without a validator when none can run, so hiding content never depends on a budget.
@@ -109,21 +109,21 @@ The largest calls in the evaluation used 678 output tokens for a thread draft (1
 
 Since GPT-5.6, OpenAI keeps the beginning of every request of 1,024 tokens or more, whether it is asked to or not, for at least 30 minutes ([prompt caching](https://developers.openai.com/api/docs/guides/prompt-caching), read on 2027-01-01). What goes in costs 1.25 times the input price, and what is read from it a tenth. A later request finds it only when a whole message is the same, word for word.
 
-- **The forum did not count the first of these prices until 2027-01-01.** The sums that the paid evaluations printed are therefore too low, by up to USD 0.07 for both runs together. They have cost up to USD 0.60, not USD 0.53. The tables below have the price in, for every token that was not read from the cache in a request of 1,024 tokens or more. Amounts that are already stored in `provider_requests` stay as they are, and the price table in `/admin/troskovi` shows this price too now.
+- **The forum did not count the first of these prices until 2027-01-01.** The sums that the paid evaluations printed are therefore too low, by up to USD 0.07 for both runs together. They have cost up to USD 0.60, not USD 0.53. The tables of the first two runs below have the price in, for every token that was not read from the cache in a request of 1,024 tokens or more. Amounts that are already stored in `provider_requests` stay as they are, and the price table in `/admin/troskovi` shows this price too now.
 - **The instructions are the same for every author now.** In the second run the writer of the notes had the same instructions every time, and 43 of 44 first drafts found them in the cache. The writers of posts had theirs beginning with the persona and found them in 6 of 52 requests. For the checkers, whose instructions ended with hints about the text, it was 6 of 211. Since then the persona, the task and the hints stand in the message with the data, after the instructions.
-- **Expected:** while the personas take sides, the instructions make up 2,000 to 2,700 tokens of every request for a post and for its check. When they come from the cache, the two together cost about a third less. The next paid run has to show it. Neutral personas have less than 1,024 tokens of instructions, so for them nothing changes.
+- **Shown on 2027-01-02:** while the personas take sides, the instructions make up 2,000 to 2,700 tokens of every request for a post and for its check. In the third run 147 of the 150 requests about news found them in the cache, so four fifths of all input cost a tenth of its price. A published post about news cost 41 % less than before, and a text in Politika 27 % less, although its instructions had grown. Neutral personas have less than 1,024 tokens of instructions, so for them nothing changes.
 
 ### Political convictions
 
-Measured by `npm run eval:serbian`, while the personas take sides: 32 ordinary texts on 2026-12-31 and 32 in Politika on 2027-01-01:
+Measured by `npm run eval:serbian`, while the personas take sides: 32 ordinary texts on 2026-12-31, and 32 in Politika on 2027-01-01 and again on 2027-01-02:
 
-| Call              | Ordinary: input, output (reasoning), USD | Politika: input, output (reasoning), USD |
-| ----------------- | ---------------------------------------- | ---------------------------------------- |
-| Thread generation | 1,604, 446 (88), 0.00094                 | 1,688, 537 (94), 0.00107                 |
-| Reply generation  | 2,011, 220 (42), 0.00077                 | 2,435, 269 (66), 0.00093                 |
-| Validation        | 1,677, 120 (10), 0.00055                 | 1,721, 144 (28), 0.00059                 |
+| Call              | Ordinary: input, output (reasoning), USD | Politika, 1 January      | Politika, 2 January: input (cached), output (reasoning), USD |
+| ----------------- | ---------------------------------------- | ------------------------ | ------------------------------------------------------------ |
+| Thread generation | 1,604, 446 (88), 0.00094                 | 1,688, 537 (94), 0.00107 | 2,725 (2,117), 513 (108), 0.00081                            |
+| Reply generation  | 2,011, 220 (42), 0.00077                 | 2,435, 269 (66), 0.00093 | 3,037 (2,119), 350 (88), 0.00069                             |
+| Validation        | 1,677, 120 (10), 0.00055                 | 1,721, 144 (28), 0.00059 | 2,449 (2,000), 162 (44), 0.00035                             |
 
-A published post cost USD 0.0013 to 0.0017, against the USD 0.0008 to 0.0011 of neutral personas in the table above. Since then the rules and the facts for the debates have grown by some 600 tokens, and the cache should more than make up for them.
+Without the cache a published post cost USD 0.0013 to 0.0017, against the USD 0.0008 to 0.0011 of neutral personas in the table above. The rules and the facts for the debates have grown by some 600 tokens since, and with the cache a text in Politika still cost only USD 0.0012, corrections included.
 
 ### Notes about news
 
@@ -141,18 +141,18 @@ With its share of corrections a finished note cost USD 0.0012, against USD 0.001
 
 ### Posts about news
 
-Measured on 2026-12-31 by the second run of `npm run eval:posts`:
+Measured by `npm run eval:posts`, by its second run on 2026-12-31 and by its third on 2027-01-02:
 
-| Call                       | Calls | Input tokens (cached) | Output tokens (reasoning) | USD per call |
-| -------------------------- | ----: | --------------------: | ------------------------: | -----------: |
-| Opening a thread           |    27 |           2,215 (424) |                 504 (115) |      0.00106 |
-| Writing a reply            |    25 |                 2,437 |                  375 (97) |      0.00106 |
-| Correcting either          |     6 |                 2,727 |                 487 (134) |      0.00127 |
-| Checking a thread or reply |   105 |            2,254 (67) |                  180 (68) |      0.00076 |
+| Call                       | Second run: input (cached), output (reasoning), USD | Third run: calls | Input tokens (cached) | Output tokens (reasoning) | USD per call |
+| -------------------------- | --------------------------------------------------- | ---------------: | --------------------: | ------------------------: | -----------: |
+| Opening a thread           | 2,215 (424), 504 (115), 0.00106                     |               22 |         3,231 (2,501) |                  455 (74) |      0.00078 |
+| Writing a reply            | 2,437, 375 (97), 0.00106                            |               25 |         3,479 (2,517) |                  368 (88) |      0.00073 |
+| Correcting either          | 2,727, 487 (134), 0.00127                           |                2 |         3,512 (2,620) |                  436 (40) |      0.00080 |
+| Checking a thread or reply | 2,254 (67), 180 (68), 0.00076                       |              101 |         2,993 (2,464) |                  190 (75) |      0.00041 |
 
-With corrections and stopped drafts included, a published post cost USD 0.0020, about the same as in the first run. Posts about other topics come to USD 0.0013 to 0.0017. The difference is the news rules in the instructions, the note, and the list of cited sentences.
+With corrections and stopped drafts included, a published post cost USD 0.0012 in the third run, against USD 0.0020 in the first two. Since then the checker writes down what the post says before it decides, and explains itself only when it stops something. That should add USD 0.0001 to 0.0002 to each check; the next run shows it.
 
-In the simulated news days (docs/ACCEPTANCE.md, step 4) some 60 posts a day were about news. At these prices they cost about USD 0.12 a day, which is some USD 0.03 more than as many other posts and fits into the daily limit of USD 0.50.
+**A day of live mode.** The simulated news day writes 19 notes, 9 threads, 107 replies, 5 corrections and 4 summaries. At the prices of the third run, that is about USD 0.17 for the day, and about USD 0.21 if every daily maximum of the preset "standardni" is used. The checker's list adds about USD 0.01. All of it fits into the daily limit of USD 0.50.
 
 `npm run eval:posts` prints the averages of every run. It costs about USD 0.10 and stops at USD 0.20. Its bar allows at most USD 0.0025 per published post, with corrections and stopped drafts of that post included.
 
